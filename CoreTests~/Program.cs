@@ -35,24 +35,58 @@ static class Program
         Inspector.Inspect(j, e).Violations.Any(v => v.RuleId == rule);
 
     /// Wires a scrambled work order with its answer-key breaker and cable, the right way.
-    static Job Solve(Levels.Scenario sc, int seed, CodeEdition e = CodeEdition.NEC2026)
+    static Job Solve(Levels.Scenario sc, int seed, CodeEdition e = CodeEdition.NEC2026, string cable = null)
     {
         var j = Levels.Scrambled(e, seed, sc);
         j.Panel.BondingScrewInstalled = e == CodeEdition.NEC2023;
-        j.ChangeCable(C(j.AnswerCable));
+        j.ChangeCable(C(cable ?? j.AnswerCable));
         var def = B(j.AnswerBreaker);
         var slot = j.Panel.Slots.First(x => x.Breaker == null && j.WhyCantInstall(x, def) == null && (!def.TwoPole || j.Panel.SlotBelow(x).Breaker == null));
         Check0(j.InstallBreaker(slot, def));
-        var lugs = j.NewBreakerLugs;
-        j.Land(j.Cable.Hot, lugs[0]);
-        if (j.Cable.Hot2 != null) { j.Land(j.Cable.Hot2, lugs[1]); j.Cable.Hot2.Reidentified = true; }
-        else j.Land(j.Cable.Neutral, j.Panel.NeutralBar.First(t => t.ConductorCount == 0));
-        j.Land(j.Cable.Ground, j.Panel.GroundBar.First(t => t.ConductorCount == 0));
-        foreach (var c in j.Cable.Conductors) c.LandedOn.Torqued = true;
-        j.Cable.ConnectorInstalled = true; j.Cable.ConnectorKind = j.Cable.Def.Kind;
+        WireUp(j);
         j.DirectoryLabel = j.Room;
         if (j.Kind == CircuitKind.EvCharger) j.ChargerSetting = j.ChargerRequested;
         return j;
+    }
+
+    static Terminal OpenNeutral(Job j) => j.Panel.NeutralBar.First(t => t.ConductorCount == 0);
+    static Terminal OpenGround(Job j) => j.Panel.GroundBar.First(t => t.ConductorCount == 0);
+
+    /// Lands the job's cable on its breaker the way an electrician would: hots on the breaker, the neutral on the neutral
+    /// bar when the circuit uses one, the ground on the ground bar, a wire nut on any spare, everything torqued, and the
+    /// right connector in the knockout.
+    static void WireUp(Job j)
+    {
+        var lugs = j.NewBreakerLugs;
+        var cab = j.Cable;
+        j.Land(cab.Hot, lugs[0]);
+        if (j.Volts == 240)
+        {
+            j.Land(cab.Hot2, lugs[1]);
+            if (cab.Hot2.IsWhite) cab.Hot2.Reidentified = true;
+        }
+        if (cab.Neutral != null && j.NeedsNeutral) j.Land(cab.Neutral, OpenNeutral(j));
+        j.Land(cab.Ground, OpenGround(j));
+        foreach (var sp in j.SpareConductors()) { j.Unland(sp); sp.Capped = true; }
+        foreach (var c in cab.Conductors) if (c.LandedOn != null) c.LandedOn.Torqued = true;
+        cab.ConnectorInstalled = true; cab.ConnectorKind = cab.Def.Kind; cab.ConnectorLarge = cab.Def.LargeConnector;
+    }
+
+    static bool Passes(Job j, CodeEdition e = CodeEdition.NEC2026)
+    {
+        var r = Inspector.Inspect(j, e);
+        foreach (var v in r.Violations) Console.WriteLine("   red tag: " + v.Section + " " + v.Message);
+        return r.Passed;
+    }
+
+    /// Swaps in another breaker in the same space and lands the hots back on it.
+    static void SwapBreaker(Job j, string id)
+    {
+        var s = j.NewBreakerSlot;
+        j.InstallBreaker(s, B(id));
+        var lugs = j.NewBreakerLugs;
+        j.Land(j.Cable.Hot, lugs[0]); lugs[0].Torqued = true;
+        if (j.Volts == 240 && lugs.Count > 1) { j.Land(j.Cable.Hot2, lugs[1]); lugs[1].Torqued = true; }
     }
 
     static void Check0(bool ok) { if (!ok) throw new Exception("setup failed"); }
@@ -192,6 +226,159 @@ static class Program
         Check(wired, "every room has a circuit, and every circuit lands its neutral and ground, 120 houses");
     }
 
+    /// v0.3: 3-wire cable, spares and wire nuts, connector sizes, and the new appliance circuits.
+    static void Appliances()
+    {
+        // ---- 3-wire cable on a 120 V circuit: the red is a spare ----
+        var b3 = Solve(Levels.Scenario.Bedroom, 3, CodeEdition.NEC2026, "nm14-3");
+        Check(b3.Cable.Conductors.Count() == 4 && b3.Cable.Hot2.Color == "red" && b3.Cable.Neutral.IsWhite, "14/3 has a black, a red, a white and a ground");
+        Check(Passes(b3) && Simulator.Energize(b3).LightOn, "14/3 on a bedroom circuit with the red capped passes and lights the room");
+        b3.Cable.Hot2.Capped = false;
+        Check(Has(b3, "spare-conductor"), "a spare red with a bare end fails");
+        b3.Land(b3.Cable.Hot2, OpenNeutral(b3)); b3.Cable.Hot2.LandedOn.Torqued = true;
+        Check(Has(b3, "spare-conductor"), "a spare red landed on the neutral bar fails");
+        var red = Solve(Levels.Scenario.Bedroom, 3, CodeEdition.NEC2026, "nm14-3");
+        red.Land(red.Cable.Hot2, red.NewBreakerLugs[0]); red.Unland(red.Cable.Hot); red.Cable.Hot.Capped = true; red.NewBreakerLugs[0].Torqued = true;
+        Check(red.ActiveHot == red.Cable.Hot2 && Passes(red) && Simulator.Energize(red).LightOn, "using the red as the hot and capping the black works too");
+        Check(Near(On(red, 60).NewDeviceVolts, 119, 2.5), "the meter reads the red's 120 V at the light");
+        var land = Solve(Levels.Scenario.Bedroom, 3, CodeEdition.NEC2026, "nm14-3");
+        land.Land(land.Cable.Hot2, land.NewBreakerLugs[0]);
+        Check(Has(land, "one-wire-per-lug") && Has(land, "spare-conductor"), "black and red under one breaker screw fails");
+
+        // ---- 240 V loads on 3-wire: the white is the spare ----
+        var wh3 = Solve(Levels.Scenario.WaterHeater, 2, CodeEdition.NEC2026, "nm10-3");
+        Check(Passes(wh3) && Simulator.Energize(wh3).Satisfied, "10/3 to a water heater with the white capped passes");
+        wh3.Land(wh3.Cable.Neutral, OpenNeutral(wh3)); wh3.Cable.Neutral.LandedOn.Torqued = true;
+        Check(!Has(wh3, "spare-conductor"), "an unused white landed on the neutral bar is allowed");
+
+        // ---- connector sizes ----
+        var big = SolveEv(false);
+        big.Cable.ConnectorLarge = false;
+        Check(Has(big, "fitting-size"), "6 AWG cable in a 3/8 in connector fails");
+        var small = Solve(Levels.Scenario.Bedroom, 3); small.Cable.ConnectorLarge = true;
+        Check(Has(small, "fitting-size"), "14/2 in a 3/4 in connector fails");
+        var sum = Solve(Levels.Scenario.Bedroom, 3, CodeEdition.NEC2026, "nm14-3");
+        Check(sum.MaterialCost > 0 && sum.CableFeet == (int)Math.Ceiling(sum.RunMeters * 3.281) + 6, "material cost counts the feet pulled for this run");
+
+        // ---- water heater ----
+        var wh = Solve(Levels.Scenario.WaterHeater, 4);
+        Check(Passes(wh) && Simulator.Energize(wh).Satisfied && wh.DayPhases.Max(p => p.Sum(l => l.Watts)) == 4500, "water heater: 30 A 2-pole and 10/2 pass; the elements never run together");
+        SwapBreaker(wh, "vl40-2");
+        Check(Has(wh, "appliance-rating") && Has(wh, "wire-size"), "a 40 A breaker on the water heater fails its nameplate and 10 AWG");
+        var wh12 = Solve(Levels.Scenario.WaterHeater, 4, CodeEdition.NEC2026, "nm12-2"); SwapBreaker(wh12, "vl20-2");
+        var whSim = Simulator.Energize(wh12);
+        Check(Has(wh12, "continuous") && whSim.BreakerTripped, "20 A on a 4,500 W water heater fails 125% (422.13) and trips after a while");
+
+        // ---- A/C condenser ----
+        Job AcWith(double mca)
+        {
+            for (int sd = 1; ; sd++)
+            {
+                var a = Levels.Scrambled(CodeEdition.NEC2026, sd, Levels.Scenario.AirConditioner);
+                if (Math.Abs(a.Mca - mca) < 0.01) return Solve(Levels.Scenario.AirConditioner, sd);
+            }
+        }
+        var ac = AcWith(18.6);
+        Check(ac.AnswerCable == "nm12-2" && Passes(ac) && Simulator.Energize(ac).Satisfied, "A/C MCA 18.6 / max 30: a 30 A GFCI breaker on 12 AWG passes (240.4(G))");
+        var acNoGfci = AcWith(18.6); SwapBreaker(acNoGfci, "vl30-2");
+        Check(Has(acNoGfci, "gfci"), "A/C without GFCI fails 210.8(F) in 2026");
+        Check(Has(acNoGfci, "gfci", CodeEdition.NEC2023), "and in the 2023 era, now that the HVAC exception has expired");
+        var acBig = AcWith(18.6); SwapBreaker(acBig, "vl35-2");
+        Check(Has(acBig, "ac-nameplate"), "a 35 A breaker over a 30 A nameplate maximum fails 440");
+        var acThin = AcWith(18.6); acThin.ChangeCable(C("nm14-2")); WireUp(acThin);
+        Check(Has(acThin, "ac-nameplate") && !Has(acThin, "wire-size"), "14 AWG under an 18.6 A MCA fails the nameplate, not 240.4(D)");
+        var acSmall = AcWith(26.3); SwapBreaker(acSmall, "vl25-2");
+        var acTrip = Simulator.Energize(acSmall);
+        Check(acTrip.BreakerTripped && !acTrip.Satisfied, "a breaker under the MCA trips when the compressor starts");
+
+        // ---- dryer: 120/240 V, 4-wire, GFCI ----
+        var dr = Solve(Levels.Scenario.Dryer, 5);
+        var drSim = Simulator.Energize(dr, new PowerState());
+        foreach (var ev in drSim.Events) Console.WriteLine("   " + ev.Severity + ": " + ev.Text);
+        Check(Passes(dr) && drSim.Satisfied, "dryer: 30 A 2-pole GFCI and 10/3 pass and dry clothes");
+        Check(drSim.Events.Any(x => x.Text.Contains("X-Y 2") && x.Text.Contains("X-N 1")), "the dryer's receptacle reads about 240 V across the hots and 120 V hot to neutral");
+        var g3 = Grid.Build(dr, new PowerState { NewLoadWatts = 5000, NewLoad120Watts = 400 });
+        double ib = g3.NewWireAmps(dr.Cable.Hot), ir = g3.NewWireAmps(dr.Cable.Hot2), iw = g3.NewWireAmps(dr.Cable.Neutral);
+        Check(Near(ib - ir, iw, 0.2) && Near(iw, 3.3, 0.3), "the black carries the motor too: the difference between the hots comes back on the white");
+        var dr2 = Solve(Levels.Scenario.Dryer, 5, CodeEdition.NEC2026, "nm10-2");
+        Check(Has(dr2, "four-wire") && !Simulator.Energize(dr2).Satisfied, "10/2 to a dryer fails 250.140, and with no neutral it won't start");
+        var drN = Solve(Levels.Scenario.Dryer, 5); drN.Unland(drN.Cable.Neutral);
+        Check(Simulator.Energize(drN).Events.Any(x => x.Text.Contains("won't start")), "dryer with an open neutral: the drum motor won't start");
+        var drL = Solve(Levels.Scenario.Dryer, 5); drL.Unland(drL.Cable.Hot2);
+        Check(Simulator.Energize(drL).Events.Any(x => x.Text.Contains("never gets hot")), "dryer with one leg open: the drum turns but no heat");
+        var drG = Solve(Levels.Scenario.Dryer, 5); drG.Land(drG.Cable.Neutral, OpenGround(drG)); drG.Cable.Neutral.LandedOn.Torqued = true;
+        var drGs = Simulator.Energize(drG);
+        Check(drGs.BreakerTripped && Has(drG, "terminations"), "dryer neutral on the ground bar: the GFCI breaker trips, and it fails inspection");
+        var drX = Solve(Levels.Scenario.Dryer, 5); SwapBreaker(drX, "vl30-2");
+        Check(Has(drX, "gfci"), "dryer without GFCI fails 210.8(A) (laundry, 240 V receptacles)");
+        var drSwap = Solve(Levels.Scenario.Dryer, 5);
+        drSwap.Land(drSwap.Cable.Neutral, drSwap.NewBreakerLugs[1]); drSwap.Land(drSwap.Cable.Hot2, OpenNeutral(drSwap));
+        foreach (var c in drSwap.Cable.Conductors) if (c.LandedOn != null) c.LandedOn.Torqued = true;
+        Check(Simulator.Energize(drSwap).FireHazard, "red and white swapped: the 120 V motor gets 240 V");
+
+        // ---- range ----
+        var rg = Solve(Levels.Scenario.Range, 6);
+        Check(Passes(rg) && Simulator.Energize(rg).Satisfied, "range: 40 A 2-pole GFCI and 8/3 pass and cook");
+        var rg50 = Solve(Levels.Scenario.Range, 6); SwapBreaker(rg50, "vl50-2gfci");
+        Check(Has(rg50, "wire-size"), "50 A on 8/3 NM fails (40 A at 60 C)");
+        var rg6 = Solve(Levels.Scenario.Range, 6, CodeEdition.NEC2026, "nm6-3"); SwapBreaker(rg6, "vl50-2gfci");
+        Check(Passes(rg6), "50 A on 6/3 NM passes");
+        var rg60 = Solve(Levels.Scenario.Range, 6, CodeEdition.NEC2026, "nm6-3"); SwapBreaker(rg60, "vl60-2");
+        Check(Has(rg60, "appliance-rating") && Has(rg60, "gfci"), "60 A on a 50 A range receptacle fails, and it needs GFCI");
+        var rg30 = Solve(Levels.Scenario.Range, 6); SwapBreaker(rg30, "vl30-2gfci");
+        Check(Has(rg30, "min-rating"), "30 A for a range that asks for 40 fails");
+
+        // ---- dishwasher ----
+        var dw = Solve(Levels.Scenario.Dishwasher, 7);
+        Check(Passes(dw) && Simulator.Energize(dw).Satisfied, "dishwasher: 15 A dual function and 14/2 pass");
+        var dwA = Solve(Levels.Scenario.Dishwasher, 7); SwapBreaker(dwA, "vl15afci");
+        Check(Inspector.Inspect(dwA, CodeEdition.NEC2026).Violations.Any(v => v.RuleId == "gfci" && v.Message.Contains("210.8(D)")), "dishwasher without GFCI fails 210.8(D)");
+    }
+
+    /// v0.3: the service truck, the supply house and the payday.
+    static void Truck()
+    {
+        var p = new Profile();
+        Check(p.Truck.Count("nm14-2") == 250 && p.Truck.Count("vl15afci") == 2 && p.Truck.Used < p.Truck.Capacity, "the starter van carries common stock with room to spare");
+        var box = new OrderLine { Def = SupplyHouse.Get("nm10-3") };
+        Check(p.WhyCantOrder(new[] { box }) == null && p.PriceOf(box) == 330, "a 250 ft box of 10/3 is $330 at the counter");
+        int money = p.Money;
+        Check(p.Order(new[] { box }) && p.Truck.Count("nm10-3") == 250 && p.Money == 0 && p.Account == 330 - money, "an order is paid in cash first, the rest goes on the account");
+        var huge = new OrderLine { Def = SupplyHouse.Get("nm6-3"), Count = 12 };
+        Check(p.WhyCantOrder(new[] { huge }).Contains("won't fit"), "the van can't take more than its shelves hold");
+        Check(p.WhyCantOrder(new[] { new OrderLine { Def = SupplyHouse.Get("lever") } }) != null, "lever connectors aren't sold yet");
+        p.Account = Profile.CreditLimit;
+        Check(p.WhyCantOrder(new[] { new OrderLine { Def = SupplyHouse.Get("vl20") } }).Contains("account"), "no cash and a maxed-out account: no order");
+        p.Account = 0; p.Money = 1000;
+        Check(p.WhyCantUpgrade(SupplyHouse.Upgrade("bins")).Contains("shelving"), "stacking bins need the shelving first");
+        int cap = p.Truck.Capacity;
+        Check(p.BuyUpgrade(SupplyHouse.Upgrade("shelving")) && p.Truck.Capacity == cap + 60 && p.Money == 650, "shelving adds 60 units of room for $350");
+        p.BuyUpgrade(SupplyHouse.Upgrade("bins"));
+        Check(p.Truck.SupplyRunMinutes == 30, "with the bins, a supply run takes 30 minutes");
+
+        // a finished job takes its materials off the truck
+        var job = Solve(Levels.Scenario.Bedroom, 3, CodeEdition.NEC2026, "nm14-3");
+        var q = new Profile { Money = 0, Account = 100 };
+        q.Truck.Add("nm14-3", 250);
+        int feet = job.CableFeet;
+        var pay = q.CompleteJob(job, true, Simulator.Energize(job), 45);
+        Check(q.Truck.Count("nm14-3") == 250 - feet && q.Truck.Count("vl15afci") == 1 && q.Truck.Count("nmc38") == 24 && q.Truck.Count("wirenut") == 99,
+            "payday takes the breaker, the feet pulled, a connector and a wire nut off the truck");
+        Check(pay.Notes.Count == 4 && q.Account == 0 && pay.Lines.Any(l => l.what.Contains("account") && l.dollars == -100), "the payday lists what was used and pays off the account");
+
+        // saves
+        q.Truck.Upgrades.Add("ladderrack");
+        var back = Profile.Deserialize(q.Serialize());
+        Check(back.Truck.Count("nm14-3") == q.Truck.Count("nm14-3") && back.Truck.Has("ladderrack") && back.Account == q.Account && back.Truck.Stock.Count == q.Truck.Stock.Count, "the truck's stock, upgrades and account save and load");
+        var old = Profile.Deserialize("money=500\nxp=10\n");
+        Check(old.Money == 500 && old.Truck.Count("nm12-2") == 250, "a save from before v0.3 gets the starter van");
+        var emptied = new Profile(); emptied.Truck.Stock.Clear();
+        Check(Profile.Deserialize(emptied.Serialize()).Truck.Stock.Count == 0, "an empty van stays empty after loading");
+        Check(SupplyHouse.Items.Count(d => d.Kind == StockKind.Cable) == Catalog.Cables.Count && SupplyHouse.Items.Count(d => d.Kind == StockKind.Breaker) == Catalog.Breakers.Count,
+            "the supply house stocks every cable and breaker in the catalog");
+        Check(ToolTree.All.GroupBy(t => t.Branch).All(gr => gr.Select(t => t.Tier).Distinct().OrderBy(x => x).SequenceEqual(new[] { 1, 2, 3 })), "every tool branch has tiers 1, 2 and 3, so each can be bought in order");
+    }
+
     static int Main()
     {
         var good = Correct();
@@ -310,7 +497,7 @@ static class Program
         var evNm = SolveEv(true); evNm.ChangeCable(C("nm6-2"));
         { var l = evNm.NewBreakerLugs; evNm.Land(evNm.Cable.Hot, l[0]); evNm.Land(evNm.Cable.Hot2, l[1]); evNm.Cable.Hot2.Reidentified = true;
           evNm.Land(evNm.Cable.Ground, evNm.Panel.GroundBar.First(t => t.ConductorCount == 0)); foreach (var c in evNm.Cable.Conductors) c.LandedOn.Torqued = true;
-          evNm.Cable.ConnectorInstalled = true; evNm.Cable.ConnectorKind = CableKind.NM; }
+          evNm.Cable.ConnectorInstalled = true; evNm.Cable.ConnectorKind = CableKind.NM; evNm.Cable.ConnectorLarge = true; }
         Check(Has(evNm, "continuous") && !Has(evNm, "wire-size"), "6/2 NM on a 48 A charger fails the 125% rule (NM is 55 A), not 240.4");
         var ev50 = SolveEv(true); ev50.InstallBreaker(ev50.NewBreakerSlot, B("vl50-2"));
         { var l = ev50.NewBreakerLugs; ev50.Land(ev50.Cable.Hot, l[0]); ev50.Land(ev50.Cable.Hot2, l[1]); foreach (var t in l) t.Torqued = true; }
@@ -349,7 +536,9 @@ static class Program
         tw.RemoveBreaker(low);
         Check(top.Breaker == null && low.Breaker == null && tw.NewBreakerSlot == null, "removing either pole removes the whole 2-pole breaker");
 
+        Appliances();
         Electricity();
+        Truck();
 
         // ---- career ----
         var p = new Profile();

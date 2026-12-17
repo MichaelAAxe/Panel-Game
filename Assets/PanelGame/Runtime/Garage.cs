@@ -52,15 +52,27 @@ namespace PanelGame
             G("Control joint", new Vector3(0.3f, FloorY + 0.0005f, midZ), new Vector3(0.006f, 0.001f, roomD), dark, true);
             var stain = Cyl("Oil stain", new Vector3(-0.9f, FloorY + 0.0008f, -2.95f), 0.7f, 0.001f, PanelArt.Mat(new Color(0.2f, 0.19f, 0.18f), 0f, 0.7f));
             stain.transform.localScale = new Vector3(0.9f, 0.0005f, 0.55f);
-            G("Left wall", new Vector3(-RoomHalfW, wallY, midZ), new Vector3(0.012f, wallH, roomD), drywall, true);
+            // left wall, around the garage door opening (open: you walk out to your van in the driveway)
+            float d0 = DoorZ - DoorW / 2f, d1 = DoorZ + DoorW / 2f;
+            G("Left wall", new Vector3(-RoomHalfW, wallY, (FrontZ + d0) / 2f), new Vector3(0.012f, wallH, d0 - FrontZ), drywall, true);
+            G("Left wall", new Vector3(-RoomHalfW, wallY, (d1 + 0.062f) / 2f), new Vector3(0.012f, wallH, 0.062f - d1), drywall, true);
+            G("Door header", new Vector3(-RoomHalfW, FloorY + (DoorH + wallH) / 2f, DoorZ), new Vector3(0.012f, wallH - DoorH, DoorW), drywall, true);
+            // jambs: the opening goes through the wall's thickness to the siding outside
+            var jamb = PanelArt.Mat(new Color(0.95f, 0.95f, 0.93f), 0f, 0.4f);
+            foreach (float z in new[] { d0 - 0.01f, d1 + 0.01f })
+                G("Door jamb", new Vector3(-RoomHalfW - 0.15f, FloorY + DoorH / 2f, z), new Vector3(0.3f, DoorH, 0.02f), jamb, true);
+            G("Head jamb", new Vector3(-RoomHalfW - 0.15f, FloorY + DoorH + 0.01f, DoorZ), new Vector3(0.3f, 0.02f, DoorW + 0.04f), jamb, true);
             G("Right wall", new Vector3(RoomHalfW, wallY, midZ), new Vector3(0.012f, wallH, roomD), drywall, true);
             // front wall, with the open doorway into the house's laundry room
             G("Front wall", new Vector3((-RoomHalfW + 1.45f) / 2f, wallY, FrontZ), new Vector3(1.45f + RoomHalfW, wallH, 0.012f), drywall, true);
             G("Front wall", new Vector3((2.35f + RoomHalfW) / 2f, wallY, FrontZ), new Vector3(RoomHalfW - 2.35f, wallH, 0.012f), drywall, true);
             G("Front wall", new Vector3(1.9f, FloorY + 2.04f + (wallH - 2.04f) / 2f, FrontZ), new Vector3(0.9f, wallH - 2.04f, 0.012f), drywall, true);
             G("Ceiling", new Vector3(0, CeilingY + 0.006f, midZ), new Vector3(RoomHalfW * 2, 0.012f, roomD), drywall, true);
-            foreach (float x in new[] { -RoomHalfW + 0.05f, RoomHalfW - 0.05f })   // base trim along the side walls
-                G("Base", new Vector3(x, FloorY + 0.05f, midZ), new Vector3(0.02f, 0.1f, roomD), PanelArt.Mat(new Color(0.75f, 0.74f, 0.7f), 0f, 0.3f), true);
+            // base trim along the side walls (the left one stops at the door opening)
+            var baseMat = PanelArt.Mat(new Color(0.75f, 0.74f, 0.7f), 0f, 0.3f);
+            G("Base", new Vector3(RoomHalfW - 0.05f, FloorY + 0.05f, midZ), new Vector3(0.02f, 0.1f, roomD), baseMat, true);
+            G("Base", new Vector3(-RoomHalfW + 0.05f, FloorY + 0.05f, (FrontZ + d0) / 2f), new Vector3(0.02f, 0.1f, d0 - FrontZ), baseMat, true);
+            G("Base", new Vector3(-RoomHalfW + 0.05f, FloorY + 0.05f, (d1 + 0.062f) / 2f), new Vector3(0.02f, 0.1f, 0.062f - d1), baseMat, true);
 
             BuildShopLights();
             BuildGarageDoor();
@@ -142,22 +154,29 @@ namespace PanelGame
             }
         }
 
+        // 9 ft wide, 7 ft tall sectional door in the left wall
+        const float DoorZ = -2.1f, DoorW = 2.75f, DoorH = 2.13f;
+
         void BuildGarageDoor()
         {
-            // 9 ft wide, 7 ft tall sectional door in the left wall, four sections of raised panels
+            // the door is rolled up: its four sections lie flat under the ceiling on the horizontal tracks, raised panels
+            // (the outside face) facing down
             var white = PanelArt.Mat(new Color(0.93f, 0.93f, 0.91f), 0.1f, 0.45f);
             var shade = PanelArt.Mat(new Color(0.83f, 0.83f, 0.8f), 0.1f, 0.4f);
             var steel = PanelArt.Mat(new Color(0.55f, 0.56f, 0.58f), 0.8f, 0.45f);
-            const float zc = -2.1f, w = 2.75f, h = 2.13f;
+            const float zc = DoorZ, w = DoorW, h = DoorH;
             float x = -RoomHalfW + 0.02f;
+            float doorY = FloorY + h + 0.19f;
             for (int s = 0; s < 4; s++)
             {
-                float y = FloorY + h / 8f + s * h / 4f;
-                G("Door section", new Vector3(x, y, zc), new Vector3(0.03f, h / 4f - 0.006f, w), white);
+                float sx = x + 0.1f + h / 8f + s * h / 4f;
+                G("Door section", new Vector3(sx, doorY, zc), new Vector3(h / 4f - 0.006f, 0.03f, w), white);
                 for (int p = 0; p < 4; p++)
-                    G("Raised panel", new Vector3(x + 0.018f, y, zc - w / 2f + w / 8f + p * w / 4f), new Vector3(0.008f, h / 4f * 0.62f, w / 4f * 0.82f), shade);
+                    G("Raised panel", new Vector3(sx, doorY - 0.018f, zc - w / 2f + w / 8f + p * w / 4f), new Vector3(h / 4f * 0.62f, 0.008f, w / 4f * 0.82f), shade);
             }
-            G("Weather seal", new Vector3(x + 0.01f, FloorY + h + 0.03f, zc), new Vector3(0.02f, 0.06f, w + 0.12f), PanelArt.Mat(new Color(0.2f, 0.2f, 0.2f), 0f, 0.3f));
+            G("Bottom seal", new Vector3(x + 0.1f, doorY, zc), new Vector3(0.02f, 0.05f, w), PanelArt.Mat(new Color(0.2f, 0.2f, 0.2f), 0f, 0.3f));
+            G("Door handle", new Vector3(x + 0.2f, doorY + 0.03f, zc), new Vector3(0.15f, 0.03f, 0.03f), steel);
+            G("Weather seal", new Vector3(x - 0.01f, FloorY + h + 0.03f, zc), new Vector3(0.02f, 0.06f, w + 0.12f), PanelArt.Mat(new Color(0.2f, 0.2f, 0.2f), 0f, 0.3f));
             // tracks up each side, curving into horizontal tracks under the ceiling
             foreach (float side in new[] { -1f, 1f })
             {
@@ -169,7 +188,7 @@ namespace PanelGame
             G("Opener rail", new Vector3(x + 1.6f, CeilingY - 0.28f, zc), new Vector3(3.1f, 0.03f, 0.04f), steel);
             G("Opener", new Vector3(x + 3.2f, CeilingY - 0.33f, zc), new Vector3(0.45f, 0.18f, 0.3f), PanelArt.Mat(new Color(0.85f, 0.85f, 0.83f), 0f, 0.5f));
             G("Opener hanger", new Vector3(x + 3.2f, CeilingY - 0.12f, zc), new Vector3(0.03f, 0.24f, 0.03f), steel);
-            G("Door handle", new Vector3(x + 0.03f, FloorY + 0.25f, zc), new Vector3(0.03f, 0.03f, 0.15f), steel);
+            G("Opener arm", new Vector3(x + 0.35f, (doorY + CeilingY - 0.28f) / 2f, zc), new Vector3(0.03f, CeilingY - 0.28f - doorY, 0.03f), steel);
         }
 
         void BuildWorkbench()

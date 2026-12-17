@@ -132,8 +132,11 @@ namespace PanelGame.Core
         public bool MainOn = true;
         /// <summary>Is this breaker's lever ON? Asked with the upper pole of a 2-pole breaker.</summary>
         public Func<BreakerSlot, bool> BreakerOn = s => true;
-        /// <summary>What the new circuit's device draws right now, in watts at its rated voltage (0 = off).</summary>
+        /// <summary>What the new circuit's device draws right now, in watts at its rated voltage (0 = off). On a dryer or
+        /// range this is the 240 V part (heater, oven, burners).</summary>
         public double NewLoadWatts;
+        /// <summary>A dryer's or range's 120 V part (drum motor, clock, controls), from the black to the neutral.</summary>
+        public double NewLoad120Watts;
         /// <summary>The house's existing loads are running.</summary>
         public bool HouseLoads = true;
     }
@@ -285,11 +288,15 @@ namespace PanelGame.Core
                 Net.R(NewEnd(c), NewFar(c), c.Role == ConductorRole.Ground ? rg : rw, "wire:" + NewEnd(c));
                 if (c.LandedOn != null) Net.R(NewEnd(c), NodeOf(c.LandedOn), c.LandedOn.ContactOhms, "contact:" + c.LandedOn.Id);
             }
+            // the device end: 240 V loads sit across the two hots (black and red, or black and a re-marked white); 120 V loads
+            // from the hot that's in use (black, or the red of a 3-wire cable) to the white neutral
             if (State.NewLoadWatts > 0)
             {
-                int volts = j.Volts;
-                Net.R(NewFar("hot"), NewFar(volts == 240 ? "hot2" : "neutral"), volts * (double)volts / State.NewLoadWatts, "load:new");
+                if (j.Volts == 240) Net.R(NewFar("hot"), NewFar("hot2"), 240.0 * 240.0 / State.NewLoadWatts, "load:new");
+                else Net.R(NewFar(j.ActiveHot), NewFar("neutral"), 120.0 * 120.0 / State.NewLoadWatts, "load:new");
             }
+            if (State.NewLoad120Watts > 0 && j.Split)
+                Net.R(NewFar("hot"), NewFar("neutral"), 120.0 * 120.0 / State.NewLoad120Watts, "load:new120");
         }
 
         // ================= readings =================
@@ -346,8 +353,11 @@ namespace PanelGame.Core
         }
 
         /// <summary>Hot to neutral at the new circuit's device (or hot to hot on a 240 V circuit).</summary>
-        public double NewDeviceVolts => Job.Volts == 240 ? Volts(NewFar("hot"), NewFar("hot2")) : Volts(NewFar("hot"), NewFar("neutral"));
-        public double NewHotAmps => Math.Abs(Amps("wire:" + "C:hot"));
+        public double NewDeviceVolts => Job.Cable == null ? 0 : Job.Volts == 240 ? Volts(NewFar("hot"), NewFar("hot2")) : Volts(NewFar(Job.ActiveHot), NewFar("neutral"));
+        /// <summary>A clamp on the hot that feeds the device (the black, or the red when it's the one in use).</summary>
+        public double NewHotAmps => Job.Cable == null ? 0 : Math.Abs(Amps("wire:" + NewEnd(Job.ActiveHot)));
+        /// <summary>A clamp on one of the new cable's conductors.</summary>
+        public double NewWireAmps(Conductor c) => c == null ? 0 : Math.Abs(Amps("wire:" + NewEnd(c)));
     }
 
     /// <summary>What a reading means, the way an experienced electrician would read it.</summary>

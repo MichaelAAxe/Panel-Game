@@ -1,0 +1,240 @@
+// The supply house and your service truck. You buy stock at the counter (Bus Bar Electric Supply, a made-up name), it
+// rides on the truck's shelves, and each job's materials come off the truck: the breaker you installed, the feet of
+// cable you pulled, a connector, and a wire nut for each spare conductor. Upgrades give the van more room.
+// Plain C#, no Unity, so it can be unit tested outside Unity.
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+
+namespace PanelGame.Core
+{
+    public enum StockKind { Cable, Breaker, Connector, WireNut, Coming }
+
+    /// <summary>Something the supply house sells. Cable is counted in feet, everything else in pieces.</summary>
+    public sealed class StockDef
+    {
+        public string Id;            // the catalog id for breakers and cable
+        public string Name;
+        public string Group;
+        public StockKind Kind;
+        public string Unit = "pc";   // "ft" for cable
+        public int PackQty = 1;      // a box of cable, a bag of connectors, a box of wire nuts
+        public double PackPrice;
+        public string PackName = "each";
+        public int SmallQty;         // a 50 ft coil (0 = sold only by the pack)
+        public double SmallPrice;
+        public double PackBulk;      // room a full pack takes on the truck's shelves, in shelf units
+        public string UsedFor = "";
+        public string Coming;        // not stocked yet: which build brings it
+
+        public bool IsCable => Kind == StockKind.Cable;
+        /// <summary>Shelf room for this many units (feet or pieces).</summary>
+        public double Bulk(int units) => PackQty <= 0 ? 0 : units * PackBulk / PackQty;
+        public string Amount(int units) => IsCable ? $"{units} ft" : $"{units} pc";
+    }
+
+    public sealed class TruckUpgrade
+    {
+        public string Id, Name, Branch, Effect;
+        public int Tier, Price, Capacity;
+        /// <summary>What it's for beyond the room it adds, when that part comes in a later build.</summary>
+        public string Later;
+    }
+
+    /// <summary>One line on a supply house order: packs (or small coils) of one item.</summary>
+    public sealed class OrderLine
+    {
+        public StockDef Def;
+        public bool Small;
+        public int Count = 1;
+        public int Units => Count * (Small ? Def.SmallQty : Def.PackQty);
+        public double ListPrice => Count * (Small ? Def.SmallPrice : Def.PackPrice);
+        public string What => Small ? $"{Count} x {Def.SmallQty} ft coil of {Def.Name}" : $"{Count} x {Def.PackName} of {Def.Name}";
+    }
+
+    public static class SupplyHouse
+    {
+        public const string Name = "Bus Bar Electric Supply";
+
+        public static readonly List<StockDef> Items = Build();
+
+        static List<StockDef> Build()
+        {
+            var list = new List<StockDef>();
+            // cable: 250 ft boxes (125 ft for 8 and 6 AWG) or a 50 ft coil at about 15% more per foot
+            foreach (var c in Catalog.Cables.OrderBy(c => c.Kind).ThenByDescending(c => c.Awg).ThenBy(c => c.Wires))
+            {
+                int box = c.Awg <= 8 ? 125 : 250;
+                double bulk = (c.Awg >= 12 ? 6 : c.Awg == 10 ? 8 : 10) + (c.Wires >= 3 ? 2 : 0) + (c.Kind == CableKind.MC ? 1 : 0);
+                list.Add(new StockDef
+                {
+                    Id = c.Id, Name = c.Name, Kind = StockKind.Cable, Unit = "ft",
+                    Group = c.Kind == CableKind.MC ? "MC cable" : "Romex (NM-B)",
+                    PackQty = box, PackPrice = Math.Round(c.PerFoot * box, 2), PackName = $"{box} ft box",
+                    SmallQty = 50, SmallPrice = Math.Round(c.PerFoot * 50 * 1.15, 2), PackBulk = bulk,
+                    UsedFor = CableUse(c),
+                });
+            }
+            foreach (var b in Catalog.Breakers)
+                list.Add(new StockDef
+                {
+                    Id = b.Id, Name = b.Name, Kind = StockKind.Breaker, Group = "Breakers", PackPrice = b.Price, PackBulk = 0.5,
+                    UsedFor = b.BrandFamily != Catalog.PanelBrand ? "Listed for Arcwell panels only. It won't seat right in a Sparkz panel."
+                        : b.TwoPole ? (b.HasGroundFault ? "240 V with GFCI: dryers, ranges, outdoor A/C" : "240 V loads: heat, water heaters, A/C, EV chargers")
+                        : b.Protection switch
+                        {
+                            Protection.AFCI => "Bedrooms, living areas (210.12)",
+                            Protection.GFCI => "Garages, baths, basements, outdoors (210.8)",
+                            Protection.DualFunction => "Kitchens, laundry, dishwashers: AFCI and GFCI in one",
+                            _ => "Plain 120 V circuits",
+                        },
+                });
+            void Add(string id, string name, string group, StockKind kind, int qty, double price, string packName, double bulk, string use, string coming = null) =>
+                list.Add(new StockDef { Id = id, Name = name, Group = group, Kind = kind, PackQty = qty, PackPrice = price, PackName = packName, PackBulk = bulk, UsedFor = use, Coming = coming });
+            Add("nmc38", "3/8 in Romex connector", "Connectors", StockKind.Connector, 25, 10, "bag of 25", 1, "NM cable 14 through 10 AWG");
+            Add("nmc34", "3/4 in Romex connector", "Connectors", StockKind.Connector, 10, 15, "bag of 10", 1, "NM cable 8 and 6 AWG");
+            Add("mcc38", "3/8 in MC connector", "Connectors", StockKind.Connector, 25, 22, "bag of 25", 1, "MC cable 14 through 10 AWG");
+            Add("mcc34", "3/4 in MC connector", "Connectors", StockKind.Connector, 10, 25, "bag of 10", 1, "MC cable 8 and 6 AWG");
+            Add("wirenut", "Wirewell twist-on wire nut", "Wire nuts and splicing", StockKind.WireNut, 100, 15, "box of 100", 1, "Cap a spare conductor; splices in later builds");
+            Add("lever", "Latchway lever connector", "Wire nuts and splicing", StockKind.Coming, 50, 24, "box of 50", 1, "Splices in boxes", "v0.4");
+            Add("staples", "Cable staples", "Rough-in", StockKind.Coming, 500, 9, "box of 500", 1, "Securing Romex to studs (334.30)", "v0.5");
+            Add("thhn", "THHN stranded wire on spools", "Rough-in", StockKind.Coming, 500, 0, "500 ft spool", 4, "Pulling through conduit", "v0.5");
+            Add("pvc", "3/4 in PVC conduit and fittings", "Rough-in", StockKind.Coming, 10, 0, "10 ft sticks", 3, "Outdoor runs", "v0.5");
+            Add("devices", "Receptacles, switches and boxes", "Devices", StockKind.Coming, 10, 0, "box of 10", 2, "Device work orders", "v0.4");
+            return list;
+        }
+
+        static string CableUse(CableDef c)
+        {
+            string use = c.Awg switch
+            {
+                14 => c.Wires >= 3 ? "15 A: 3-way switches, fans on two switches" : "15 A circuits: lights, bedrooms, dishwashers",
+                12 => c.Wires >= 3 ? "20 A: shared-neutral kitchen circuits" : "20 A circuits: kitchens, baths, laundry, garages",
+                10 => c.Wires >= 3 ? "30 A dryers" : "30 A 240 V: water heaters, A/C",
+                8 => "40 A ranges and cooktops",
+                _ => c.Wires >= 3 ? "50 A ranges, subpanels" : "50-60 A 240 V: EV chargers",
+            };
+            return use + (c.Kind == CableKind.MC ? " (MC: where it's exposed or the job calls for it)" : "");
+        }
+
+        public static StockDef Get(string id) => Items.FirstOrDefault(d => d.Id == id);
+
+        /// <summary>The connector that fits this cable: Romex or MC, 3/8 in or 3/4 in.</summary>
+        public static string ConnectorFor(CableKind kind, bool large) => (kind == CableKind.MC ? "mcc" : "nmc") + (large ? "34" : "38");
+        public static string ConnectorFor(CableDef def) => ConnectorFor(def.Kind, def.LargeConnector);
+
+        public static readonly List<TruckUpgrade> Upgrades = new List<TruckUpgrade>
+        {
+            new TruckUpgrade { Id = "shelving", Name = "Steel van shelving", Branch = "Storage", Tier = 1, Price = 350, Capacity = 60,
+                Effect = "Steel shelves down both sides of the cargo area: 60 more units of stock." },
+            new TruckUpgrade { Id = "bins", Name = "Torvik stacking bins", Branch = "Storage", Tier = 2, Price = 280, Capacity = 40,
+                Effect = "Modular stacking bins for small parts: 40 more units, low-stock warnings on the truck screen, and supply runs take 10 minutes less." },
+            new TruckUpgrade { Id = "highroof", Name = "High-roof van", Branch = "Storage", Tier = 3, Price = 2500, Capacity = 120,
+                Effect = "Trade up to a high-roof van you can stand up in: 120 more units." },
+            new TruckUpgrade { Id = "ladderrack", Name = "Ladder rack", Branch = "Racks", Tier = 1, Price = 450, Capacity = 15,
+                Effect = "Ladders ride on the roof instead of inside: 15 more units.", Later = "Ladder work in attics and on ceilings comes in a later build." },
+            new TruckUpgrade { Id = "conduittube", Name = "Conduit tube", Branch = "Racks", Tier = 2, Price = 180, Capacity = 10,
+                Effect = "A locking tube on the rack for 10 ft sticks: 10 more units.", Later = "Conduit work comes in a later build." },
+            new TruckUpgrade { Id = "reelrack", Name = "Wire reel rack", Branch = "Racks", Tier = 3, Price = 320, Capacity = 20,
+                Effect = "Spools of wire on a rack by the back doors: 20 more units.", Later = "Pulling wire off reels comes in a later build." },
+        };
+
+        public static TruckUpgrade Upgrade(string id) => Upgrades.FirstOrDefault(u => u.Id == id);
+    }
+
+    /// <summary>Your van: what's on its shelves, and its upgrades.</summary>
+    public sealed class Truck
+    {
+        public const int BaseCapacity = 100;
+        /// <summary>Below this many units of a stocked item, the bins upgrade flags it as running low.</summary>
+        public const int LowFeet = 60, LowPieces = 2;
+
+        public readonly Dictionary<string, int> Stock = new Dictionary<string, int>();
+        public readonly HashSet<string> Upgrades = new HashSet<string>();
+
+        public int Capacity => BaseCapacity + Upgrades.Select(SupplyHouse.Upgrade).Where(u => u != null).Sum(u => u.Capacity);
+        public double Used => Stock.Sum(kv => SupplyHouse.Get(kv.Key)?.Bulk(kv.Value) ?? 0);
+        public bool Has(string upgrade) => Upgrades.Contains(upgrade);
+        public int Count(string id) => id != null && Stock.TryGetValue(id, out var n) ? n : 0;
+        /// <summary>Minutes for a run to the supply house in the middle of a job.</summary>
+        public int SupplyRunMinutes => Has("bins") ? 30 : 40;
+        public const int SupplyRunEnergy = 8;
+
+        public void Add(string id, int units)
+        {
+            if (units <= 0) return;
+            Stock[id] = Count(id) + units;
+        }
+
+        /// <summary>Takes up to this many units off the truck. Returns how many came off.</summary>
+        public int Take(string id, int units)
+        {
+            int have = Count(id), took = Math.Min(have, Math.Max(0, units));
+            if (have - took > 0) Stock[id] = have - took; else Stock.Remove(id);
+            return took;
+        }
+
+        public bool Low(string id)
+        {
+            var d = SupplyHouse.Get(id);
+            if (d == null || Count(id) == 0) return false;
+            return d.IsCable ? Count(id) < LowFeet : d.Kind == StockKind.Breaker ? Count(id) < LowPieces : Count(id) < 6;
+        }
+
+        /// <summary>The van you start with: the common stuff a residential electrician carries.</summary>
+        public static Truck Starter()
+        {
+            var t = new Truck();
+            t.Add("nm14-2", 250); t.Add("nm12-2", 250); t.Add("nm10-2", 50);
+            foreach (var b in new[] { "vl15", "vl15", "vl20", "vl20", "vl15afci", "vl15afci", "vl20afci", "vl15gfci", "vl20gfci", "vl20df", "vl15df", "vl20-2", "vl30-2" })
+                t.Add(b, 1);
+            t.Add("nmc38", 25);
+            t.Add("wirenut", 100);
+            return t;
+        }
+
+        /// <summary>Takes a finished job's materials off the truck. Returns what came off, for the payday screen.</summary>
+        public List<string> UseJobMaterials(Job job)
+        {
+            var used = new List<string>();
+            void Use(string id, int units, string what)
+            {
+                int took = Take(id, units);
+                if (took > 0) used.Add($"{what}: {SupplyHouse.Get(id)?.Amount(took) ?? took.ToString()}");
+            }
+            var slot = job.NewBreakerSlot;
+            if (slot != null) Use(slot.Breaker.Id, 1, slot.Breaker.Name);
+            if (job.Cable != null && job.CableRun)
+            {
+                Use(job.Cable.Def.Id, job.CableFeet, job.Cable.Def.Short);
+                if (job.Cable.ConnectorInstalled)
+                    Use(SupplyHouse.ConnectorFor(job.Cable.ConnectorKind, job.Cable.ConnectorLarge), 1, "Cable connector");
+                int caps = job.Cable.Conductors.Count(c => c.Capped);
+                if (caps > 0) Use("wirenut", caps, "Wire nuts");
+            }
+            return used;
+        }
+
+        public string Serialize() => string.Join(",", Stock.Where(kv => kv.Value > 0).Select(kv => kv.Key + "*" + kv.Value.ToString(CultureInfo.InvariantCulture)));
+
+        public void ParseStock(string v)
+        {
+            Stock.Clear();
+            foreach (var part in (v ?? "").Split(','))
+            {
+                int star = part.IndexOf('*');
+                if (star <= 0) continue;
+                string id = part.Substring(0, star);
+                if (SupplyHouse.Get(id) == null) continue;
+                if (int.TryParse(part.Substring(star + 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) && n > 0) Stock[id] = n;
+            }
+        }
+
+        public void ParseUpgrades(string v)
+        {
+            Upgrades.Clear();
+            foreach (var id in (v ?? "").Split(',')) if (SupplyHouse.Upgrade(id) != null) Upgrades.Add(id);
+        }
+    }
+}

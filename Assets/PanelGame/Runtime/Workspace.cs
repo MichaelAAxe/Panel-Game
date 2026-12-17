@@ -1,5 +1,5 @@
-// The 3D workspace around the panel: floor, a folding table with the materials you brought, a tool bag with a
-// cushion-grip screwdriver set (no brand), and an orbit camera with quick views.
+// The 3D workspace around the panel: floor, a folding table with the materials you brought in from the van, your tool
+// belt with a cushion-grip screwdriver set (no brand), and an orbit camera with quick views.
 using System.Collections.Generic;
 using System.Linq;
 using PanelGame.Core;
@@ -7,7 +7,7 @@ using UnityEngine;
 
 namespace PanelGame
 {
-    public enum HeldKind { None, Breaker, Cable, Connector, Driver, Pen, Meter, Tape, Clamp }
+    public enum HeldKind { None, Breaker, Cable, Connector, Driver, Pen, Meter, Tape, Clamp, WireNut }
 
     public enum DriverKind { Flat14, Flat316, Square2, Phillips2, Torque }
 
@@ -18,6 +18,7 @@ namespace PanelGame
         public BreakerDef Breaker;
         public CableDef Cable;
         public CableKind ConnectorKind;
+        public bool ConnectorLarge;   // 3/4 in (8 and 6 AWG cable) instead of 3/8 in
         public DriverKind Driver;
         public string Brand;
         public string Name;
@@ -35,8 +36,12 @@ namespace PanelGame
         static readonly Vector3 BagCenter = new Vector3(-0.55f, FloorY, -0.38f);    // bottom of the tool bag
 
         readonly List<Pickup> pickups = new List<Pickup>();
-        Transform toolBagItems;
+        Transform toolBagItems, tableItems;
         Pickup heldItem;
+
+        // what you carried in from the van for this job: one entry per breaker, one per coil or bag
+        readonly List<string> tableBreakers = new List<string>(), tableCables = new List<string>(), tableBags = new List<string>();
+        public const int TableBreakerRoom = 7, TableCableRoom = 3, TableBagRoom = 3;
 
         // ---- camera rig ----
         Vector3 camTarget, camTargetGoal;
@@ -69,14 +74,34 @@ namespace PanelGame
                 float h = c.y - FloorY;
                 NoCollider(Box("Table leg", new Vector3(c.x + dx, FloorY + h / 2f, c.z + dz), new Vector3(0.025f, h, 0.025f), steel));
             }
+            tableItems = null;
+            BuildTableItems();
+        }
 
-            // breakers you brought for this job, lying face up along the front of the table
-            float bx = c.x - 0.34f;
-            foreach (var def in job.TableBreakers.Select(Catalog.Breaker))
+        /// <summary>Lays out what you brought in from the van: breakers face up along the front, coils at the back, bags of
+        /// connectors and wire nuts on the right. Called again whenever you take something to or from the van.</summary>
+        void BuildTableItems()
+        {
+            if (tableItems != null)
+            {
+                if (heldItem != null && heldItem.Go != null && heldItem.Go.transform.IsChildOf(tableItems)) heldItem = null;
+                pickups.RemoveAll(p => p.Go == null || p.Go.transform.IsChildOf(tableItems));
+                Destroy(tableItems.gameObject);
+            }
+            tableItems = new GameObject("Table items").transform;
+            tableItems.SetParent(root, false);
+            var c = TableCenter;
+
+            // breakers face up along the front of the table; labels alternate height so neighbors don't overlap
+            float bx = c.x - 0.39f;
+            int bi = 0;
+            var installed = job.NewBreakerSlot?.Breaker;
+            bool installedShown = false;
+            foreach (var def in tableBreakers.Select(Catalog.Breaker))
             {
                 var go = new GameObject($"Bench {def.Name}");
-                go.transform.SetParent(root, false);
-                go.transform.localPosition = new Vector3(bx, c.y, c.z - 0.13f);
+                go.transform.SetParent(tableItems, false);
+                go.transform.localPosition = new Vector3(bx, c.y, c.z - 0.17f);
                 // lying face up: depth is vertical, the 1 in width (2 in for a 2-pole) runs front to back
                 float wz = def.TwoPole ? 0.05f : 0.025f;
                 NoCollider(Box("Body", new Vector3(0, 0.026f, 0), new Vector3(0.086f, 0.052f, wz), M.BreakerBody, go.transform));
@@ -90,19 +115,22 @@ namespace PanelGame
                 var col = go.AddComponent<BoxCollider>();
                 col.center = new Vector3(0, 0.033f, 0); col.size = new Vector3(0.09f, 0.068f, wz + 0.005f);
                 string tag = def.Protection switch { Protection.AFCI => " AFCI", Protection.GFCI => " GFCI", Protection.DualFunction => " DF", _ => "" };
-                AddPickup(go, new Pickup { Kind = HeldKind.Breaker, Breaker = def, Name = def.Name, Label = def.Amps + "A" + (def.TwoPole ? " 2-pole" : "") + tag, LabelOffset = new Vector3(0, 0.085f, 0) },
-                    $"{def.Name}  (${def.Price})");
-                bx += 0.115f;
+                var pk = new Pickup { Kind = HeldKind.Breaker, Breaker = def, Name = def.Name, Label = def.Amps + "A" + (def.TwoPole ? " 2-pole" : "") + tag, LabelOffset = new Vector3(0, 0.085f + (bi % 2) * 0.035f, 0) };
+                AddPickup(go, pk, $"{def.Name}  (${def.Price} at the counter)");
+                // the one in the panel is still yours: it isn't on the table
+                if (def == installed && !installedShown) { installedShown = true; pk.Consumed = true; go.SetActive(false); }
+                bx += 0.1f;
+                bi++;
             }
 
-            // coils of cable for this job: NM-B (Romex) and MC
-            float cx = c.x - 0.32f;
-            foreach (var def in job.TableCables.Select(Catalog.Cable))
+            // coils of cable: NM-B (Romex) and MC
+            float cx = c.x - 0.33f;
+            foreach (var def in tableCables.Select(Catalog.Cable))
             {
                 var jacket = JacketColor(def);
                 var go = new GameObject($"Coil {def.Name}");
-                go.transform.SetParent(root, false);
-                go.transform.localPosition = new Vector3(cx, c.y, c.z + 0.08f);
+                go.transform.SetParent(tableItems, false);
+                go.transform.localPosition = new Vector3(cx, c.y, c.z + 0.12f);
                 var coil = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
                 coil.transform.SetParent(go.transform, false);
                 coil.transform.localPosition = new Vector3(0, 0.03f, 0);
@@ -131,14 +159,42 @@ namespace PanelGame
                 var col = go.AddComponent<BoxCollider>();
                 col.center = new Vector3(0, 0.03f, 0); col.size = new Vector3(0.2f, 0.065f, 0.2f);
                 AddPickup(go, new Pickup { Kind = HeldKind.Cable, Cable = def, Name = def.Name, Label = def.Short, LabelOffset = new Vector3(0, 0.08f, 0) },
-                    $"{def.Name} coil  (${def.Price} for this run)");
+                    $"{def.Name}: {profile.Truck.Count(def.Id)} ft on the truck, this run takes {job.CableFeet} ft (${def.PerFoot:0.00}/ft)");
                 cx += 0.22f;
             }
 
-            if (job.IsRepair) return;   // a service call: you came to find a problem, not to install anything
-            BuildConnectorBag(new Vector3(c.x + 0.34f, c.y, c.z + 0.02f), CableKind.NM);
-            if (job.TableCables.Select(Catalog.Cable).Any(d => d.Kind == CableKind.MC))
-                BuildConnectorBag(new Vector3(c.x + 0.34f, c.y, c.z + 0.17f), CableKind.MC);
+            // bags of connectors and the box of wire nuts down the right side
+            float bz = c.z + 0.17f;
+            foreach (var id in tableBags)
+            {
+                var at = new Vector3(c.x + 0.36f, c.y, bz);
+                if (id == "wirenut") BuildWireNutBox(at);
+                else BuildConnectorBag(at, id.StartsWith("mcc") ? CableKind.MC : CableKind.NM, id.EndsWith("34"));
+                bz -= 0.15f;
+            }
+        }
+
+        /// <summary>A box of twist-on wire nuts: cap the end of a conductor this circuit doesn't use.</summary>
+        void BuildWireNutBox(Vector3 at)
+        {
+            var box = new GameObject("Wire nut box");
+            box.transform.SetParent(tableItems, false);
+            box.transform.localPosition = at;
+            NoCollider(Box("Box", new Vector3(0, 0.025f, 0), new Vector3(0.09f, 0.05f, 0.12f), PanelArt.Mat(new Color(0.85f, 0.75f, 0.2f), 0f, 0.4f), box.transform));
+            NoCollider(Box("Window", new Vector3(0, 0.0505f, 0.01f), new Vector3(0.06f, 0.001f, 0.07f), PanelArt.Mat(new Color(0.9f, 0.9f, 0.92f), 0f, 0.9f), box.transform));
+            for (int i = 0; i < 6; i++)   // a few nuts showing through the window
+            {
+                var nut = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                nut.transform.SetParent(box.transform, false);
+                nut.transform.localPosition = new Vector3(-0.02f + (i % 3) * 0.02f, 0.052f, -0.01f + (i / 3) * 0.035f);
+                nut.transform.localScale = new Vector3(0.014f, 0.004f, 0.014f);
+                nut.GetComponent<Renderer>().sharedMaterial = i % 2 == 0 ? M.NutYellow : M.NutRed;
+                NoCollider(nut);
+            }
+            var col = box.AddComponent<BoxCollider>();
+            col.center = new Vector3(0, 0.03f, 0); col.size = new Vector3(0.09f, 0.06f, 0.12f);
+            AddPickup(box, new Pickup { Kind = HeldKind.WireNut, Name = "Wirewell wire nuts", Label = "Wire nuts", LabelOffset = new Vector3(0, 0.07f, 0) },
+                $"Wirewell twist-on wire nuts: {profile.Truck.Count("wirenut")} on the truck. Cap a conductor this circuit doesn't use.");
         }
 
         static Color JacketColor(CableDef def) => def.JacketColor switch
@@ -150,11 +206,11 @@ namespace PanelGame
             _ => new Color(0.94f, 0.94f, 0.91f),
         };
 
-        void BuildConnectorBag(Vector3 at, CableKind kind)
+        void BuildConnectorBag(Vector3 at, CableKind kind, bool large)
         {
             bool mc = kind == CableKind.MC;
             var bag = new GameObject(mc ? "MC connector bag" : "Connector bag");
-            bag.transform.SetParent(root, false);
+            bag.transform.SetParent(tableItems, false);
             bag.transform.localPosition = at;
             NoCollider(Box("Bag", new Vector3(0, 0.012f, 0), new Vector3(0.1f, 0.024f, 0.13f), PanelArt.Mat(new Color(0.85f, 0.88f, 0.9f), 0f, 0.95f), bag.transform));
             for (int i = 0; i < 4; i++)
@@ -162,18 +218,19 @@ namespace PanelGame
                 var conn = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
                 conn.transform.SetParent(bag.transform, false);
                 conn.transform.localPosition = new Vector3(-0.025f + (i % 2) * 0.05f, 0.026f, -0.03f + (i / 2) * 0.06f);
-                conn.transform.localScale = mc ? new Vector3(0.03f, 0.011f, 0.03f) : new Vector3(0.026f, 0.008f, 0.026f);
+                conn.transform.localScale = (mc ? new Vector3(0.03f, 0.011f, 0.03f) : new Vector3(0.026f, 0.008f, 0.026f)) * (large ? 1.3f : 1f);
                 conn.GetComponent<Renderer>().sharedMaterial = M.Zinc;
                 NoCollider(conn);
             }
             var bcol = bag.AddComponent<BoxCollider>();
             bcol.center = new Vector3(0, 0.02f, 0); bcol.size = new Vector3(0.1f, 0.04f, 0.13f);
+            string size = large ? "3/4 in" : "3/8 in", fits = large ? "8 and 6 AWG" : "14 through 10 AWG";
             if (mc)
-                AddPickup(bag, new Pickup { Kind = HeldKind.Connector, ConnectorKind = CableKind.MC, Name = "MC cable connector (3/4 in)", Label = "MC connectors", LabelOffset = new Vector3(0, 0.06f, 0) },
-                    "Bag of 3/4 in MC cable connectors (listed for armored cable)");
+                AddPickup(bag, new Pickup { Kind = HeldKind.Connector, ConnectorKind = CableKind.MC, ConnectorLarge = large, Name = $"{size} MC cable connector", Label = $"{size} MC conn.", LabelOffset = new Vector3(0, 0.06f, 0) },
+                    $"Bag of {size} MC cable connectors (listed for armored cable, fits {fits})");
             else
-                AddPickup(bag, new Pickup { Kind = HeldKind.Connector, ConnectorKind = CableKind.NM, Name = "Romex connector", Label = "Romex connectors", LabelOffset = new Vector3(0, 0.06f, 0) },
-                    "Bag of Romex (NM cable) connectors");
+                AddPickup(bag, new Pickup { Kind = HeldKind.Connector, ConnectorKind = CableKind.NM, ConnectorLarge = large, Name = $"{size} Romex connector", Label = $"{size} Romex conn.", LabelOffset = new Vector3(0, 0.06f, 0) },
+                    $"Bag of {size} Romex (NM cable) connectors (fits {fits})");
         }
 
         void AddPickup(GameObject go, Pickup p, string tooltip)
@@ -370,7 +427,8 @@ namespace PanelGame
             p.Go.SetActive(false);
             if (p.Kind == HeldKind.Meter || p.Kind == HeldKind.Clamp) ResetMeters();
             Say($"Picked up: {p.Name}. " + (p.Kind == HeldKind.Meter ? "Click a point for the red probe, then another for the black, or click a receptacle. M switches volts and ohms. "
-                : p.Kind == HeldKind.Clamp ? "Click a conductor to close the jaws around it. " : p.Kind == HeldKind.Pen ? "Hold it to a wire, a terminal or a receptacle. " : "") + "Right-click puts it back.");
+                : p.Kind == HeldKind.Clamp ? "Click a conductor to close the jaws around it. " : p.Kind == HeldKind.Pen ? "Hold it to a wire, a terminal or a receptacle. "
+                : p.Kind == HeldKind.WireNut ? "Click the bare end of a conductor you won't use to twist a nut on it (click again to take it off). " : "") + "Right-click puts it back.");
         }
 
         void PutBack()
@@ -385,7 +443,8 @@ namespace PanelGame
         /// <summary>A breaker removed from the panel goes back on the table.</summary>
         void ReturnBreaker(BreakerDef def)
         {
-            var p = pickups.FirstOrDefault(x => x.Kind == HeldKind.Breaker && x.Breaker == def);
+            var p = pickups.FirstOrDefault(x => x.Kind == HeldKind.Breaker && x.Breaker == def && x.Consumed)
+                 ?? pickups.FirstOrDefault(x => x.Kind == HeldKind.Breaker && x.Breaker == def);
             if (p == null) return;
             p.Consumed = false;
             if (heldItem != p) p.Go.SetActive(true);
@@ -474,7 +533,7 @@ namespace PanelGame
                 if (p.Go.activeInHierarchy && p.Label != null)
                 {
                     // materials (breakers, Romex, connectors) get blue labels so they stand out from the tools
-                    bool material = p.Kind == HeldKind.Breaker || p.Kind == HeldKind.Cable || p.Kind == HeldKind.Connector;
+                    bool material = p.Kind == HeldKind.Breaker || p.Kind == HeldKind.Cable || p.Kind == HeldKind.Connector || p.Kind == HeldKind.WireNut;
                     if (material) WorldLabel(p.Go.transform.position + p.LabelOffset, p.Label, materialLabel, 150);
                     else WorldLabel(p.Go.transform.position + p.LabelOffset, p.Label);
                 }

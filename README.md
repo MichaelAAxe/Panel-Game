@@ -1,4 +1,4 @@
-# Panel wiring game: prototype (v0.2)
+# Panel wiring game: prototype (v0.3)
 
 An electrician game built on the US NEC and real US materials. Add new circuits to a lived-in house's 200 A panel and pass the inspector, or take service calls where something in the house is really wrong and track it down with your meter. Electricity is simulated for real: current goes out on the hot and comes back on the neutral (or, when something's wrong, the ground), so every meter reading is the real one.
 
@@ -12,7 +12,7 @@ See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
 
 ## How to play
 
-You're standing in the owner's garage in first person, facing the panel. Your tools are on your tool belt; your materials are on the table.
+You're standing in the owner's garage in first person, facing the panel. Your tools are on your tool belt. Your materials are on your service van in the driveway, out the open garage door on the left: bring what the job needs in to the table.
 
 | Key | Does |
 | --- | --- |
@@ -26,6 +26,7 @@ You're standing in the owner's garage in first person, facing the panel. Your to
 | V | Switch to the inspect camera (right-drag to orbit, scroll to zoom) and back |
 | M | Switch the multimeter between volts and ohms (while you hold it) |
 | I | Call the inspector |
+| T | Truck screen: what's on the van, the supply house, van upgrades, tool tree |
 | B | Pop a Buzz pouch |
 | C | Career screen |
 | F | Finish the job and get paid. If something is still missing, it tells you the next step (the "Next:" line in the top right says the same) |
@@ -33,12 +34,13 @@ You're standing in the owner's garage in first person, facing the panel. Your to
 
 If the mouse doesn't turn your view, open Edit > Project Settings > Player > Active Input Handling and pick "Both".
 
-You start at the panel. Your materials are on the folding table to the right, and your tools are on your belt. Use the Look at buttons (Panel, Table, Tool belt), or right-drag to look around and scroll to zoom.
+You start at the panel. The folding table to the right starts empty: walk out the garage door to your van (or press the Van button under Look at), click it or press T, and put this job's breaker, cable and connectors on the table. Your tools are on your belt. Use the Look at buttons (Panel, Table, Tool belt, Van), or right-drag to look around and scroll to zoom.
 
 - Click anything on the table or your belt to pick it up. Right-click puts it back.
 - Breaker in hand: click an empty space to snap it on the bus. With an empty hand, click your breaker to take it back out.
-- Romex connector in hand: click the knockout at the top right.
-- Romex coil in hand: click the knockout to pull the cable in (14/2 or 12/2).
+- Connector in hand: click the knockout at the top right. 3/8 in connectors fit 14 through 10 AWG cable; 8 and 6 AWG need a 3/4 in one. MC cable needs an MC connector.
+- Coil in hand: click the knockout to pull the cable in. The run takes the feet shown on the coil's tooltip, off the truck.
+- 3-wire cable (black, red, white): land what the circuit uses. Hold the wire nuts and click a spare conductor's end to cap it (click again to take the nut off).
 - Empty hand: click a wire end, then a terminal to land it. Right-click lets go.
 - Screwdriver in hand: click a terminal to tighten it. A plain screwdriver only snugs it; the torque screwdriver is what passes NEC 110.14(D). Breaker screws take the #2 square or a flat blade; bar screws are slotted. Loose screws glow orange and torqued screws get a green torque-seal mark.
 - The panel starts live. Click the main breaker's lever (top of the panel) to turn it OFF before you work. You can work it hot, but slips and live terminals zap you.
@@ -88,13 +90,29 @@ Every job is a random work order on a freshly scrambled panel: different existin
 
 - 120 V circuits: bedroom and family room (AFCI), garage and unfinished basement (GFCI), kitchen countertop and laundry (20 A, AFCI + GFCI), bathroom (20 A, GFCI).
 - 240 V baseboard heat: two 1,500 W heaters, a continuous load sized at 125%, on a 2-pole breaker.
+- 240 V appliances: water heater, central A/C condenser, electric dryer and range, and a 120 V dishwasher (see below).
 - Hardwired EV charger: a white wall charger (made-up, no brand) set for 48 A (sometimes 40 A). The work order and the charger's 60 A breaker limit decide the breaker, and 6/2 NM is held to 55 A, so a 48 A charger needs 6/2 MC (65 A at 75 C) on a 60 A 2-pole. Set the charger's current switch in the left panel. MC cable needs an MC connector, not a Romex connector.
-- On 240 V jobs the white wire is a hot: mark it with the black tape that sits beside the tool bag (200.7(C)(1)).
+- On 240 V jobs with 2-wire cable the white wire is a hot: mark it with the black tape on your belt (200.7(C)(1)).
+- Water heater: two 4,500 W elements (one heats at a time), a continuous load at 125% (422.13), and its nameplate allows 30 A at most.
+- Central A/C: size the wire to the nameplate's minimum circuit amps and the breaker to its max fuse/breaker (440). The breaker can be bigger than the wire's usual limit (240.4(G)). It needs a 2-pole GFCI breaker: the HVAC exception in 210.8(F) expired Sept 1, 2026.
+- Dryer (30 A) and range (40 or 50 A): 4-wire circuits (250.140) with a neutral for the 120 V parts, on a 2-pole GFCI breaker (210.8(A)).
+- Dishwasher: its own 120 V circuit, GFCI (210.8(D)) and AFCI.
 - A 2-pole breaker fills the space you click and the one below it.
+
+## Your van and the supply house
+
+Press T (or click the van) for the truck screen. Its tabs:
+
+- On the truck: everything on the van's shelves. Standing at the van, put things on the table: up to 7 breakers, 3 coils and 3 bags. Anything on the table can go back on the truck. What you used comes off the truck when you get paid.
+- Supply house: Bus Bar Electric Supply. Open a section, add boxes, coils or breakers to your order and buy it. Cash goes first and the rest goes on your account (up to $750), which comes out of your next payday. A run in the middle of a job takes 40 minutes and 8 energy; the "Restock the truck" button on the payday screen is free.
+- Van upgrades: more shelf room (steel shelving, stacking bins, a high-roof van) and racks (ladder, conduit tube, wire reels). Paid in cash.
+- Tool tree: the same as on the career screen.
+
+The van has 100 units of shelf room to start. A 250 ft box of 14/2 or 12/2 takes 6, a breaker half a unit, a bag of connectors 1.
 
 ## Career, tools and fatigue
 
-- Each install pays its fee minus your materials, plus bonuses for passing the first inspection, a safe day and finishing fast. Service calls pay a call fee plus a bonus for finding the problem with your meter.
+- Each install pays its fee, plus bonuses for passing the first inspection, a safe day and finishing in under an hour. You paid for the materials at the supply house; they come off the truck when you finish. Anything owed on your supply house account comes out of the payday first. Service calls pay a call fee plus a bonus for finding the problem with your meter.
 - To get paid on an install: pass inspection, turn the main and your breaker on and run the day safely, then press "Finish job and get paid". On a service call: fix the problem and turn the main and every breaker back on.
 - Every job and promotion gives a skill point. Open Career (top left) to spend points on 7 skills, buy tools from the tool tree, or go for the next rank (Apprentice, Journeyman, Master, Contractor). Journeyman and Master need a 3-question code quiz.
 - Tools come from made-up brands styled on real lines. Bought screwdrivers, the clamp meter and the multimeter show up on your tool belt. Some tools are for later levels.
@@ -107,7 +125,7 @@ Try doing it wrong on purpose: a 20 A breaker on 14 AWG wire, a standard breaker
 
 ## Working on it together
 
-- The code lives in the private GitHub repo. Each tested build is one commit whose message starts with its version (v0.2, v0.3...), with an entry in CHANGELOG.md.
+- The code lives in the GitHub repo. Each tested build is one commit whose message starts with its version (v0.2, v0.3...), with an entry in CHANGELOG.md.
 - Unity makes a `.meta` file for every asset and a `ProjectSettings/` folder the first time it opens the project. Whoever opens it first should commit those, so both of you get the same asset IDs. `Library/` and `Temp/` stay out of git.
 
 ## Code layout

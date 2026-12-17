@@ -53,7 +53,8 @@ namespace PanelGame.Core
                 Check = j =>
                 {
                     var b = j.NewBreakerSlot?.Breaker;
-                    if (b == null || j.Cable == null) return Array.Empty<string>();
+                    // A/C equipment is protected per its nameplate instead (240.4(G) sends it to Article 440)
+                    if (b == null || j.Cable == null || j.Kind == CircuitKind.AirConditioner) return Array.Empty<string>();
                     var d = j.Cable.Def;
                     return b.Amps > d.MaxBreakerAmps
                         ? new[] { d.Awg >= 10
@@ -75,26 +76,65 @@ namespace PanelGame.Core
             },
             new Rule
             {
-                Id = "min-rating", Title = "Required 20 A circuit",
-                Sections = Both("210.11(C)"),
+                Id = "min-rating", Title = "Circuit big enough for what it feeds",
+                Sections = Both("210.11(C), 422.10(A)"),
                 Check = j =>
                 {
                     var b = j.NewBreakerSlot?.Breaker;
                     if (b == null || j.MinBreakerAmps == 0 || b.Amps >= j.MinBreakerAmps) return Array.Empty<string>();
-                    return new[] { $"{j.Room} receptacles need a {j.MinBreakerAmps} A branch circuit. A {b.Amps} A breaker is installed." };
+                    return new[] { j.Split
+                        ? $"{j.RatingNote}: the {j.Device} needs at least a {j.MinBreakerAmps} A circuit. A {b.Amps} A breaker is installed."
+                        : $"{j.Room} receptacles need a {j.MinBreakerAmps} A branch circuit. A {b.Amps} A breaker is installed." };
                 },
             },
             new Rule
             {
+                Id = "appliance-rating", Title = "Breaker no bigger than the appliance allows",
+                Sections = Both("110.3(B), 210.21(B), 422.11"),
+                Check = j =>
+                {
+                    var b = j.NewBreakerSlot?.Breaker;
+                    if (b == null || j.ApplianceMaxBreaker == 0 || b.Amps <= j.ApplianceMaxBreaker) return Array.Empty<string>();
+                    return new[] { $"{j.RatingNote}: the breaker can't be bigger than {j.ApplianceMaxBreaker} A. A {b.Amps} A breaker is installed." };
+                },
+            },
+            new Rule
+            {
+                Id = "ac-nameplate", Title = "A/C circuit sized from the nameplate",
+                Sections = Both("440.4(B), 440.22, 440.32"),
+                Check = j =>
+                {
+                    var b = j.NewBreakerSlot?.Breaker;
+                    var msgs = new List<string>();
+                    if (b == null || j.Cable == null || j.Kind != CircuitKind.AirConditioner) return msgs;
+                    if (b.Amps > j.Mocp)
+                        msgs.Add($"{j.RatingNote}: a {b.Amps} A breaker is bigger than the nameplate's maximum of {j.Mocp} A.");
+                    if (j.Cable.Def.Ampacity < j.Mca - 0.01)
+                        msgs.Add($"{j.RatingNote}: the wire must carry at least {j.Mca:0.0} A, but {j.Cable.Def.Short} is good for {j.Cable.Def.Ampacity} A.");
+                    return msgs;
+                },
+            },
+            new Rule
+            {
+                Id = "four-wire", Title = "Dryer and range circuits are 4-wire",
+                Sections = Both("250.140"),
+                Check = j => j.Split && j.Cable != null && j.Cable.Neutral == null
+                    ? new[] { $"The {j.Device} needs two hots, a neutral and a ground: run {j.Cable.Def.Awg}/3 with ground. Using the ground as the neutral (the old 3-wire hookup) isn't allowed on a new circuit." }
+                    : Array.Empty<string>(),
+            },
+            new Rule
+            {
                 Id = "continuous", Title = "Continuous load sized at 125%",
-                Sections = Both("210.19(A)(1), 210.20(A)"),
+                Sections = Both("210.19(A)(1), 210.20(A), 422.13"),
                 Check = j =>
                 {
                     var b = j.NewBreakerSlot?.Breaker;
                     if (b == null || j.Cable == null || !j.ContinuousLoad) return Array.Empty<string>();
                     double load = ContinuousAmps(j);
                     double need = load * 1.25;
-                    string why = j.Kind == CircuitKind.EvCharger ? "EV charging is a continuous load (625.42)" : "Fixed electric heat is a continuous load (424.4(B))";
+                    string why = j.Kind == CircuitKind.EvCharger ? "EV charging is a continuous load (625.42)"
+                        : j.Kind == CircuitKind.WaterHeater ? "A storage water heater is a continuous load (422.13)"
+                        : "Fixed electric heat is a continuous load (424.4(B))";
                     var msgs = new List<string>();
                     if (b.Amps < need - 0.01)
                         msgs.Add($"{why}: {load:0.#} A x 125% = {need:0.#} A, but the breaker is only {b.Amps} A.");
@@ -119,7 +159,7 @@ namespace PanelGame.Core
                 Id = "reidentify", Title = "White wire used as a hot is re-marked",
                 Sections = Both("200.7(C)(1)"),
                 Check = j => j.Cable == null ? Array.Empty<string>() : j.Cable.Conductors
-                    .Where(c => c.IsWhite && c.LandedOn != null && c.LandedOn.Kind == TerminalKind.BreakerLug && !c.Reidentified)
+                    .Where(c => c.IsWhite && c.Role == ConductorRole.Hot && c.LandedOn != null && c.LandedOn.Kind == TerminalKind.BreakerLug && !c.Reidentified)
                     .Select(c => "The white conductor is used as a hot but isn't re-identified. Wrap it with black tape where it's visible.")
                     .Concat(j.Cable.Conductors.Where(c => c.Role == ConductorRole.Neutral && c.Reidentified)
                     .Select(c => "The neutral is wrapped in black tape, which marks it as a hot. A neutral stays white: take the tape off.")),
@@ -137,13 +177,16 @@ namespace PanelGame.Core
             },
             new Rule
             {
-                Id = "gfci", Title = "GFCI protection for the room",
-                Sections = Both("210.8(A)"),
+                Id = "gfci", Title = "GFCI protection",
+                Sections = Both("210.8"),
                 Check = j =>
                 {
                     var b = j.NewBreakerSlot?.Breaker;
                     if (b == null || !j.RoomRequiresGfci || b.HasGroundFault) return Array.Empty<string>();
-                    return new[] { $"{j.Room} receptacles need ground-fault (GFCI) protection." };
+                    return new[] { j.Device == "dishwasher" ? "A dishwasher needs ground-fault (GFCI) protection (210.8(D))."
+                        : j.Kind == CircuitKind.AirConditioner ? "Outdoor outlets need GFCI protection, and that includes a hardwired A/C condenser (210.8(F)). The exception for listed HVAC equipment expired September 1, 2026. Use a 2-pole GFCI breaker."
+                        : j.Split ? $"{j.Room} receptacles up to 250 V need GFCI protection, including the {j.Device}'s 240 V receptacle (210.8(A)). Use a 2-pole GFCI breaker."
+                        : $"{j.Room} receptacles need ground-fault (GFCI) protection (210.8(A))." };
                 },
             },
             new Rule
@@ -154,8 +197,10 @@ namespace PanelGame.Core
                 {
                     var msgs = new List<string>();
                     if (j.Cable == null) return msgs;
+                    var spares = j.SpareConductors();
                     foreach (var c in j.Cable.Conductors)
                     {
+                        if (spares.Contains(c)) continue;   // see "spare-conductor"
                         if (c.LandedOn == null) { msgs.Add($"The {c.Color} {Name(c.Role)} conductor is not terminated."); continue; }
                         var want = Expected(c.Role);
                         if (c.LandedOn.Kind == TerminalKind.GroundBar && c.Role == ConductorRole.Ground) continue;
@@ -165,6 +210,25 @@ namespace PanelGame.Core
                             msgs.Add($"The {c.Color} {Name(c.Role)} conductor is landed on the {Where(c.LandedOn.Kind)}. It belongs on the {Where(want)}.");
                         else if (want == TerminalKind.BreakerLug && j.Panel.SlotOf(c.LandedOn)?.Preexisting == true)
                             msgs.Add("The new hot conductor is landed on an existing circuit's breaker.");
+                    }
+                    return msgs;
+                },
+            },
+            new Rule
+            {
+                Id = "spare-conductor", Title = "Unused conductors capped, not landed",
+                Sections = Both("110.12, 110.14(B)"),
+                Check = j =>
+                {
+                    var msgs = new List<string>();
+                    foreach (var c in j.SpareConductors())
+                    {
+                        // an unused white neutral landed on the neutral bar is harmless, and plenty of electricians do it
+                        if (c.LandedOn != null && c.Role == ConductorRole.Neutral && c.LandedOn.Kind == TerminalKind.NeutralBar) continue;
+                        if (c.LandedOn != null)
+                            msgs.Add($"This circuit doesn't use the {c.Color} conductor, but it's landed on the {Where(c.LandedOn.Kind)}. Leave a spare unlanded with a wire nut on its end.");
+                        else if (!c.Capped)
+                            msgs.Add($"The spare {c.Color} conductor's bare end is loose in the panel. Twist a wire nut onto it.");
                     }
                     return msgs;
                 },
@@ -236,6 +300,16 @@ namespace PanelGame.Core
                     ? new[] { j.Cable.Def.Kind == CableKind.MC
                         ? "MC cable is held with a Romex (NM) connector. MC needs a fitting listed for MC cable."
                         : "NM cable is in an MC connector. Use a connector listed for NM cable." }
+                    : Array.Empty<string>(),
+            },
+            new Rule
+            {
+                Id = "fitting-size", Title = "Connector sized for the cable",
+                Sections = Both("110.3(B), 312.5(C)"),
+                Check = j => j.Cable != null && j.Cable.ConnectorInstalled && j.Cable.ConnectorLarge != j.Cable.Def.LargeConnector
+                    ? new[] { j.Cable.Def.LargeConnector
+                        ? $"{j.Cable.Def.Short} is too big for a 3/8 in connector. It needs the 3/4 in size."
+                        : $"{j.Cable.Def.Short} is loose in a 3/4 in connector: the clamp can't grip it. Use the 3/8 in size." }
                     : Array.Empty<string>(),
             },
             new Rule

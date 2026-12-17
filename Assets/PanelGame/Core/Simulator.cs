@@ -61,7 +61,7 @@ namespace PanelGame.Core
             }
 
             if (job.NewBreakerSlot == null) { r.Add(EventSeverity.Info, $"Main is on. There is no breaker for the new circuit, so the {job.Device} stays off."); return r; }
-            return job.Volts == 240 ? Energize240(job, r) : Energize120(job, r);
+            return job.Split ? EnergizeSplit(job, r) : job.Volts == 240 ? Energize240(job, r) : Energize120(job, r);
         }
 
         static readonly TerminalKind[] Bars = { TerminalKind.NeutralBar, TerminalKind.GroundBar };
@@ -88,7 +88,8 @@ namespace PanelGame.Core
             bool groundOnNeutralBar = cable.Ground.LandedOn != null && cable.Ground.LandedOn.Kind == TerminalKind.NeutralBar;
 
             var onLug = cable.Conductors.Where(OnBreaker).ToList();
-            if (onLug.Count == 0) { r.Add(EventSeverity.Info, $"The {slot.Breaker.Amps} A breaker is on, but nothing is connected to it. The room stays dark."); return r; }
+            if (onLug.Count == 0) { r.Add(EventSeverity.Info, $"The {slot.Breaker.Amps} A breaker is on, but nothing is connected to it. The {job.Device} stays off."); return r; }
+            var hot = job.ActiveHot;   // the black, or the red of a 3-wire cable when only the red is on the breaker
 
             bool badSeat = slot.Breaker.BrandFamily != job.Panel.BrandFamily;
             if (badSeat)
@@ -98,7 +99,7 @@ namespace PanelGame.Core
             }
 
             // Whatever is landed on the breaker becomes live.
-            var live = onLug.Contains(cable.Hot) ? cable.Hot : onLug.Contains(cable.Ground) ? cable.Ground : cable.Neutral;
+            var live = onLug.Contains(hot) ? hot : onLug.Contains(cable.Ground) ? cable.Ground : cable.Neutral;
 
             if (live.Role == ConductorRole.Ground)
             {
@@ -110,7 +111,7 @@ namespace PanelGame.Core
             if (live.Role == ConductorRole.Neutral)
             {
                 // Reversed polarity: light works through the hot conductor returning on a bar.
-                if (cable.Hot.LandedOn != null && Bars.Contains(cable.Hot.LandedOn.Kind))
+                if (hot.LandedOn != null && Bars.Contains(hot.LandedOn.Kind))
                 {
                     r.Add(EventSeverity.Danger, "Hot and neutral are swapped. The light works, but the lamp socket shell and the wide receptacle slot are now live. Shock hazard!");
                     r.ShockHazard = true;
@@ -132,7 +133,7 @@ namespace PanelGame.Core
             }
             if (OnBreaker(cable.Neutral))
             {
-                if (cable.Neutral.LandedOn == cable.Hot.LandedOn)
+                if (cable.Neutral.LandedOn == hot.LandedOn)
                     r.Add(EventSeverity.Info, "Hot and neutral are under the same breaker screw, so the light sees no voltage. Nothing turns on.");
                 else
                 {
@@ -169,7 +170,7 @@ namespace PanelGame.Core
             else if (groundOnNeutralBar && !job.Panel.IsServiceEquipment)
                 r.Add(EventSeverity.Warning, "The new circuit's ground is on the neutral bar of a feeder panel, so it carries some neutral current back (a parallel path). It works, but it is a code violation and a shock risk during a fault.");
 
-            var looseTerminals = new[] { cable.Hot.LandedOn, cable.Neutral.LandedOn }.Where(t => !t.Tight).ToList();
+            var looseTerminals = new[] { hot.LandedOn, cable.Neutral.LandedOn }.Where(t => !t.Tight).ToList();
             bool loose = looseTerminals.Count > 0 || badSeat;
             var b = slot.Breaker;
             int wireLimit = cable.Def.Ampacity;
@@ -216,15 +217,126 @@ namespace PanelGame.Core
             return r;
         }
 
-        /// <summary>240 V loads (baseboard heat, EV charger): two hots on a 2-pole breaker and a ground, no neutral.</summary>
+        /// <summary>A dryer or range: 120/240 V. The heater, oven and burners sit across the two hots; the drum motor, clock and
+        /// controls run from the black to the neutral. Each step of the day is solved from the real wiring, so a missing
+        /// leg, a missing neutral or a neutral on the wrong terminal shows up the way it does in a real house.</summary>
+        static EnergizeResult EnergizeSplit(Job job, EnergizeResult r)
+        {
+            var slot = job.NewBreakerSlot;
+            var cable = job.Cable;
+            var lugs = job.NewBreakerLugs;
+            var b = slot.Breaker;
+            string dev = job.Device;
+            bool dryer = job.Kind == CircuitKind.Dryer;
+            bool OnBreaker(Conductor c) => c != null && c.LandedOn != null && lugs.Contains(c.LandedOn);
+            bool badSeat = b.BrandFamily != job.Panel.BrandFamily;
+            if (badSeat)
+            {
+                r.Add(EventSeverity.Warning, "The off-brand breaker sits loosely on the bus. You hear a faint buzz.");
+                r.FireHazard = true;
+            }
+            if (OnBreaker(cable.Ground))
+            {
+                r.Add(EventSeverity.Danger, $"The ground is on the breaker. The {dev}'s metal cabinet is now live. Shock hazard!");
+                r.ShockHazard = true;
+                return r;
+            }
+
+            var st = measureState ?? new PowerState();
+            var used = new[] { cable.Hot, cable.Hot2, cable.Neutral }.Where(c => c?.LandedOn != null).ToList();
+            bool loose = used.Any(c => !c.LandedOn.Tight) || badSeat;
+            int ampacity = cable.Def.Ampacity;
+            foreach (var phase in job.DayPhases)
+            {
+                double w240 = phase.Where(l => !l.Is120).Sum(l => l.Watts), w120 = phase.Where(l => l.Is120).Sum(l => l.Watts);
+                var g = Grid.Build(job, new PowerState { MainOn = true, BreakerOn = st.BreakerOn, NewLoadWatts = w240, NewLoad120Watts = w120 });
+                string what = string.Join(" + ", phase.Select(l => l.Name));
+                if (g.Tripped.Contains(slot))
+                {
+                    r.Add(EventSeverity.Warning, $"{what}: BANG. A dead short trips the breaker the instant it closes. Check where each conductor is landed.");
+                    r.BreakerTripped = true;
+                    return r;
+                }
+                string x = Grid.NewFar("hot"), y = Grid.NewFar("hot2"), n = Grid.NewFar("neutral"), gr = Grid.NewFar("ground");
+                double v240 = g.Volts(x, y), v120 = g.Volts(x, n);
+                double i1 = g.NewWireAmps(cable.Hot), i2 = g.NewWireAmps(cable.Hot2), iN = g.NewWireAmps(cable.Neutral), iG = g.NewWireAmps(cable.Ground);
+                double amps = System.Math.Max(i1, i2);
+                r.PeakAmps = System.Math.Max(r.PeakAmps, amps);
+                if (w120 > 0 && v120 > 150)
+                {
+                    r.Add(EventSeverity.Danger, $"{what}: the {dev}'s 120 V {(dryer ? "motor and timer" : "clock and controls")} get {v120:0} V. They smoke and burn out. Fire risk!");
+                    r.FireHazard = true;
+                    return r;
+                }
+                if (w120 > 0 && v120 < 60)
+                {
+                    r.Add(EventSeverity.Info, dryer
+                        ? $"The dryer won't start: its drum motor and timer run on 120 V, from the black to the neutral, and they get {v120:0} V. Check the white neutral."
+                        : $"The range's display stays dark: its clock and controls run on 120 V, from the black to the neutral, and they get {v120:0} V. Without them nothing heats. Check the white neutral.");
+                    return r;
+                }
+                if (w240 > 0 && v240 < 150)
+                {
+                    r.Add(EventSeverity.Info, dryer
+                        ? $"The drum turns, but the dryer never gets hot: its 240 V heater only gets {v240:0} V. Both hots need to be on the 2-pole breaker."
+                        : $"The clock lights up, but the oven and burners stay cold: they only get {v240:0} V. Both hots need to be on the 2-pole breaker.");
+                    return r;
+                }
+                // a GFCI compares what goes out on the hots with what comes back through it on the neutral; a neutral landed
+                // anywhere but the neutral bar sends its current around the sensor
+                bool neutralOnBar = cable.Neutral?.LandedOn?.Kind == TerminalKind.NeutralBar;
+                bool neutralOnGround = cable.Neutral?.LandedOn?.Kind == TerminalKind.GroundBar;
+                double imbalance = System.Math.Abs(g.Amps("wire:" + Grid.NewEnd(cable.Hot)) + g.Amps("wire:" + Grid.NewEnd(cable.Hot2))
+                    + (neutralOnBar ? g.Amps("wire:" + Grid.NewEnd(cable.Neutral)) : 0));
+                if (b.HasGroundFault && imbalance > 0.006)
+                {
+                    r.Add(EventSeverity.Warning, $"{what}: the GFCI breaker trips as soon as the {dev} starts. " + (neutralOnGround
+                        ? "The white neutral is on the ground bar, so its current comes back around the breaker's sensor. Land the neutral on the neutral bar."
+                        : $"{imbalance * 1000:0} mA isn't coming back on the white neutral."));
+                    r.BreakerTripped = true;
+                    return r;
+                }
+                if ((neutralOnGround && iN > 0.5) || iG > 0.5)
+                    r.Add(EventSeverity.Warning, $"{what}: {System.Math.Max(iN, iG):0.0} A of the {dev}'s current is coming back on the grounding path instead of through the neutral bar. It works, but grounds must not carry current.");
+                if (loose && amps > 5)
+                {
+                    r.Add(EventSeverity.Danger, $"{what} ({amps:0.0} A): a loose terminal heats up and starts to arc. The breaker can't see it. Fire risk!");
+                    r.FireHazard = true;
+                    return r;
+                }
+                if (amps > b.Amps)
+                {
+                    r.Add(EventSeverity.Warning, $"{what} draws {amps:0.0} A on a {b.Amps} A breaker. It trips every time: the breaker is too small for this {dev}.");
+                    r.BreakerTripped = true;
+                    return r;
+                }
+                if (amps > ampacity)
+                {
+                    r.Add(EventSeverity.Danger, $"{what} pushes {amps:0.0} A through {cable.Def.Short} rated for {ampacity} A. The breaker holds and the cable in the wall cooks. Fire risk!");
+                    r.WireOverheated = true;
+                    r.FireHazard = true;
+                    return r;
+                }
+                r.LightOn = true;
+                string meter = measureState == null ? ""
+                    : $" Meter at the {dev}'s receptacle: X-Y {v240:0} V, X-N {v120:0} V, Y-N {g.Volts(y, n):0} V, N-G {g.Volts(n, gr):0.0} V. Clamps: black {i1:0.0} A, red {i2:0.0} A, white {iN:0.0} A.";
+                r.Add(EventSeverity.Good, $"{what}: {amps:0.0} A on a {b.Amps} A 2-pole breaker. " + (dryer
+                    ? (w240 > 0 ? "The drum turns and the clothes come out warm." : "The drum turns.")
+                    : (w240 > 0 ? "It heats up." : "The clock and oven light come on.")) + meter);
+            }
+            return r;
+        }
+
+        /// <summary>240 V loads (baseboard heat, EV charger, water heater, A/C condenser): two hots on a 2-pole breaker and a
+        /// ground, no neutral.</summary>
         static EnergizeResult Energize240(Job job, EnergizeResult r)
         {
             var slot = job.NewBreakerSlot;
             var cable = job.Cable;
             var lugs = job.NewBreakerLugs;
             var b = slot.Breaker;
-            bool ev = job.Kind == CircuitKind.EvCharger;
-            string dev = ev ? "charger" : "heater";
+            bool ev = job.Kind == CircuitKind.EvCharger, ac = job.Kind == CircuitKind.AirConditioner, wh = job.Kind == CircuitKind.WaterHeater;
+            string dev = job.Device;
             bool OnBreaker(Conductor c) => c.LandedOn != null && lugs.Contains(c.LandedOn);
             var hots = new[] { cable.Hot, cable.Hot2 };
 
@@ -253,6 +365,8 @@ namespace PanelGame.Core
                 else if (other.LandedOn != null && other.LandedOn.Kind == TerminalKind.NeutralBar)
                     r.Add(EventSeverity.Info, ev
                         ? "One hot is on the neutral bar, so the charger sees 120 V instead of 240 V. It shows a wiring fault and won't charge."
+                        : ac ? "One hot is on the neutral bar, so the condenser only gets 120 V. The compressor hums, won't start, and its overload clicks off."
+                        : wh ? "One hot is on the neutral bar, so the water heater only gets 120 V and heats at a quarter of its power. The owner gets lukewarm showers."
                         : "One hot is on the neutral bar, so the heater only gets 120 V and puts out a quarter of its heat. The room never warms up.");
                 else
                     r.Add(EventSeverity.Info, $"Only one leg of the 240 V circuit is connected. The {dev} has no power.");
@@ -272,13 +386,20 @@ namespace PanelGame.Core
                     r.Add(EventSeverity.Info, "The charger runs its ground check at power-up and finds no ground. Its light blinks red and it refuses to charge.");
                     return r;
                 }
-                r.Add(EventSeverity.Warning, "No equipment ground. The heater works, but a fault would leave its metal case live instead of tripping the breaker.");
+                r.Add(EventSeverity.Warning, $"No equipment ground. The {dev} works, but a fault would leave its metal case live instead of tripping the breaker.");
             }
             else if (cable.Ground.LandedOn.Kind == TerminalKind.NeutralBar && !job.Panel.IsServiceEquipment)
                 r.Add(EventSeverity.Warning, "The ground is on the neutral bar of a feeder panel. It works, but neutral and ground must stay separate here.");
 
             bool loose = landed.Any(h => !h.LandedOn.Tight) || b.BrandFamily != job.Panel.BrandFamily;
             int ampacity = cable.Def.Ampacity;
+            if (ac && b.Amps < job.Mca - 0.01)
+            {
+                // a compressor starts at several times its running current: a breaker under the nameplate's MCA can't hold it
+                r.Add(EventSeverity.Warning, $"The thermostat calls for cooling and the compressor kicks on. The {b.Amps} A breaker trips within seconds: the nameplate's minimum circuit ampacity is {job.Mca:0.0} A, and a compressor starts at several times its running current.");
+                r.BreakerTripped = true;
+                return r;
+            }
 
             var phases = ev
                 ? new List<List<Load>> { new List<Load> { new Load { Name = $"Car charging at {job.ChargerSetting} A", Watts = job.ChargerSetting * 240, Charger = true } } }
@@ -319,7 +440,8 @@ namespace PanelGame.Core
                     r.Add(EventSeverity.Warning, $"{what}: {amps:0.0} A for hours keeps {cable.Def.Short} warm. It holds, but the wire is undersized for a continuous load.");
                 r.Add(EventSeverity.Good, (ev
                     ? $"{what} overnight: {amps * 240 / 1000:0.0} kW on a {b.Amps} A 2-pole breaker. The charger's light glows green."
-                    : $"{what}: {amps:0.0} A on a {b.Amps} A 2-pole breaker. The room warms up.") + Measure(job, phase.Sum(l => l.Watts)));
+                    : $"{what}: {amps:0.0} A on a {b.Amps} A 2-pole breaker. " + (ac ? "Cold air pours out of the vents." : wh ? "The tank heats up." : "The room warms up."))
+                    + Measure(job, phase.Sum(l => l.Watts)));
             }
 
             if (ev && job.ChargerRequested > 0 && job.ChargerSetting < job.ChargerRequested)

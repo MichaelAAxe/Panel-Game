@@ -11,33 +11,60 @@ namespace PanelGame.Core
 
         public static readonly List<BreakerDef> Breakers = new List<BreakerDef>
         {
-            new BreakerDef { Id = "vl15", Name = "Sparkz 15 A single pole", Amps = 15, Protection = Protection.Standard, BrandFamily = PanelBrand, Price = 6 },
-            new BreakerDef { Id = "vl20", Name = "Sparkz 20 A single pole", Amps = 20, Protection = Protection.Standard, BrandFamily = PanelBrand, Price = 6 },
-            new BreakerDef { Id = "vl15afci", Name = "Sparkz 15 A AFCI", Amps = 15, Protection = Protection.AFCI, BrandFamily = PanelBrand, Price = 45 },
-            new BreakerDef { Id = "vl20afci", Name = "Sparkz 20 A AFCI", Amps = 20, Protection = Protection.AFCI, BrandFamily = PanelBrand, Price = 45 },
-            new BreakerDef { Id = "vl15gfci", Name = "Sparkz 15 A GFCI", Amps = 15, Protection = Protection.GFCI, BrandFamily = PanelBrand, Price = 42 },
-            new BreakerDef { Id = "vl15df", Name = "Sparkz 15 A dual function (AFCI + GFCI)", Amps = 15, Protection = Protection.DualFunction, BrandFamily = PanelBrand, Price = 55 },
+            // supply house prices (made-up brand, priced like a mainstream plug-in breaker line, Dec 2026; guesses)
+            B("vl15", "Sparkz 15 A single pole", 15, 1, Protection.Standard, 9),
+            B("vl20", "Sparkz 20 A single pole", 20, 1, Protection.Standard, 9),
+            B("vl15afci", "Sparkz 15 A AFCI", 15, 1, Protection.AFCI, 48),
+            B("vl20afci", "Sparkz 20 A AFCI", 20, 1, Protection.AFCI, 48),
+            B("vl15gfci", "Sparkz 15 A GFCI", 15, 1, Protection.GFCI, 47),
+            B("vl15df", "Sparkz 15 A dual function (AFCI + GFCI)", 15, 1, Protection.DualFunction, 58),
             new BreakerDef { Id = "ar15afci", Name = "Arcwell 15 A AFCI (other brand)", Amps = 15, Protection = Protection.AFCI, BrandFamily = "Arcwell", Price = 32 },
-            new BreakerDef { Id = "vl20gfci", Name = "Sparkz 20 A GFCI", Amps = 20, Protection = Protection.GFCI, BrandFamily = PanelBrand, Price = 44 },
-            new BreakerDef { Id = "vl20df", Name = "Sparkz 20 A dual function (AFCI + GFCI)", Amps = 20, Protection = Protection.DualFunction, BrandFamily = PanelBrand, Price = 57 },
-            new BreakerDef { Id = "vl15-2", Name = "Sparkz 15 A 2-pole", Amps = 15, Poles = 2, BrandFamily = PanelBrand, Price = 14 },
-            new BreakerDef { Id = "vl20-2", Name = "Sparkz 20 A 2-pole", Amps = 20, Poles = 2, BrandFamily = PanelBrand, Price = 14 },
-            new BreakerDef { Id = "vl30-2", Name = "Sparkz 30 A 2-pole", Amps = 30, Poles = 2, BrandFamily = PanelBrand, Price = 16 },
-            new BreakerDef { Id = "vl40-2", Name = "Sparkz 40 A 2-pole", Amps = 40, Poles = 2, BrandFamily = PanelBrand, Price = 18 },
-            new BreakerDef { Id = "vl50-2", Name = "Sparkz 50 A 2-pole", Amps = 50, Poles = 2, BrandFamily = PanelBrand, Price = 22 },
-            new BreakerDef { Id = "vl60-2", Name = "Sparkz 60 A 2-pole", Amps = 60, Poles = 2, BrandFamily = PanelBrand, Price = 26 },
+            B("vl20gfci", "Sparkz 20 A GFCI", 20, 1, Protection.GFCI, 49),
+            B("vl20df", "Sparkz 20 A dual function (AFCI + GFCI)", 20, 1, Protection.DualFunction, 60),
+            B("vl15-2", "Sparkz 15 A 2-pole", 15, 2, Protection.Standard, 19),
+            B("vl20-2", "Sparkz 20 A 2-pole", 20, 2, Protection.Standard, 19),
+            B("vl30-2", "Sparkz 30 A 2-pole", 30, 2, Protection.Standard, 21),
+            B("vl40-2", "Sparkz 40 A 2-pole", 40, 2, Protection.Standard, 24),
+            B("vl50-2", "Sparkz 50 A 2-pole", 50, 2, Protection.Standard, 27),
+            B("vl60-2", "Sparkz 60 A 2-pole", 60, 2, Protection.Standard, 33),
+            // v0.3: the in-between sizes, and 2-pole GFCI breakers for dryers, ranges and outdoor A/C
+            B("vl25-2", "Sparkz 25 A 2-pole", 25, 2, Protection.Standard, 22),
+            B("vl35-2", "Sparkz 35 A 2-pole", 35, 2, Protection.Standard, 24),
+            B("vl45-2", "Sparkz 45 A 2-pole", 45, 2, Protection.Standard, 28),
+            B("vl30-2gfci", "Sparkz 30 A 2-pole GFCI", 30, 2, Protection.GFCI, 128),
+            B("vl40-2gfci", "Sparkz 40 A 2-pole GFCI", 40, 2, Protection.GFCI, 135),
+            B("vl50-2gfci", "Sparkz 50 A 2-pole GFCI", 50, 2, Protection.GFCI, 142),
         };
+
+        static BreakerDef B(string id, string name, int amps, int poles, Protection prot, int price) =>
+            new BreakerDef { Id = id, Name = name, Amps = amps, Poles = poles, Protection = prot, BrandFamily = PanelBrand, Price = price };
 
         public static BreakerDef Breaker(string id) => Breakers.First(b => b.Id == id);
         public static CableDef Cable(string id) => Cables.First(c => c.Id == id);
+        public static bool IsBreaker(string id) => Breakers.Any(b => b.Id == id);
+        public static bool IsCable(string id) => Cables.Any(c => c.Id == id);
 
+        /// <summary>Price per foot from a supply house's posted box prices (Dec 2026): 12/2 NM $144.57 for 250 ft,
+        /// 10/3 NM $331.08 for 250 ft, 6/3 NM $472.59 for 125 ft. The other sizes are scaled from those (guesses).</summary>
         public static readonly List<CableDef> Cables = new List<CableDef>
         {
-            new CableDef { Id = "nm14-2", Name = "14/2 NM-B with ground (white jacket)", Awg = 14, JacketColor = "white", Price = 18 },
-            new CableDef { Id = "nm12-2", Name = "12/2 NM-B with ground (yellow jacket)", Awg = 12, JacketColor = "yellow", Price = 27 },
-            new CableDef { Id = "nm10-2", Name = "10/2 NM-B with ground (orange jacket)", Awg = 10, JacketColor = "orange", Price = 45 },
-            new CableDef { Id = "nm6-2", Name = "6/2 NM-B with ground (black jacket)", Awg = 6, JacketColor = "black", Price = 110 },
-            new CableDef { Id = "mc6-2", Name = "6/2 MC with green ground (aluminum armor)", Awg = 6, JacketColor = "armor", Kind = CableKind.MC, Price = 150 },
+            NM("nm14-2", 14, 2, 0.40), NM("nm12-2", 12, 2, 0.58), NM("nm10-2", 10, 2, 0.95), NM("nm6-2", 6, 2, 2.85),
+            MC("mc6-2", 6, 2, 3.30),
+            NM("nm14-3", 14, 3, 0.62), NM("nm12-3", 12, 3, 0.88), NM("nm10-3", 10, 3, 1.32), NM("nm8-3", 8, 3, 2.25), NM("nm6-3", 6, 3, 3.78),
+            MC("mc14-2", 14, 2, 0.62), MC("mc12-2", 12, 2, 0.78), MC("mc12-3", 12, 3, 1.15), MC("mc10-2", 10, 2, 1.25),
+            MC("mc10-3", 10, 3, 1.65), MC("mc8-3", 8, 3, 2.90), MC("mc6-3", 6, 3, 4.40),
+        };
+
+        /// <summary>NM-B jacket colors are an industry convention: white 14, yellow 12, orange 10, black 8 and 6.</summary>
+        static CableDef NM(string id, int awg, int wires, double perFoot)
+        {
+            string color = awg switch { 14 => "white", 12 => "yellow", 10 => "orange", _ => "black" };
+            return new CableDef { Id = id, Name = $"{awg}/{wires} NM-B with ground ({color} jacket)", Awg = awg, Wires = wires, JacketColor = color, PerFoot = perFoot };
+        }
+
+        static CableDef MC(string id, int awg, int wires, double perFoot) => new CableDef
+        {
+            Id = id, Name = $"{awg}/{wires} MC with green ground (aluminum armor)", Awg = awg, Wires = wires, JacketColor = "armor", Kind = CableKind.MC, PerFoot = perFoot,
         };
     }
 
@@ -128,6 +155,7 @@ namespace PanelGame.Core
         public enum Scenario
         {
             Bedroom, Garage, FamilyRoom, Kitchen, Bathroom, Laundry, Basement, Baseboard, EvCharger,
+            WaterHeater, AirConditioner, Dryer, Range, Dishwasher,
             // service calls: something in the house is wrong; find it with your meter and fix it
             LooseNeutral, LooseHot, ServiceNeutral, SharedNeutral, OpenGround, TrippedGfci,
         }
@@ -454,6 +482,61 @@ namespace PanelGame.Core
                     Day(("Baseboard heater 1", 1500), ("Baseboard heater 2", 1500));
                     Table("vl15-2 vl20-2 vl30-2 vl20 vl20afci vl15afci", "nm14-2 nm12-2 nm10-2", "vl20-2", "nm12-2");
                     break;
+                case Scenario.WaterHeater:
+                    job.Title = "Electric water heater circuit"; job.Room = "Garage"; job.Device = "water heater";
+                    job.Kind = CircuitKind.WaterHeater; job.ContinuousLoad = true; job.Fee = 425;
+                    job.ApplianceMaxBreaker = 30;
+                    job.RatingNote = "The water heater's nameplate: 4,500 W at 240 V (18.8 A). 422.11(E) caps the breaker at 150% of that, rounded up to the next size: 30 A";
+                    job.WorkOrder = "The owner is switching from gas to a 50-gallon electric water heater in the garage. Run its 240 V circuit to the disconnect on the wall beside it. It has two 4,500 W elements, and only one heats at a time.";
+                    // the thermostats never run both elements together, so the phases replace each other
+                    phases.Add(new List<Load> { new Load { Name = "Lower element", Watts = 4500 } });
+                    phases.Add(new List<Load> { new Load { Name = "Upper element", Watts = 4500 } });
+                    Table("vl20-2 vl25-2 vl30-2 vl40-2 vl30-2gfci vl20", "nm12-2 nm10-2 nm10-3", "vl30-2", "nm10-2");
+                    break;
+                case Scenario.AirConditioner:
+                {
+                    var plates = new[] { (18.6, 30), (21.6, 35), (26.3, 45) };
+                    var (mca, mocp) = plates[rng.Next(plates.Length)];
+                    job.Title = "Central air condenser circuit"; job.Room = "Back yard"; job.Device = "A/C condenser";
+                    job.Kind = CircuitKind.AirConditioner; job.RoomRequiresGfci = true; job.Fee = 500;
+                    job.Mca = mca; job.Mocp = mocp;
+                    job.RatingNote = $"The condenser's nameplate: MCA {mca:0.0} A, MAX BREAKER {mocp} A";
+                    job.WorkOrder = $"New central air: the HVAC crew set the condenser on its pad out back. Its nameplate reads MIN CIRCUIT AMPS {mca:0.0}, MAX FUSE/BREAKER {mocp} A. Run its 240 V circuit to the disconnect beside it.";
+                    phases.Add(new List<Load> { new Load { Name = "Compressor and fan on a hot afternoon", Watts = (int)System.Math.Round(mca * 0.8 * 240) } });
+                    string wire = mca > 20 ? "nm10-2" : "nm12-2";
+                    Table("vl30-2 vl35-2 vl30-2gfci vl40-2gfci vl20-2 vl50-2gfci", "nm14-2 nm12-2 nm10-2", "vl30-2gfci", wire);
+                    break;
+                }
+                case Scenario.Dryer:
+                    job.Title = "Electric dryer circuit"; job.Room = "Laundry room"; job.Device = "dryer";
+                    job.Kind = CircuitKind.Dryer; job.RoomRequiresGfci = true; job.MinBreakerAmps = 30; job.ApplianceMaxBreaker = 30; job.Fee = 450;
+                    job.RatingNote = "The dryer's 30 A receptacle (NEMA 14-30) and nameplate";
+                    job.WorkOrder = "The laundry is moving to a new spot: run a new circuit for the electric dryer's 4-wire 30 A receptacle. The dryer's 5,000 W heater runs on 240 V; its drum motor and controls run on 120 V.";
+                    phases.Add(new List<Load> { new Load { Name = "Drum motor", Watts = 400, Is120 = true } });
+                    phases.Add(new List<Load> { new Load { Name = "Drum motor", Watts = 400, Is120 = true }, new Load { Name = "Heater", Watts = 5000 } });
+                    Table("vl30-2 vl30-2gfci vl40-2gfci vl20-2 vl20gfci vl40-2", "nm10-2 nm10-3 nm12-3", "vl30-2gfci", "nm10-3");
+                    break;
+                case Scenario.Range:
+                {
+                    job.Title = "Electric range circuit"; job.Room = "Kitchen"; job.Device = "range";
+                    job.Kind = CircuitKind.Range; job.RoomRequiresGfci = true; job.MinBreakerAmps = 40; job.ApplianceMaxBreaker = 50; job.Fee = 525;
+                    job.RatingNote = "The range's 50 A receptacle (NEMA 14-50) and its nameplate (40 A minimum circuit)";
+                    job.WorkOrder = "Kitchen remodel: the new electric range needs a 4-wire 50 A receptacle. Its nameplate asks for a 40 or 50 A circuit. The oven and burners run on 240 V; the clock, oven light and controls on 120 V.";
+                    var acc = new List<Load> { new Load { Name = "Clock and oven light", Watts = 100, Is120 = true } };
+                    phases.Add(acc.ToList());
+                    foreach (var (name, watts) in new[] { ("Oven", 3000), ("Front burner", 2000), ("Back burner", 2000) })
+                    { acc.Add(new Load { Name = name, Watts = watts }); phases.Add(acc.ToList()); }
+                    Table("vl40-2 vl40-2gfci vl50-2gfci vl30-2gfci vl50-2 vl60-2", "nm10-3 nm8-3 nm6-3", "vl40-2gfci", "nm8-3");
+                    break;
+                }
+                case Scenario.Dishwasher:
+                    job.Title = "Dishwasher circuit"; job.Room = "Kitchen"; job.Device = "dishwasher";
+                    job.RoomRequiresAfci = true; job.RoomRequiresGfci = true; job.ApplianceMaxBreaker = 20; job.Fee = 375;
+                    job.RatingNote = "The dishwasher's nameplate (15 or 20 A circuit)";
+                    job.WorkOrder = "The owner is adding a dishwasher where there wasn't one. Run its own 120 V circuit. The pump draws 250 W and the drying heater 1,200 W.";
+                    Day(("Wash pump", 250), ("Drying heater", 1200));
+                    Table("vl15 vl20 vl15df vl20df vl15afci vl15gfci", "nm14-2 nm12-2", "vl15df", "nm14-2");
+                    break;
                 default: // EV charger
                     bool full = rng.NextDouble() < 0.7;
                     job.Title = "Hardwired EV charger"; job.Room = "Garage"; job.Device = "charger";
@@ -467,10 +550,32 @@ namespace PanelGame.Core
             }
             job.Title = "Work order: " + job.Title;
             foreach (var p in phases) job.DayPhases.Add(p);
+            var (lo, hi) = RunLength(sc);
+            job.RunMeters = System.Math.Round(lo + rng.NextDouble() * (hi - lo), 1);
             job.ChangeCable(Catalog.Cable(job.TableCables[0]));
             ApplyEdition(job, edition);
             return job;
         }
+
+        /// <summary>How far the new circuit runs from the panel, in meters (one way, up and over included).</summary>
+        static (double lo, double hi) RunLength(Scenario sc) => sc switch
+        {
+            Scenario.Bedroom => (12, 22),
+            Scenario.FamilyRoom => (10, 18),
+            Scenario.Kitchen => (10, 16),
+            Scenario.Bathroom => (12, 20),
+            Scenario.Laundry => (6, 12),
+            Scenario.Basement => (8, 14),
+            Scenario.Baseboard => (12, 20),
+            Scenario.Garage => (4, 8),
+            Scenario.EvCharger => (4, 9),
+            Scenario.WaterHeater => (3, 5),
+            Scenario.AirConditioner => (6, 12),
+            Scenario.Dryer => (6, 12),
+            Scenario.Range => (10, 16),
+            Scenario.Dishwasher => (10, 16),
+            _ => (10, 15),
+        };
 
         // ================= service calls =================
 

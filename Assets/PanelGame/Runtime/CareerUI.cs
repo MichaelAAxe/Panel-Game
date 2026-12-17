@@ -24,18 +24,19 @@ namespace PanelGame
             var sb = new System.Text.StringBuilder();
             var nb = job.NewBreakerSlot;
             sb.Append(edition).Append('|').Append(job.Panel.BondingScrewInstalled).Append('|').Append(nb?.Index).Append(nb?.Breaker.Id).Append('|')
-              .Append(job.Cable.Def.Id).Append(job.CableRun).Append(job.Cable.ConnectorInstalled).Append(job.Cable.ConnectorKind).Append('|')
+              .Append(job.Cable.Def.Id).Append(job.CableRun).Append(job.Cable.ConnectorInstalled).Append(job.Cable.ConnectorKind).Append(job.Cable.ConnectorLarge).Append('|')
               .Append(withLabel ? job.DirectoryLabel : "").Append('|').Append(job.ChargerSetting).Append('|');
             foreach (var c in job.Cable.Conductors)
             {
                 var t = c.LandedOn;
-                sb.Append(c.Id).Append(':').Append(t?.Id).Append(t != null && t.Torqued ? "T" : t != null && t.Snug ? "S" : "").Append(c.Reidentified ? "R" : "").Append(';');
+                sb.Append(c.Id).Append(':').Append(t?.Id).Append(t != null && t.Torqued ? "T" : t != null && t.Snug ? "S" : "").Append(c.Reidentified ? "R" : "").Append(c.Capped ? "C" : "").Append(';');
             }
             return sb.ToString();
         }
         bool firstTry;
         JobPayout lastPayout;
         string payoutRankNote;
+        Vector2 paydayScroll;
 
         enum CareerTab { Skills, Tools, Rank }
         bool careerOpen;
@@ -170,8 +171,10 @@ namespace PanelGame
         {
             if (job.IsRepair) return RepairBlocker();
             if (lastPayout != null) return "You've been paid for this job. Pick the next work order.";
-            if (job.NewBreakerSlot == null) return "Install your new breaker in the panel.";
-            if (!job.CableRun) return "Pull your cable into the panel and land the wires.";
+            if (job.NewBreakerSlot == null)
+                return tableBreakers.Count == 0 ? "Bring a breaker in from your van in the driveway: click the van, or press T beside it." : "Install your new breaker in the panel.";
+            if (!job.CableRun)
+                return tableCables.Count == 0 ? "Bring a coil of cable (and connectors) in from your van in the driveway." : "Pull your cable into the panel and land the wires.";
             if (!approved)
                 return lastReport != null && !lastReport.Passed && !lastReportIsSelfCheck
                     ? "Fix the inspector's red tags (press Tab to read them on the right), then call the inspector again (I)."
@@ -208,6 +211,7 @@ namespace PanelGame
                 ? $"You qualify for {profile.NextRank}! Open Career > Rank."
                 : profile.NextRank.HasValue ? $"Next rank, {profile.NextRank}: {profile.RankRequirement()}." : "You are at the top rank.";
             SaveProfile();
+            RebuildVan();   // what you used came off the shelves
         }
 
         // ================= career window =================
@@ -316,6 +320,7 @@ namespace PanelGame
             {
                 profile = new Profile();
                 SaveProfile();
+                RebuildVan();
                 NewJob();
                 careerOpen = false;
             }
@@ -346,11 +351,12 @@ namespace PanelGame
 
         void DrawPayday(float vw)
         {
-            var rect = new Rect(vw / 2 - 260, 140, 520, 470);
+            var rect = new Rect(vw / 2 - 280, 110, 560, 600);
             GUI.Box(rect, "");
             GUI.Box(rect, "");
             GUILayout.BeginArea(new Rect(rect.x + 16, rect.y + 12, rect.width - 32, rect.height - 24));
             GUILayout.Label(job.IsRepair ? "<b>Call complete: payday</b>" : "<b>Job complete: payday</b>", title);
+            paydayScroll = GUILayout.BeginScrollView(paydayScroll, GUILayout.Height(400));
             if (job.IsRepair && !string.IsNullOrEmpty(job.FaultFix)) GUILayout.Label("What was wrong: " + job.FaultFix, small);
             foreach (var (what, dollars) in lastPayout.Lines)
             {
@@ -361,13 +367,20 @@ namespace PanelGame
                 GUILayout.EndHorizontal();
             }
             GUILayout.Label($"<b>Total: ${lastPayout.Total}</b>    +{lastPayout.Xp} XP    +{lastPayout.SkillPoints} skill point", wrap);
-            GUILayout.Label($"Bank: ${profile.Money}", wrap);
+            GUILayout.Label($"Bank: ${profile.Money}" + (profile.Account > 0 ? $"    Still owed at {SupplyHouse.Name}: ${profile.Account}" : ""), wrap);
+            if (lastPayout.Notes.Count > 0)
+                GUILayout.Label("<b>Off the truck:</b> " + string.Join(", ", lastPayout.Notes), small);
+            var low = profile.Truck.Stock.Keys.Where(profile.Truck.Low).Select(id => SupplyHouse.Get(id)?.Name).Where(n => n != null).ToList();
+            if (profile.Truck.Has("bins") && low.Count > 0) GUILayout.Label("Running low: " + string.Join(", ", low), warn);
             GUILayout.Label(payoutRankNote, small);
+            GUILayout.EndScrollView();
             GUILayout.FlexibleSpace();
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button("Spend skill points / buy tools", GUILayout.Height(32))) { careerOpen = true; }
+            if (GUILayout.Button("Restock the truck", GUILayout.Height(32))) { restockFree = true; OpenTruck(TruckTab.Supply); }
+            if (GUILayout.Button("Skills and tools", GUILayout.Height(32))) { careerOpen = true; }
             if (GUILayout.Button("Next work order", GUILayout.Height(32))) { NewJob(); }
             GUILayout.EndHorizontal();
+            GUILayout.Label("Restocking on the way home is free: no time comes off the next job.", small);
             GUILayout.EndArea();
         }
     }

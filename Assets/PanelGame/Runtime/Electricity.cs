@@ -50,14 +50,21 @@ namespace PanelGame
         {
             if (job.IsRepair) return 0;
             if (job.Kind == CircuitKind.EvCharger) return 10;
-            return job.DayPhases.Count > 0 ? job.DayPhases[0].Sum(l => l.Watts) : 60;
+            if (job.DayPhases.Count == 0) return 60;
+            // a dryer or range: this is the 240 V part (heater, oven); the 120 V part is below
+            return job.DayPhases[0].Where(l => !job.Split || !l.Is120).Sum(l => l.Watts);
         }
+
+        /// <summary>The 120 V part of a dryer's or range's standing load (the drum motor, the clock), hot to neutral.</summary>
+        double StandingNewLoad120() =>
+            job.IsRepair || !job.Split || job.DayPhases.Count == 0 ? 0 : job.DayPhases[0].Where(l => l.Is120).Sum(l => l.Watts);
 
         PowerState LiveState(double newWatts = -1) => new PowerState
         {
             MainOn = powered,
             BreakerOn = s => StateOf(s) == LeverState.On,
             NewLoadWatts = newWatts < 0 ? StandingNewLoad() : newWatts,
+            NewLoad120Watts = StandingNewLoad120(),
         };
 
         /// <summary>The house's wiring solved for the switches as they are now. Rebuilt after anything changes.</summary>
@@ -430,7 +437,7 @@ namespace PanelGame
                 node = Grid.FarEnd(k, pole == 2 ? "H2" : "H");
                 what = "the receptacle's hot slot";
             }
-            else if (target as string == "device" || target as string == "charger") { node = Grid.NewFar("hot"); what = $"the {job.Device}'s hot terminal"; }
+            else if (target as string == "device" || target as string == "charger") { node = Grid.NewFar(job.ActiveHot ?? job.Cable.Hot); what = $"the {job.Device}'s hot terminal"; }
             else if (ProbeOf(target, out var p))
             {
                 node = p.Node; what = "the " + p.Name;
@@ -520,12 +527,22 @@ namespace PanelGame
             if (meterOnDevice)
             {
                 if (!job.CableRun || job.IsRepair) return (title, "Nothing is wired to it yet.", null);
+                string fx = Grid.NewFar("hot"), fy = Grid.NewFar("hot2"), fn = Grid.NewFar("neutral"), fg = Grid.NewFar("ground");
+                if (job.Split)
+                {
+                    // a 4-wire dryer or range receptacle: X and Y are the hots, then the neutral and the ground
+                    double xy = g.Volts(fx, fy), xn = g.Volts(fx, fn), yn = g.Volts(fy, fn), ngr = g.Volts(fn, fg);
+                    if (meterMode == MeterMode.Ohms && xy > 2) return (title, "VOLTAGE PRESENT. Switch to volts (M), or kill the power before you measure ohms.", null);
+                    return (title, $"{job.Device}:  X-Y {Fv(xy)}   X-N {Fv(xn)}   Y-N {Fv(yn)}   N-G {Fv(ngr)}",
+                        MeterHints ? "Healthy: 240 V between the two hots, 120 V from each hot to neutral, and close to 0 V neutral to ground. A loose or missing neutral shows up as uneven hot-to-neutral readings under load." : null);
+                }
                 if (job.Volts == 240)
                 {
-                    double hh = g.Volts(Grid.NewFar("hot"), Grid.NewFar("hot2")), h1 = g.Volts(Grid.NewFar("hot"), Grid.NewFar("ground")), h2 = g.Volts(Grid.NewFar("hot2"), Grid.NewFar("ground"));
+                    double hh = g.Volts(fx, fy), h1 = g.Volts(fx, fg), h2 = g.Volts(fy, fg);
                     return (title, $"{job.Device}: hot to hot {Fv(hh)}    hot 1 to ground {Fv(h1)}    hot 2 to ground {Fv(h2)}", MeterHints ? "240 V hot to hot and 120 V from each hot to ground is a healthy 240 V circuit." : null);
                 }
-                var (dh, dg, dn) = (g.Volts(Grid.NewFar("hot"), Grid.NewFar("neutral")), g.Volts(Grid.NewFar("hot"), Grid.NewFar("ground")), g.Volts(Grid.NewFar("neutral"), Grid.NewFar("ground")));
+                string fh = Grid.NewFar(job.ActiveHot ?? job.Cable.Hot);   // the red, when a 3-wire cable's red is the hot in use
+                var (dh, dg, dn) = (g.Volts(fh, fn), g.Volts(fh, fg), g.Volts(fn, fg));
                 return (title, $"{job.Device}:   H-N {Fv(dh)}    H-G {Fv(dg)}    N-G {Fv(dn)}", MeterHints ? Diagnose.Receptacle(dh, dg, dn) : null);
             }
             if (redProbe == null) return (title, "Click a point for the red probe, then another for the black. Or click a receptacle.", null);

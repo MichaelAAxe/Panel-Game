@@ -144,7 +144,8 @@ namespace PanelGame
             // the garage: its walls, the panel wall, and everything you can't walk through
             var g = solids[Level.Main];
             g.AddRange(Obstacles);
-            g.Add(Rect.MinMaxRect(-3.3f, -4f, -3f, 0.3f));
+            g.Add(Rect.MinMaxRect(-3.3f, -4f, -3f, DoorZ - DoorW / 2f));      // left wall, either side of the open garage door
+            g.Add(Rect.MinMaxRect(-3.3f, DoorZ + DoorW / 2f, -3f, 0.3f));
             g.Add(Rect.MinMaxRect(3f, -4f, 3.3f, 0.3f));
             g.Add(Rect.MinMaxRect(-3f, -0.05f, 3f, 0.3f));
             g.Add(Rect.MinMaxRect(-3f, -4.06f, 1.45f, -3.99f));
@@ -179,6 +180,7 @@ namespace PanelGame
             BuildRoomContents();
             BuildAttic();
             BuildCrawlSpace();
+            BuildYard();
 
             flashlight = new GameObject("Flashlight").AddComponent<Light>();
             flashlight.transform.SetParent(cam.transform, false);
@@ -436,6 +438,8 @@ namespace PanelGame
             player.position = at;
             fpYaw = yaw; fpPitch = 8f;
             if (flashlight != null) flashlight.enabled = lv != Level.Main;
+            // daylight outside the garage door; the attic and crawl space are dark
+            if (cam != null) cam.backgroundColor = lv == Level.Main ? SkyColor : new Color(0.02f, 0.02f, 0.025f);
             if (lv == Level.Main) { RenderSettings.ambientSkyColor = ambSky; RenderSettings.ambientEquatorColor = ambEquator; RenderSettings.ambientGroundColor = ambGround; }
             else
             {
@@ -456,7 +460,10 @@ namespace PanelGame
             }
         }
 
-        bool InGarage => level == Level.Main && player != null && player.position.z > -4f;
+        bool InGarage => level == Level.Main && player != null && player.position.z > -4f && Mathf.Abs(player.position.x) < 3f;
+
+        /// <summary>Outside: the driveway and yard on the garage door side.</summary>
+        bool Outside => level == Level.Main && player != null && player.position.z > -4f && player.position.x <= -3f;
 
         string WhereAmI()
         {
@@ -464,6 +471,7 @@ namespace PanelGame
             if (level == Level.Crawl) return "Crawl space";
             if (InGarage) return "Garage";
             var p = player.position;
+            if (Outside) return NearVan ? "Driveway, at your van" : "Driveway";
             return rooms.FirstOrDefault(r => r.Contains(p.x, p.z))?.Name ?? "House";
         }
 

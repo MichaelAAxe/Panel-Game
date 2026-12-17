@@ -16,8 +16,9 @@ namespace PanelGame.Core
     /// column when the breaker and equipment terminals are rated 75 C (110.14(C)(1)).</summary>
     public enum CableKind { NM, MC }
 
-    /// <summary>What the new circuit feeds: a 120 V branch circuit, a 240 V heater, or a hardwired EV charger.</summary>
-    public enum CircuitKind { Branch120, Heat240, EvCharger }
+    /// <summary>What the new circuit feeds: a 120 V branch circuit, a 240 V heater, a hardwired EV charger, a water heater,
+    /// an A/C condenser (all 240 V with no neutral), or a dryer or range (120/240 V: two hots, a neutral and a ground).</summary>
+    public enum CircuitKind { Branch120, Heat240, EvCharger, WaterHeater, AirConditioner, Dryer, Range }
 
     public sealed class BreakerDef
     {
@@ -41,9 +42,15 @@ namespace PanelGame.Core
         public int Awg;            // copper conductor size
         public string JacketColor; // NM-B industry colors: white 14, yellow 12, orange 10, black 6 and 8; MC is "armor"
         public CableKind Kind = CableKind.NM;
-        public int Price;
+        /// <summary>Insulated conductors besides the ground: 2 (black and white) or 3 (black, red and white).</summary>
+        public int Wires = 2;
+        /// <summary>Supply house price per foot, in dollars.</summary>
+        public double PerFoot;
 
-        public string Short => $"{Awg}/2 {(Kind == CableKind.MC ? "MC" : "NM")}";
+        public string Short => $"{Awg}/{Wires} {(Kind == CableKind.MC ? "MC" : "NM")}";
+
+        /// <summary>8 and 6 AWG cable needs a 3/4 in connector; 14 through 10 AWG fits a 3/8 in one.</summary>
+        public bool LargeConnector => Awg <= 8;
 
         /// <summary>Copper ampacity, Table 310.16: 60 C column for NM-B, 75 C column for MC with THHN.</summary>
         public int Ampacity => Awg switch
@@ -97,6 +104,8 @@ namespace PanelGame.Core
         public Terminal LandedOn;
         /// <summary>A white conductor wrapped with black tape so it is marked as a hot (200.7(C)(1)).</summary>
         public bool Reidentified;
+        /// <summary>A wire nut twisted onto the end of a spare conductor that isn't landed anywhere.</summary>
+        public bool Capped;
         public bool IsWhite => Color == "white";
     }
 
@@ -104,16 +113,23 @@ namespace PanelGame.Core
     {
         public CableDef Def;
         public Conductor Hot;
-        public Conductor Neutral;   // null on a 240 V-only circuit: the white is used as the second hot (Hot2)
+        /// <summary>The white. Null when a 2-wire cable feeds a 240 V load: then the white is the second hot (Hot2).</summary>
+        public Conductor Neutral;
+        /// <summary>The red in a 3-wire cable, or the white of a 2-wire cable used as a second hot.</summary>
         public Conductor Hot2;
         public Conductor Ground;
         public bool ConnectorInstalled;
         public CableKind ConnectorKind = CableKind.NM;
+        /// <summary>The connector in the knockout is the 3/4 in size (for 8 and 6 AWG cable), not the 3/8 in.</summary>
+        public bool ConnectorLarge;
 
-        /// <summary>In cable order: black, white, ground.</summary>
-        public IEnumerable<Conductor> Conductors => new[] { Hot, Neutral ?? Hot2, Ground };
+        /// <summary>In cable order: black, then red, then white, then the ground.</summary>
+        public IEnumerable<Conductor> Conductors => Hot2 != null && Neutral != null
+            ? new[] { Hot, Hot2, Neutral, Ground }
+            : new[] { Hot, Neutral ?? Hot2, Ground };
 
-        /// <param name="twoHots">240 V-only load: the white conductor is used as a second hot and must be re-identified.</param>
+        /// <param name="twoHots">A 2-wire cable on a 240 V load: the white is used as a second hot and must be
+        /// re-identified. A 3-wire cable always has a red second hot and a white neutral.</param>
         public static Cable Create(CableDef def, bool twoHots = false)
         {
             var c = new Cable
@@ -123,7 +139,12 @@ namespace PanelGame.Core
                 // MC cable carries an insulated green ground; NM has a bare one
                 Ground = new Conductor { Id = "ground", Role = ConductorRole.Ground, Color = def.Kind == CableKind.MC ? "green" : "bare" },
             };
-            if (twoHots) c.Hot2 = new Conductor { Id = "hot2", Role = ConductorRole.Hot, Color = "white" };
+            if (def.Wires >= 3)
+            {
+                c.Hot2 = new Conductor { Id = "hot2", Role = ConductorRole.Hot, Color = "red" };
+                c.Neutral = new Conductor { Id = "neutral", Role = ConductorRole.Neutral, Color = "white" };
+            }
+            else if (twoHots) c.Hot2 = new Conductor { Id = "hot2", Role = ConductorRole.Hot, Color = "white" };
             else c.Neutral = new Conductor { Id = "neutral", Role = ConductorRole.Neutral, Color = "white" };
             return c;
         }
@@ -228,6 +249,9 @@ namespace PanelGame.Core
         public int Watts;
         public double Amps(int volts = 120) => (double)Watts / volts;
         public bool Charger;      // an EV charger: draws whatever its current setting allows
+        /// <summary>The 120 V part of a 120/240 V appliance (a dryer's drum motor, a range's clock and oven light): it runs
+        /// from one hot to the neutral.</summary>
+        public bool Is120;
     }
 
     /// <summary>One wiring job: an existing panel plus the new circuit the player adds.</summary>
@@ -240,10 +264,21 @@ namespace PanelGame.Core
         public bool RoomRequiresGfci;     // NEC 210.8(A): bathrooms, kitchens, garages, outdoors, etc.
         public CircuitKind Kind = CircuitKind.Branch120;
         public int Volts => Kind == CircuitKind.Branch120 ? 120 : 240;
+        /// <summary>A 120/240 V appliance (dryer, range): two hots, a neutral for its 120 V parts, and a ground.</summary>
+        public bool Split => Kind == CircuitKind.Dryer || Kind == CircuitKind.Range;
+        /// <summary>The circuit needs a neutral: 120 V circuits and 120/240 V appliances.</summary>
+        public bool NeedsNeutral => Kind == CircuitKind.Branch120 || Split;
         public int MinBreakerAmps;        // 210.11(C): kitchen counters, laundry and bathrooms need 20 A circuits
-        public bool ContinuousLoad;       // heat (424.4(B)) and EV charging (625.42): size wire and breaker at 125%
+        /// <summary>Largest breaker the appliance or its receptacle allows (0 = no limit beyond the wire).</summary>
+        public int ApplianceMaxBreaker;
+        /// <summary>Where the appliance's limits come from, for the inspector's notes, e.g. "the dryer's 30 A receptacle".</summary>
+        public string RatingNote = "";
+        public bool ContinuousLoad;       // heat (424.4(B)), water heaters (422.13) and EV charging (625.42): size at 125%
+        /// <summary>A/C condenser nameplate (440.4(B)): minimum circuit ampacity, and the largest breaker allowed.</summary>
+        public double Mca;
+        public int Mocp;
         public int Fee = 400;             // what the homeowner pays for the job
-        public string Device = "light";   // what lights up or runs in the room: light, heater, charger
+        public string Device = "light";   // what the circuit feeds: light, heater, charger, water heater, A/C condenser, dryer, range, dishwasher
         public string Scenario = "";
         // EV charger: a current-setting switch inside the unit (like the rotary switch on real wall chargers)
         public int ChargerSetting = 16;
@@ -259,6 +294,8 @@ namespace PanelGame.Core
         public string DirectoryLabel = "";
         public bool CableRun = true;      // the new cable has been pulled into the panel (the 3D game starts with it on the bench)
         public double RunMeters = 15;     // one-way length of the new circuit's run
+        /// <summary>Cable cut off the box for this run: the run plus a few feet to make up the ends.</summary>
+        public int CableFeet => (int)System.Math.Ceiling(RunMeters * 3.281) + 6;
         // ---- service calls (troubleshooting) ----
         public bool IsRepair;             // a troubleshooting call: no new circuit, find and fix what's wrong
         public string Complaint = "";     // what the owner says, in their words
@@ -299,6 +336,7 @@ namespace PanelGame.Core
         public void Land(Conductor c, Terminal t)
         {
             Unland(c);
+            c.Capped = false;   // the wire nut comes off before it goes under a screw
             c.LandedOn = t;
             t.Landed.Add(c);
             t.Torqued = false;
@@ -351,9 +389,45 @@ namespace PanelGame.Core
             Cable = Cable.Create(def, Volts == 240);
         }
 
-        public int MaterialCost =>
-            (NewBreakerSlot?.Breaker.Price ?? 0) + (CableRun ? Cable?.Def.Price ?? 0 : 0)
-            + (Cable != null && Cable.ConnectorInstalled ? (Cable.ConnectorKind == CableKind.MC ? 4 : 2) : 0)
-            + (Cable != null && Cable.Conductors.Any(c => c.Reidentified) ? 1 : 0);
+        /// <summary>The hot that feeds a 120 V circuit: the black, unless the red of a 3-wire cable is the one on the
+        /// breaker.</summary>
+        public Conductor ActiveHot
+        {
+            get
+            {
+                if (Cable == null) return null;
+                bool OnLug(Conductor c) => c?.LandedOn != null && c.LandedOn.Kind == TerminalKind.BreakerLug;
+                return Kind == CircuitKind.Branch120 && Cable.Def.Wires >= 3 && OnLug(Cable.Hot2) && !OnLug(Cable.Hot) ? Cable.Hot2 : Cable.Hot;
+            }
+        }
+
+        /// <summary>Conductors of a 3-wire cable that this circuit doesn't use: the red on a 120 V circuit, the white on a
+        /// 240 V-only load. A spare stays unlanded with a wire nut on its end.</summary>
+        public List<Conductor> SpareConductors()
+        {
+            var list = new List<Conductor>();
+            if (Cable == null || Cable.Def.Wires < 3 || Split) return list;
+            if (Kind == CircuitKind.Branch120) list.Add(ActiveHot == Cable.Hot ? Cable.Hot2 : Cable.Hot);
+            else list.Add(Cable.Neutral);
+            return list;
+        }
+
+        /// <summary>What this job's materials are worth at the supply house: the breaker, the cable cut for the run, the
+        /// connector, wire nuts and tape. They come off your truck.</summary>
+        public int MaterialCost
+        {
+            get
+            {
+                double cost = NewBreakerSlot?.Breaker.Price ?? 0;
+                if (Cable != null)
+                {
+                    if (CableRun) cost += CableFeet * Cable.Def.PerFoot;
+                    if (Cable.ConnectorInstalled) cost += Cable.ConnectorKind == CableKind.MC ? (Cable.ConnectorLarge ? 2.5 : 0.9) : (Cable.ConnectorLarge ? 1.5 : 0.4);
+                    cost += 0.15 * Cable.Conductors.Count(c => c.Capped);
+                    if (Cable.Conductors.Any(c => c.Reidentified)) cost += 0.25;
+                }
+                return (int)System.Math.Round(cost);
+            }
+        }
     }
 }

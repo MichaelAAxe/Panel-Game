@@ -12,7 +12,7 @@ namespace PanelGame.Core
 
     public enum Rank { Apprentice, Journeyman, Master, Contractor }
 
-    public enum ToolBranch { HandTools, WirePrep, Testing, PowerTools, ConduitService }
+    public enum ToolBranch { HandTools, WirePrep, Testing, PowerTools, ConduitService, RoughIn }
 
     public enum WorkAction { PickUp, InstallBreaker, RemoveBreaker, PullCable, InstallConnector, LandWire, Snug, Torque, BondScrew, Test }
 
@@ -61,11 +61,16 @@ namespace PanelGame.Core
             T("ohmline-clamp", "Ohmline clamp meter", "Ohmline", ToolBranch.Testing, 3, 260, "Clamp it around any conductor to read the amps on it, and see your circuit's amps in the power test.", true, Skill.Troubleshooting, 2),
 
             T("ironside-drill", "Ironside corded drill", "Ironside", ToolBranch.PowerTools, 1, 0, "Drilling and mounting (later levels).", false),
-            T("torvik-drill-impact", "Torvik cordless drill and impact driver", "Torvik", ToolBranch.PowerTools, 2, 220, "Faster drilling and mounting (later levels).", false),
-            T("torvik-cutter", "Torvik cordless cable cutter and bandsaw", "Torvik", ToolBranch.PowerTools, 3, 400, "Cuts service and feeder cable for upgrade jobs (later levels).", false, Skill.Speed, 2),
+            T("torvik-drill-impact", "Torvik cordless drill and impact driver", "Torvik", ToolBranch.PowerTools, 2, 220, "Faster drilling and mounting, and drives box screws (later levels).", false),
+            T("torvik-right-angle", "Torvik right-angle drill", "Torvik", ToolBranch.PowerTools, 3, 380, "Bores through studs and joists between the framing, where a regular drill won't fit (rough-in jobs, later levels).", false, Skill.Speed, 2),
 
-            T("bendrite-fish-ko", "Bendrite fish tape and manual knockout punch", "Bendrite", ToolBranch.ConduitService, 2, 90, "Fish cable through finished walls, punch new knockouts (later levels).", false),
-            T("bendrite-benders", "Bendrite hand benders and hydraulic knockout set", "Bendrite", ToolBranch.ConduitService, 3, 650, "Conduit work for subpanels and services (later levels).", false, Skill.Workmanship, 2),
+            T("bendrite-fish-ko", "Bendrite fish tape and manual knockout punch", "Bendrite", ToolBranch.ConduitService, 1, 90, "Fish cable through finished walls, punch new knockouts (later levels).", false),
+            T("bendrite-benders", "Bendrite hand benders and hydraulic knockout set", "Bendrite", ToolBranch.ConduitService, 2, 650, "Conduit work for outdoor runs, subpanels and services (later levels).", false, Skill.Workmanship, 2),
+            T("torvik-cutter", "Torvik cordless cable cutter and bandsaw", "Torvik", ToolBranch.ConduitService, 3, 400, "Cuts service and feeder cable and conduit for upgrade jobs (later levels).", false, Skill.Speed, 2),
+
+            T("ironside-spade-hammer", "Ironside spade bits and claw hammer", "Ironside", ToolBranch.RoughIn, 1, 0, "Drill holes through studs for Romex and nail up boxes (rough-in jobs, later levels).", false),
+            T("kestrel-stapler", "Kestrel cable staple gun", "Kestrel", ToolBranch.RoughIn, 2, 65, "Staples Romex to the framing fast, without crushing the jacket (later levels).", false),
+            T("kestrel-holesaw", "Kestrel hole saw kit and auger bits", "Kestrel", ToolBranch.RoughIn, 3, 160, "Clean holes for bigger cable and conduit, and old-work boxes (later levels).", false, Skill.Workmanship, 1),
         };
 
         static ToolDef T(string id, string name, string brand, ToolBranch branch, int tier, int price, string effect, bool active, Skill? req = null, int lvl = 0) =>
@@ -81,7 +86,8 @@ namespace PanelGame.Core
             ToolBranch.WirePrep => "Wire prep",
             ToolBranch.Testing => "Testing",
             ToolBranch.PowerTools => "Power tools",
-            _ => "Conduit and service",
+            ToolBranch.ConduitService => "Conduit and service",
+            _ => "Rough-in",
         };
     }
 
@@ -186,6 +192,8 @@ namespace PanelGame.Core
     public sealed class JobPayout
     {
         public readonly List<(string what, int dollars)> Lines = new List<(string, int)>();
+        /// <summary>Lines with no money attached: what came off the truck for this job.</summary>
+        public readonly List<string> Notes = new List<string>();
         public int Total => Lines.Sum(l => l.dollars);
         public int Xp;
         public int SkillPoints;
@@ -194,7 +202,9 @@ namespace PanelGame.Core
     public sealed class Profile
     {
         public const int MaxSkill = 5;
-        public const int JobFee = 400;     // what the homeowner pays; materials come out of it
+        public const int JobFee = 400;     // what the homeowner pays
+        /// <summary>How much the supply house lets you charge on your account; it's paid out of your next payday.</summary>
+        public const int CreditLimit = 750;
 
         public int Money = 150;
         public int Xp;
@@ -205,6 +215,10 @@ namespace PanelGame.Core
         public readonly int[] Skills = new int[Enum.GetValues(typeof(Skill)).Length];
         public readonly HashSet<string> Tools = new HashSet<string>(ToolTree.StarterTools);
         public Fatigue Fatigue = new Fatigue();
+        /// <summary>Your service van and the stock on its shelves.</summary>
+        public Truck Truck = Truck.Starter();
+        /// <summary>What you owe on your supply house account.</summary>
+        public int Account;
 
         public int Level(Skill s) => Skills[(int)s];
         public bool Has(string toolId) => Tools.Contains(toolId);
@@ -244,6 +258,68 @@ namespace PanelGame.Core
             Money -= Fatigue.TinPrice;
             Fatigue.PouchesInTin += Fatigue.PouchesPerTin;
             return true;
+        }
+
+        // ---- the supply house and the truck ----
+
+        /// <summary>Estimating gets you a better counter price: 5% per level.</summary>
+        public double CounterDiscount => 0.05 * Level(Skill.Estimating);
+
+        public int PriceOf(OrderLine l) => (int)Math.Round(l.ListPrice * (1 - CounterDiscount));
+        public int PriceOf(IEnumerable<OrderLine> order) => order.Sum(PriceOf);
+        public int CreditLeft => Math.Max(0, CreditLimit - Account);
+
+        /// <summary>Why this order can't go through, or null if it can.</summary>
+        public string WhyCantOrder(IList<OrderLine> order)
+        {
+            if (order == null || order.Count == 0) return "Nothing on the order yet.";
+            var coming = order.FirstOrDefault(l => l.Def.Coming != null);
+            if (coming != null) return $"The counter doesn't stock {coming.Def.Name} for you yet (coming in {coming.Def.Coming}).";
+            double room = Truck.Capacity - Truck.Used, need = order.Sum(l => l.Def.Bulk(l.Units));
+            if (need > room + 0.001) return $"It won't fit in the van: the order needs {need:0.#} shelf units and you have {room:0.#} free. Upgrade the van's storage, or use up some stock.";
+            int cost = PriceOf(order);
+            if (cost > Money + CreditLeft) return $"The order is ${cost}. You have ${Money}, and ${CreditLeft} left on your supply house account.";
+            return null;
+        }
+
+        /// <summary>Buys the order: cash first, the rest on your supply house account. The stock goes on the truck.</summary>
+        public bool Order(IList<OrderLine> order)
+        {
+            if (WhyCantOrder(order) != null) return false;
+            int cost = PriceOf(order);
+            int cash = Math.Min(Money, cost);
+            Money -= cash;
+            Account += cost - cash;
+            foreach (var l in order) Truck.Add(l.Def.Id, l.Units);
+            return true;
+        }
+
+        public string WhyCantUpgrade(TruckUpgrade u)
+        {
+            if (Truck.Has(u.Id)) return "Owned";
+            var before = SupplyHouse.Upgrades.FirstOrDefault(o => o.Branch == u.Branch && o.Tier == u.Tier - 1);
+            if (before != null && !Truck.Has(before.Id)) return $"Needs the {before.Name.ToLowerInvariant()} first";
+            if (Money < u.Price) return $"Needs ${u.Price} cash";
+            return null;
+        }
+
+        public bool BuyUpgrade(TruckUpgrade u)
+        {
+            if (WhyCantUpgrade(u) != null) return false;
+            Money -= u.Price;
+            Truck.Upgrades.Add(u.Id);
+            return true;
+        }
+
+        /// <summary>Pays down the supply house account out of a payday, as far as the money goes.</summary>
+        void PayAccount(JobPayout pay)
+        {
+            if (Account <= 0) return;
+            int pot = Money + pay.Total;
+            int paid = Math.Min(Account, Math.Max(0, pot));
+            if (paid <= 0) return;
+            pay.Lines.Add(($"Paid on your {SupplyHouse.Name} account" + (paid < Account ? $" (${Account - paid} still owed)" : ""), -paid));
+            Account -= paid;
         }
 
         // ---- ranks ----
@@ -287,8 +363,8 @@ namespace PanelGame.Core
         {
             var pay = new JobPayout();
             pay.Lines.Add(("Job fee from the homeowner", job.Fee));
-            int materials = (int)Math.Round(job.MaterialCost * (1 - 0.05 * Level(Skill.Estimating)));
-            pay.Lines.Add(("Materials" + (Level(Skill.Estimating) > 0 ? " (Estimating discount)" : ""), -materials));
+            // the materials were bought at the supply house: they come off the truck now
+            pay.Notes.AddRange(Truck.UseJobMaterials(job));
             if (firstTry) pay.Lines.Add(("Passed inspection on the first call", 50));
             if (power != null && power.Safe) pay.Lines.Add(("Safe power test", 25));
             if (minutes <= 60) pay.Lines.Add(("Finished in under an hour", 30));
@@ -297,6 +373,7 @@ namespace PanelGame.Core
 
             pay.Xp = 100 + (firstTry ? 50 : 0) + (power != null && power.Safe ? 25 : 0);
             pay.SkillPoints = 1;
+            PayAccount(pay);
 
             Money += pay.Total;
             Xp += pay.Xp;
@@ -320,6 +397,7 @@ namespace PanelGame.Core
 
             pay.Xp = 100 + (diagnosed ? 50 : 0) + (noZaps ? 25 : 0);
             pay.SkillPoints = 1;
+            PayAccount(pay);
 
             Money += pay.Total;
             Xp += pay.Xp;
@@ -347,7 +425,7 @@ namespace PanelGame.Core
             Skill.Speed => "Each task takes 8% less time per level.",
             Skill.Troubleshooting => "Level 2: your meter tells you what a reading means (apprentices get this free). Unlocks the clamp meter.",
             Skill.Safety => "Stamina: work drains 8% less energy per level.",
-            Skill.Estimating => "5% off materials per level.",
+            Skill.Estimating => "5% off supply house prices per level.",
             _ => "Bigger tips from homeowners.",
         };
 
@@ -367,6 +445,9 @@ namespace PanelGame.Core
             sb.Append("tools=").Append(string.Join(",", Tools)).Append('\n');
             sb.Append("pouches=").Append(Fatigue.PouchesInTin).Append('\n');
             sb.Append("energy=").Append(Fatigue.Energy.ToString(inv)).Append('\n');
+            sb.Append("truck=").Append(Truck.Serialize()).Append('\n');
+            sb.Append("truckup=").Append(string.Join(",", Truck.Upgrades)).Append('\n');
+            sb.Append("account=").Append(Account).Append('\n');
             return sb.ToString();
         }
 
@@ -399,6 +480,10 @@ namespace PanelGame.Core
                     case "energy":
                         if (double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out double e)) p.Fatigue.Energy = e;
                         break;
+                    // saves from before v0.3 have no truck line and keep the starter van
+                    case "truck": p.Truck.ParseStock(v); break;
+                    case "truckup": p.Truck.ParseUpgrades(v); break;
+                    case "account": p.Account = Math.Max(0, n); break;
                 }
             }
             return p;
