@@ -3,11 +3,14 @@
 A note for whoever picks this project up next (a new collaborator, or a new Claude project). Read this, then
 [README.md](README.md) for how to play and [CHANGELOG.md](CHANGELOG.md) for what each build added.
 
-Last updated with v0.5 (Dec 17, 2026).
+Last updated with v0.5.1 (Dec 17, 2026).
 
 ## Status
 
-- Latest build: **v0.5, rough-in** (a framed bonus room addition behind the garage: bore studs, nail up boxes,
+- Latest build: **v0.5.1**, a small fix on v0.5: every label in the world is blue except the breakers' amps
+  (white) and MAIN ON/OFF (red/green), and the bucket on device jobs has a "Your bucket" label (the person couldn't
+  find it while testing). The person has started testing in Unity: expect reports.
+- v0.5: **rough-in** (a framed bonus room addition behind the garage: bore studs, nail up boxes,
   pull Romex box to box and home to the panel, staple it, make up the boxes, rough inspection).
 - v0.4: device work (receptacle, GFCI and dimmer swaps out in the house, a 30 A water heater disconnect, lever
   connectors, a back-stab service call).
@@ -69,7 +72,7 @@ Last updated with v0.5 (Dec 17, 2026).
   is the service equipment. The owner's rulings on code are final.
 - **As realistic as possible**: real materials, real wire colors and sizes, real meter readings.
 - Look and feel the owner asked for: ANSI 61 gray panel, darker silver bus, neat square wire routing with 90 degree
-  bends, neutrals tucked behind the hots, blue labels on materials, breaker levers flipped by hand.
+  bends, neutrals tucked behind the hots, all world labels blue except breaker amps and MAIN ON/OFF (person's rule, v0.5.1), breaker levers flipped by hand.
 
 ## What's next (the owner's queue, in order)
 

@@ -965,10 +965,12 @@ namespace PanelGame
             }
             else worldLabelsBucket = (Vector3.zero, null);
             SetLayer(tableItems, boxLayer);
+            bucketShown = true;
         }
 
         string removedOld;                                      // the old device you took out, lying by the bucket
         (Vector3 at, string text) worldLabelsBucket;
+        bool bucketShown;                                       // your bucket is out by the box: it gets a label
 
         void ReturnDevicePickup(DeviceDef def)
         {

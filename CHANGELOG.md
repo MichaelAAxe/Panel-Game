@@ -2,6 +2,11 @@
 
 Each tested build gets a version number. It shows in the game (bottom right while walking, and at the top of "How to play"), and the commit on GitHub starts with it.
 
+## v0.5.1: labels (Dec 17, 2026)
+
+- Your bucket on a device job now has a "Your bucket" label over it, so it's easy to find by the box.
+- Every label in the world is now blue (tools, the panel's wire labels, knockout hints, box labels), except the breakers' amp labels (white) and the main's MAIN ON / MAIN OFF (red / green).
+
 ## v0.5: rough-in (Dec 17, 2026)
 
 - Rough-in work orders (about 1 in 5 jobs): wire a new bonus room addition behind the garage while its walls are still open. Three scopes: six receptacles daisy-chained on a 20 A circuit and home-run to the panel; a ceiling fan with its light, on two switches (14/2 home run into a 2-gang switch box, 14/3 from there up to a fan-rated box); or the whole room.

@@ -92,6 +92,7 @@ namespace PanelGame
                 Destroy(tableItems.gameObject);
             }
             tableItems = new GameObject("Table items").transform;
+            bucketShown = false;
             tableItems.SetParent(root, false);
             // a rough-in job: it all goes on the bonus room floor (RoughWork.cs)
             if (Site != null) { BuildRoughMaterials(); return; }

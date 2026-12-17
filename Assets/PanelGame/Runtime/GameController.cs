@@ -1393,7 +1393,8 @@ namespace PanelGame
 
         // ================= UI =================
 
-        GUIStyle wrap, title, small, good, warn, danger, worldLabel, knockoutLabel, materialLabel, mainLabel;
+        GUIStyle wrap, title, small, good, warn, danger, worldLabel, breakerLabel, knockoutLabel, materialLabel, mainLabel;
+        static readonly Color LabelBlue = new Color(0.4f, 0.72f, 1f);   // bright blue: the color of every label in the world but the breakers' and the main's
 
         void Styles()
         {
@@ -1405,12 +1406,13 @@ namespace PanelGame
             warn = new GUIStyle(wrap); warn.normal.textColor = new Color(1f, 0.8f, 0.35f);
             danger = new GUIStyle(wrap); danger.normal.textColor = new Color(1f, 0.45f, 0.4f);
             worldLabel = new GUIStyle(small) { alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
-            worldLabel.normal.textColor = Color.white;
+            worldLabel.normal.textColor = LabelBlue;   // every label in the world is blue, except the breakers' amps and MAIN ON/OFF
+            breakerLabel = new GUIStyle(worldLabel);
+            breakerLabel.normal.textColor = Color.white;
             knockoutLabel = new GUIStyle(worldLabel) { fontSize = 14 };
-            knockoutLabel.normal.textColor = new Color(1f, 0.85f, 0.2f);
             materialLabel = new GUIStyle(worldLabel) { fontSize = 13 };
             mainLabel = new GUIStyle(worldLabel) { fontSize = 13 };
-            materialLabel.normal.textColor = new Color(0.4f, 0.72f, 1f);   // bright blue for materials on the table
+            materialLabel.normal.textColor = LabelBlue;
         }
 
         void OnGUI()
@@ -1530,6 +1532,7 @@ namespace PanelGame
             DrawPickupLabels();
             DrawBoxLabels();
             if (worldLabelsBucket.text != null) WorldLabel(worldLabelsBucket.at, worldLabelsBucket.text);
+            if (bucketShown) WorldLabel(new Vector3(bucketPos.x, FloorY + 0.5f, bucketPos.z), "Your bucket", materialLabel, 120);
             if (mainHandle != null)
             {
                 mainLabel.normal.textColor = powered ? new Color(1f, 0.45f, 0.4f) : new Color(0.55f, 0.95f, 0.55f);
@@ -1552,7 +1555,7 @@ namespace PanelGame
                 // amperage printed beside the breaker handle, e.g. "15A": to the left on the left column, to the right on the right column
                 var hp = ActiveHandle(slot).position;
                 var p = hp + new Vector3(hp.x < 0 ? -0.018f : 0.018f, 0f, -0.006f);
-                WorldLabel(p, slot.Breaker.Amps + "A");
+                WorldLabel(p, slot.Breaker.Amps + "A", breakerLabel, 120);
             }
         }
 
@@ -1567,7 +1570,7 @@ namespace PanelGame
             var sp = cam.WorldToScreenPoint(world);
             if (sp.z < 0 || !cam.pixelRect.Contains(new Vector2(sp.x, sp.y))) return;
             var r = new Rect(sp.x - width / 2, Screen.height - sp.y - 11, width, 22);
-            if (style != worldLabel)
+            if (style != worldLabel && style != breakerLabel)
             {
                 // dark backing so the hint stands out against the gray can
                 var old = GUI.color; GUI.color = new Color(0, 0, 0, 0.65f);
