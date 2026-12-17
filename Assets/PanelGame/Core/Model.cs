@@ -1,0 +1,293 @@
+// Circuit model for the panel wiring game. Plain C#, no UnityEngine, so it can be unit tested outside Unity.
+using System.Collections.Generic;
+using System.Linq;
+
+namespace PanelGame.Core
+{
+    public enum CodeEdition { NEC2026, NEC2023 }
+
+    public enum Protection { Standard, AFCI, GFCI, DualFunction }
+
+    public enum ConductorRole { Hot, Neutral, Ground }
+
+    public enum TerminalKind { BreakerLug, NeutralBar, GroundBar }
+
+    /// <summary>NM-B (Romex) is limited to its 60 C ampacity (334.80). MC cable with THHN conductors can use the 75 C
+    /// column when the breaker and equipment terminals are rated 75 C (110.14(C)(1)).</summary>
+    public enum CableKind { NM, MC }
+
+    /// <summary>What the new circuit feeds: a 120 V branch circuit, a 240 V heater, or a hardwired EV charger.</summary>
+    public enum CircuitKind { Branch120, Heat240, EvCharger }
+
+    public sealed class BreakerDef
+    {
+        public string Id;
+        public string Name;
+        public int Amps;
+        public int Poles = 1;
+        public Protection Protection;
+        public string BrandFamily;
+        public int Price;
+
+        public bool TwoPole => Poles == 2;
+        public bool HasArcFault => Protection == Protection.AFCI || Protection == Protection.DualFunction;
+        public bool HasGroundFault => Protection == Protection.GFCI || Protection == Protection.DualFunction;
+    }
+
+    public sealed class CableDef
+    {
+        public string Id;
+        public string Name;
+        public int Awg;            // copper conductor size
+        public string JacketColor; // NM-B industry colors: white 14, yellow 12, orange 10, black 6 and 8; MC is "armor"
+        public CableKind Kind = CableKind.NM;
+        public int Price;
+
+        public string Short => $"{Awg}/2 {(Kind == CableKind.MC ? "MC" : "NM")}";
+
+        /// <summary>Copper ampacity, Table 310.16: 60 C column for NM-B, 75 C column for MC with THHN.</summary>
+        public int Ampacity => Awg switch
+        {
+            14 => Kind == CableKind.MC ? 20 : 15,
+            12 => Kind == CableKind.MC ? 25 : 20,
+            10 => Kind == CableKind.MC ? 35 : 30,
+            8 => Kind == CableKind.MC ? 50 : 40,
+            6 => Kind == CableKind.MC ? 65 : 55,
+            _ => 0,
+        };
+
+        public static readonly int[] StandardBreakerSizes = { 15, 20, 25, 30, 35, 40, 45, 50, 60, 70, 80, 90, 100 };
+
+        /// <summary>Largest breaker allowed on this wire: 240.4(D) caps 14, 12 and 10 AWG at 15, 20 and 30 A; bigger wire
+        /// may use the next standard size above its ampacity (240.4(B)).</summary>
+        public int MaxBreakerAmps => Awg switch
+        {
+            14 => 15, 12 => 20, 10 => 30,
+            _ => StandardBreakerSizes.First(a => a >= Ampacity),
+        };
+    }
+
+    public sealed class Terminal
+    {
+        public string Id;
+        public TerminalKind Kind;
+        public readonly List<Conductor> Landed = new List<Conductor>();
+        public int PreexistingConductors; // wires from the house's existing circuits
+        public bool Torqued;   // tightened to the label value with a torque screwdriver (NEC 110.14(D))
+        public bool Snug;      // tightened by hand with a plain screwdriver: holds, but not verified to spec
+
+        /// <summary>Electrically tight: no arcing. Torqued or at least snugged down.</summary>
+        public bool Tight => Torqued || Snug;
+
+        public int ConductorCount => Landed.Count + PreexistingConductors;
+    }
+
+    public sealed class Conductor
+    {
+        public string Id;
+        public ConductorRole Role;
+        public string Color;
+        public Terminal LandedOn;
+        /// <summary>A white conductor wrapped with black tape so it is marked as a hot (200.7(C)(1)).</summary>
+        public bool Reidentified;
+        public bool IsWhite => Color == "white";
+    }
+
+    public sealed class Cable
+    {
+        public CableDef Def;
+        public Conductor Hot;
+        public Conductor Neutral;   // null on a 240 V-only circuit: the white is used as the second hot (Hot2)
+        public Conductor Hot2;
+        public Conductor Ground;
+        public bool ConnectorInstalled;
+        public CableKind ConnectorKind = CableKind.NM;
+
+        /// <summary>In cable order: black, white, ground.</summary>
+        public IEnumerable<Conductor> Conductors => new[] { Hot, Neutral ?? Hot2, Ground };
+
+        /// <param name="twoHots">240 V-only load: the white conductor is used as a second hot and must be re-identified.</param>
+        public static Cable Create(CableDef def, bool twoHots = false)
+        {
+            var c = new Cable
+            {
+                Def = def,
+                Hot = new Conductor { Id = "hot", Role = ConductorRole.Hot, Color = "black" },
+                // MC cable carries an insulated green ground; NM has a bare one
+                Ground = new Conductor { Id = "ground", Role = ConductorRole.Ground, Color = def.Kind == CableKind.MC ? "green" : "bare" },
+            };
+            if (twoHots) c.Hot2 = new Conductor { Id = "hot2", Role = ConductorRole.Hot, Color = "white" };
+            else c.Neutral = new Conductor { Id = "neutral", Role = ConductorRole.Neutral, Color = "white" };
+            return c;
+        }
+    }
+
+    public sealed class BreakerSlot
+    {
+        public int Index;
+        public BreakerDef Breaker;
+        public bool Preexisting;     // a breaker for an existing house circuit
+        public string ExistingLabel;
+        public Terminal Lug;
+        /// <summary>A 2-pole breaker fills this space and the one below it (next row, same side, opposite bus phase).
+        /// The upper space holds the breaker and points to SecondPole; the lower one points back with PrimaryPole.</summary>
+        public BreakerSlot SecondPole;
+        public BreakerSlot PrimaryPole;
+        public BreakerSlot Primary => PrimaryPole ?? this;
+    }
+
+    public sealed class Panel
+    {
+        public string BrandFamily;
+        public int MainAmps;
+        /// <summary>True when this panel is the service disconnect (bond neutral to ground here). False when an
+        /// outdoor service disconnect feeds it (2026 NEC 230.70): it is then a feeder panel and must not be bonded.</summary>
+        public bool IsServiceEquipment;
+        /// <summary>The green main bonding screw that ties the neutral bar to the can. Ships installed.</summary>
+        public bool BondingScrewInstalled = true;
+        public readonly List<BreakerSlot> Slots = new List<BreakerSlot>();
+        public readonly List<Terminal> NeutralBar = new List<Terminal>();
+        public readonly List<Terminal> GroundBar = new List<Terminal>();
+
+        public IEnumerable<Terminal> AllTerminals =>
+            Slots.Select(s => s.Lug).Concat(NeutralBar).Concat(GroundBar);
+
+        public BreakerSlot SlotOf(Terminal lug) => Slots.FirstOrDefault(s => s.Lug == lug);
+
+        /// <summary>The space directly below (same side, next row), or null at the bottom.</summary>
+        public BreakerSlot SlotBelow(BreakerSlot s) => s.Index + 1 < Slots.Count ? Slots[s.Index + 1] : null;   // Index is 1-based
+
+        public static void Pair(BreakerSlot top, BreakerSlot below, BreakerDef def)
+        {
+            top.Breaker = def; below.Breaker = def;
+            top.SecondPole = below; below.PrimaryPole = top;
+        }
+    }
+
+    public sealed class Load
+    {
+        public string Name;
+        public int Watts;
+        public double Amps(int volts = 120) => (double)Watts / volts;
+        public bool Charger;      // an EV charger: draws whatever its current setting allows
+    }
+
+    /// <summary>One wiring job: an existing panel plus the new circuit the player adds.</summary>
+    public sealed class Job
+    {
+        public string Title;
+        public string Room;               // e.g. "Bedroom"
+        public string WorkOrder = "";
+        public bool RoomRequiresAfci;     // NEC 210.12: bedrooms, living areas, kitchens, etc.
+        public bool RoomRequiresGfci;     // NEC 210.8(A): bathrooms, kitchens, garages, outdoors, etc.
+        public CircuitKind Kind = CircuitKind.Branch120;
+        public int Volts => Kind == CircuitKind.Branch120 ? 120 : 240;
+        public int MinBreakerAmps;        // 210.11(C): kitchen counters, laundry and bathrooms need 20 A circuits
+        public bool ContinuousLoad;       // heat (424.4(B)) and EV charging (625.42): size wire and breaker at 125%
+        public int Fee = 400;             // what the homeowner pays for the job
+        public string Device = "light";   // what lights up or runs in the room: light, heater, charger
+        public string Scenario = "";
+        // EV charger: a current-setting switch inside the unit (like the rotary switch on real wall chargers)
+        public int ChargerSetting = 16;
+        public int ChargerRequested;      // what the owner asked for, in amps
+        public int ChargerMaxBreaker;     // the largest breaker in the charger's install instructions
+        public static readonly int[] ChargerSettings = { 16, 24, 32, 40, 48 };
+        // what's on the table for this job, and the answer key (for tests and hints)
+        public readonly List<string> TableBreakers = new List<string>();
+        public readonly List<string> TableCables = new List<string>();
+        public string AnswerBreaker, AnswerCable;
+        public Panel Panel;
+        public Cable Cable;
+        public string DirectoryLabel = "";
+        public bool CableRun = true;      // the new cable has been pulled into the panel (the 3D game starts with it on the bench)
+        public readonly List<List<Load>> DayPhases = new List<List<Load>>(); // cumulative loads through a simulated day
+
+        public BreakerSlot NewBreakerSlot =>
+            Panel.Slots.FirstOrDefault(s => !s.Preexisting && s.Breaker != null && s.PrimaryPole == null);
+
+        /// <summary>The new breaker's terminals: one, or two on a 2-pole breaker.</summary>
+        public List<Terminal> NewBreakerLugs
+        {
+            get
+            {
+                var s = NewBreakerSlot;
+                if (s == null) return new List<Terminal>();
+                return s.SecondPole == null ? new List<Terminal> { s.Lug } : new List<Terminal> { s.Lug, s.SecondPole.Lug };
+            }
+        }
+
+        /// <summary>Why the breaker can't go in this space, or null if it can. Your own new breaker doesn't count as in
+        /// the way, because it gets pulled first.</summary>
+        public string WhyCantInstall(BreakerSlot slot, BreakerDef def)
+        {
+            if (slot.Preexisting) return "That space has an existing circuit. Pick an empty space.";
+            if (def.TwoPole)
+            {
+                var below = Panel.SlotBelow(slot);
+                if (below == null) return "A 2-pole breaker takes this space and the one below it. There is no space below this one.";
+                if (below.Preexisting) return "A 2-pole breaker takes this space and the one below it, and the one below has an existing circuit.";
+            }
+            return null;
+        }
+
+        public void Land(Conductor c, Terminal t)
+        {
+            Unland(c);
+            c.LandedOn = t;
+            t.Landed.Add(c);
+            t.Torqued = false;
+            t.Snug = false;
+        }
+
+        public void Unland(Conductor c)
+        {
+            if (c.LandedOn == null) return;
+            c.LandedOn.Landed.Remove(c);
+            c.LandedOn.Torqued = false;
+            c.LandedOn.Snug = false;
+            c.LandedOn = null;
+        }
+
+        /// <summary>Installs the breaker. Returns false (and installs nothing) if it doesn't fit there.</summary>
+        public bool InstallBreaker(BreakerSlot slot, BreakerDef def)
+        {
+            if (WhyCantInstall(slot, def) != null) return false;
+            RemoveBreaker(slot);
+            if (def.TwoPole)
+            {
+                var below = Panel.SlotBelow(slot);
+                RemoveBreaker(below);
+                Panel.Pair(slot, below, def);
+            }
+            else slot.Breaker = def;
+            return true;
+        }
+
+        public void RemoveBreaker(BreakerSlot slot)
+        {
+            slot = slot.Primary;
+            if (slot.Preexisting) return;
+            foreach (var s in new[] { slot, slot.SecondPole })
+            {
+                if (s == null) continue;
+                foreach (var c in s.Lug.Landed.ToList()) Unland(c);
+                s.Breaker = null;
+                s.Lug.Torqued = false;
+                s.Lug.Snug = false;
+                s.PrimaryPole = null;
+            }
+            slot.SecondPole = null;
+        }
+
+        public void ChangeCable(CableDef def)
+        {
+            if (Cable != null) foreach (var c in Cable.Conductors) Unland(c);
+            Cable = Cable.Create(def, Volts == 240);
+        }
+
+        public int MaterialCost =>
+            (NewBreakerSlot?.Breaker.Price ?? 0) + (CableRun ? Cable?.Def.Price ?? 0 : 0)
+            + (Cable != null && Cable.ConnectorInstalled ? (Cable.ConnectorKind == CableKind.MC ? 4 : 2) : 0)
+            + (Cable != null && Cable.Conductors.Any(c => c.Reidentified) ? 1 : 0);
+    }
+}

@@ -1,0 +1,276 @@
+// First-person play: walk the garage with WASD, look with the mouse, use things under the crosshair, and wear your
+// tools on a tool belt (look down and click one, or press 1-7). Tab frees the cursor for the menus; V switches to the
+// old orbit "inspect" camera for close panel work.
+//
+// Keys come from IMGUI events, so they work with either input system. Mouse look with a locked cursor uses the
+// legacy Input Manager when the project has it; otherwise hold the right mouse button and drag to look.
+using System.Collections.Generic;
+using System.Linq;
+using PanelGame.Core;
+using UnityEngine;
+
+namespace PanelGame
+{
+    public sealed partial class GameController
+    {
+#if ENABLE_LEGACY_INPUT_MANAGER
+        const bool CanLockLook = true;
+#else
+        const bool CanLockLook = false;
+#endif
+        const float EyeY = FloorY + 1.62f;
+        const float PlayerRadius = 0.2f;
+        static readonly Vector3 PlayerStart = new Vector3(0.05f, EyeY, -0.8f);
+
+        bool walkMode = true;
+        bool cursorFree;
+        Transform player, belt;
+        float fpYaw, fpPitch = 12f, fpFov = 60f;
+        bool shiftHeld;
+        readonly HashSet<KeyCode> keys = new HashSet<KeyCode>();
+
+        bool WindowOpen => careerOpen || lastPayout != null;
+        bool LookLocked => walkMode && CanLockLook && !cursorFree && !WindowOpen;
+        bool PanelsShown => !LookLocked;
+
+        // things you can't walk through, as x/z rectangles (min x, min z, max x, max z)
+        static readonly Rect[] Obstacles =
+        {
+            Rect.MinMaxRect(-2.9f, -4f, 1.7f, -2.1f),     // car
+            Rect.MinMaxRect(0.33f, -0.63f, 1.23f, -0.13f), // material table
+            Rect.MinMaxRect(2.35f, -3.0f, 3f, -1.2f),      // workbench
+            Rect.MinMaxRect(1.35f, -0.43f, 2.55f, 0.1f),   // shelves
+            Rect.MinMaxRect(-2.8f, -0.68f, -2.2f, 0.1f),   // water heater
+            Rect.MinMaxRect(2.5f, -0.55f, 3f, -0.05f),     // trash can
+        };
+
+        void InitPlayer()
+        {
+            player = new GameObject("Player").transform;
+            belt = new GameObject("Tool belt").transform;
+            belt.SetParent(player, false);
+            belt.localPosition = new Vector3(0, -0.62f, 0);
+            BuildBeltBody();
+            ResetPlayer();
+        }
+
+        void ResetPlayer()
+        {
+            if (house != null) GoTo(Level.Main, PlayerStart, 0f, null);
+            player.position = PlayerStart;
+            fpYaw = 0f; fpPitch = 12f;
+            player.rotation = Quaternion.Euler(0, fpYaw, 0);
+        }
+
+        void BuildBeltBody()
+        {
+            var leather = PanelArt.Mat(new Color(0.36f, 0.22f, 0.12f), 0f, 0.35f);
+            var denim = PanelArt.Mat(new Color(0.16f, 0.22f, 0.34f), 0f, 0.2f, true, 3f);
+            var hips = Box("Hips", new Vector3(0, -0.13f, -0.02f), new Vector3(0.36f, 0.22f, 0.2f), denim, belt); NoCollider(hips);
+            // the strap, in short pieces around the front of the waist
+            for (int i = -3; i <= 3; i++)
+            {
+                float a = i * 25f * Mathf.Deg2Rad;
+                var piece = Box("Belt strap", new Vector3(Mathf.Sin(a) * 0.19f, -0.02f, Mathf.Cos(a) * 0.13f - 0.02f), new Vector3(0.09f, 0.05f, 0.012f), leather, belt);
+                piece.transform.localRotation = Quaternion.Euler(0, i * 25f, 0);
+                NoCollider(piece);
+            }
+            NoCollider(Box("Buckle", new Vector3(0, -0.02f, 0.115f), new Vector3(0.05f, 0.045f, 0.01f), PanelArt.Mat(new Color(0.75f, 0.7f, 0.5f), 0.9f, 0.6f), belt));
+        }
+
+        /// <summary>Where tool k of n sits on the belt: an arc of pouches across the front of your waist.</summary>
+        Vector3 BeltSlot(int k, int n)
+        {
+            float a = Mathf.Lerp(-62f, 62f, n <= 1 ? 0.5f : k / (float)(n - 1)) * Mathf.Deg2Rad;
+            return new Vector3(Mathf.Sin(a) * 0.27f, -0.13f, Mathf.Cos(a) * 0.19f + 0.0f);
+        }
+
+        void AddPouch(Vector3 at)
+        {
+            var leather = PanelArt.Mat(new Color(0.42f, 0.27f, 0.15f), 0f, 0.35f);
+            var p = Box("Pouch", at + new Vector3(0, 0.06f, 0), new Vector3(0.055f, 0.1f, 0.045f), leather, belt);
+            p.transform.localRotation = Quaternion.LookRotation(new Vector3(at.x, 0, at.z));
+            NoCollider(p);
+        }
+
+        // ================= per frame =================
+
+        void UpdateWalk()
+        {
+            Cursor.lockState = LookLocked && Application.isFocused ? CursorLockMode.Locked : CursorLockMode.None;
+            Cursor.visible = !LookLocked;
+            if (!walkMode || player == null) return;
+
+#if ENABLE_LEGACY_INPUT_MANAGER
+            if (LookLocked)
+            {
+                fpYaw += Input.GetAxisRaw("Mouse X") * 2.2f;
+                fpPitch = Mathf.Clamp(fpPitch - Input.GetAxisRaw("Mouse Y") * 2.2f, -80f, 85f);
+            }
+#endif
+            if (WindowOpen || GUIUtility.keyboardControl != 0) return;
+            var move = Vector3.zero;
+            if (keys.Contains(KeyCode.W) || keys.Contains(KeyCode.UpArrow)) move.z += 1;
+            if (keys.Contains(KeyCode.S) || keys.Contains(KeyCode.DownArrow)) move.z -= 1;
+            if (keys.Contains(KeyCode.D) || keys.Contains(KeyCode.RightArrow)) move.x += 1;
+            if (keys.Contains(KeyCode.A) || keys.Contains(KeyCode.LeftArrow)) move.x -= 1;
+            if (move.sqrMagnitude > 0)
+            {
+                float speed = (shiftHeld ? 3.0f : 1.5f) * (level == Level.Crawl ? 0.45f : level == Level.Attic ? 0.6f : 1f);
+                var step = Quaternion.Euler(0, fpYaw, 0) * move.normalized * speed * Time.deltaTime;
+                var p = Collide(player.position + step);
+                player.position = new Vector3(p.x, EyeHeight(p.x, p.z), p.z);
+            }
+            player.rotation = Quaternion.Euler(0, fpYaw, 0);
+            // keep the belt above the floor when you crouch in the attic or crawl on your belly
+            float floor = level == Level.Attic ? AtticFloorY : level == Level.Crawl ? CrawlFloorY : FloorY;
+            belt.localPosition = new Vector3(0, -Mathf.Min(0.62f, player.position.y - floor - 0.12f), 0);
+        }
+
+        /// <summary>Keeps you out of walls and furniture on the level you're on (house, attic or crawl space).</summary>
+        Vector3 Collide(Vector3 p)
+        {
+            var list = solids[level];
+            if (list.Count == 0) list = new List<Rect>(Obstacles);
+            for (int pass = 0; pass < 3; pass++)
+            foreach (var o in list)
+            {
+                var r = Rect.MinMaxRect(o.xMin - PlayerRadius, o.yMin - PlayerRadius, o.xMax + PlayerRadius, o.yMax + PlayerRadius);
+                if (!r.Contains(new Vector2(p.x, p.z))) continue;
+                // push out the shortest way
+                float l = p.x - r.xMin, rr = r.xMax - p.x, b = p.z - r.yMin, t = r.yMax - p.z;
+                float m = Mathf.Min(Mathf.Min(l, rr), Mathf.Min(b, t));
+                if (m == l) p.x = r.xMin; else if (m == rr) p.x = r.xMax; else if (m == b) p.z = r.yMin; else p.z = r.yMax;
+            }
+            return p;
+        }
+
+        void ApplyWalkCamera()
+        {
+            cam.transform.SetPositionAndRotation(player.position, Quaternion.Euler(fpPitch, fpYaw, 0));
+            cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, fpFov, 1f - Mathf.Exp(-Time.unscaledDeltaTime * 10f));
+        }
+
+        /// <summary>Turns you to face a point (walk mode) or flies the inspect camera there.</summary>
+        void FacePoint(Vector3 target)
+        {
+            var d = target - player.position;
+            fpYaw = Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg;
+            fpPitch = Mathf.Clamp(-Mathf.Atan2(d.y, new Vector2(d.x, d.z).magnitude) * Mathf.Rad2Deg, -80f, 85f);
+        }
+
+        // ================= keys =================
+
+        void HandleKeys(Event e)
+        {
+            if (e.type == EventType.KeyUp && e.keyCode != KeyCode.None) keys.Remove(e.keyCode);
+            if (e.type != EventType.KeyDown || e.keyCode == KeyCode.None) return;
+            if (GUIUtility.keyboardControl != 0)
+            {
+                // typing in the directory box: Enter, Esc or Tab finishes typing (Tab also takes you back to walking)
+                if (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter || e.keyCode == KeyCode.Escape || e.keyCode == KeyCode.Tab)
+                {
+                    GUIUtility.keyboardControl = 0;
+                    if (e.keyCode == KeyCode.Tab) cursorFree = false;
+                    e.Use();
+                }
+                return;
+            }
+            bool first = keys.Add(e.keyCode);
+            if (!first) return;                             // ignore key repeat
+            switch (e.keyCode)
+            {
+                case KeyCode.Tab: cursorFree = !cursorFree; e.Use(); break;
+                case KeyCode.Escape: cursorFree = true; careerOpen = false; break;
+                case KeyCode.E: if (!WindowOpen) HandleSceneClick(0); break;
+                case KeyCode.Q: if (!WindowOpen) HandleSceneClick(1); break;
+                case KeyCode.V: ToggleWalk(); break;
+                case KeyCode.B: PopPouch(); break;
+                case KeyCode.C: careerOpen = !careerOpen; break;
+                case KeyCode.I: if (!WindowOpen) CallInspector(); break;
+                case KeyCode.F:
+                    if (CanFinish) FinishJob();
+                    else if (!WindowOpen) Say("Not ready to finish yet. " + FinishBlocker());
+                    break;
+                default:
+                    int n = e.keyCode - KeyCode.Alpha1;
+                    if (n >= 0 && n < 9 && !WindowOpen) GrabFromBelt(n);
+                    break;
+            }
+        }
+
+        void OnApplicationFocus(bool focus) { if (!focus) keys.Clear(); }
+
+        void ToggleWalk()
+        {
+            if (walkMode && !InGarage) { Say("The inspect view is for close work at the panel. Walk back to the garage first, or use \"Look at panel\"."); return; }
+            walkMode = !walkMode;
+            if (walkMode) { cam.fieldOfView = fpFov; Say("Walking. WASD to move, mouse to look, Tab for the menus."); }
+            else
+            {
+                cam.fieldOfView = 52f;
+                var fwd = cam.transform.forward;
+                SetView(player.position + fwd * 0.6f, fpYaw, fpPitch, 0.6f, true);
+                Say("Inspect view: right-drag to orbit, scroll to zoom. Press V to walk again.");
+            }
+        }
+
+        List<Pickup> BeltTools => pickups.Where(p => p.Go != null && belt != null && p.Go.transform.IsChildOf(belt)).ToList();
+
+        void GrabFromBelt(int n)
+        {
+            var tools = BeltTools;
+            if (n >= tools.Count) return;
+            var p = tools[n];
+            if (heldItem == p) { PutBack(); return; }
+            PickUp(p);
+        }
+
+        // ================= compact HUD while walking =================
+
+        void DrawWalkHud(float vw)
+        {
+            // crosshair
+            float cx = vw / 2f, cy = 450f;
+            GUI.Label(new Rect(cx - 10, cy - 12, 20, 24), "+", new GUIStyle(title) { alignment = TextAnchor.MiddleCenter });
+
+            // top left: career, energy, what's in your hand
+            GUILayout.BeginArea(new Rect(12, 10, 330, 172), GUI.skin.box);
+            var f = profile.Fatigue;
+            GUILayout.Label($"<b>{profile.Rank}</b>   ${profile.Money}   {profile.Xp} XP", wrap);
+            var r = GUILayoutUtility.GetRect(10, 16, GUILayout.ExpandWidth(true));
+            GUI.Box(r, "");
+            var old = GUI.color;
+            GUI.color = f.Energy > 60 ? new Color(0.3f, 0.8f, 0.35f) : f.Energy > 30 ? new Color(0.95f, 0.75f, 0.2f) : new Color(0.95f, 0.3f, 0.25f);
+            GUI.DrawTexture(new Rect(r.x + 2, r.y + 2, (r.width - 4) * (float)(f.Energy / 100.0), r.height - 4), Texture2D.whiteTexture);
+            GUI.color = old;
+            GUI.Label(new Rect(r.x + 6, r.y - 1, r.width, r.height), $"Energy {f.Energy:0}%", small);
+            GUILayout.Label("In hand: " + (heldItem != null ? heldItem.Name : held != null ? $"the {Describe(held)}" : "nothing"), heldItem != null || held != null ? good : small);
+            GUILayout.Label(powered ? "Main: ON (panel live)" : "Main: OFF", powered ? danger : good);
+            GUILayout.Label("You're in: " + WhereAmI(), small);
+            GUILayout.EndArea();
+
+            // top right: what's left before you get paid
+            string next = FinishBlocker();
+            float nextH = next == null ? 22f : warn.CalcHeight(new GUIContent("Next: " + next), 284f);
+            float titleH = small.CalcHeight(new GUIContent(job.Title.Replace("Work order: ", "")), 284f);
+            GUILayout.BeginArea(new Rect(vw - 312, 10, 300, 34 + titleH + 3 * 22 + nextH), GUI.skin.box);
+            bool ran = lastPower != null && lastPower.Satisfied;
+            GUILayout.Label("<b>" + job.Title.Replace("Work order: ", "") + "</b>", small);
+            GUILayout.Label((approved ? "[x] " : "[  ] ") + "Inspector signed off", approved ? good : small);
+            GUILayout.Label((powered && NewCircuitOn ? "[x] " : "[  ] ") + "Main and your breaker ON", powered && NewCircuitOn ? good : small);
+            GUILayout.Label((ran ? "[x] " : "[  ] ") + "Power test ran right", ran ? good : small);
+            GUILayout.Label(next == null ? "<b>Press F to finish the job and get paid</b>" : "Next: " + next, next == null ? good : warn);
+            GUILayout.EndArea();
+
+            // bottom: status line, then the keys
+            GUI.Box(new Rect(cx - 380, 900 - 128, 760, 62), "");
+            GUI.Label(new Rect(cx - 370, 900 - 124, 740, 58), status, wrap);
+            var tools = BeltTools;
+            string belt = string.Join("  ", tools.Select((p, i) => $"{i + 1} {p.Label}"));
+            GUI.Label(new Rect(12, 900 - 58, vw - 24, 22), "Belt: " + belt, small);
+            GUI.Label(new Rect(12, 900 - 34, vw - 24, 22),
+                "WASD move  Shift run  Mouse look  LMB/E use  RMB/Q put back  Tab menus  V inspect view  I inspector  B Buzz  C career  " + (CanFinish ? "F FINISH JOB" : "F finish job"), small);
+        }
+    }
+}

@@ -1,0 +1,1456 @@
+// Level 1 prototype: builds the panel from simple shapes at runtime, handles clicking and wiring, and draws the UI.
+// It starts itself in any scene when you press Play (see Bootstrap below), so no scene setup is needed.
+// UI uses IMGUI and mouse input comes from IMGUI events, so it works with either input system.
+using System.Collections.Generic;
+using System.Linq;
+using PanelGame.Core;
+using UnityEngine;
+
+namespace PanelGame
+{
+    public static class Bootstrap
+    {
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        static void Launch()
+        {
+            if (Object.FindAnyObjectByType<GameController>() != null) return;
+            new GameObject("PanelGame").AddComponent<GameController>();
+        }
+    }
+
+    public sealed partial class GameController : MonoBehaviour
+    {
+        // ---- state ----
+        Job job;
+        CodeEdition edition = CodeEdition.NEC2026;
+        Conductor held;
+        InspectionReport lastReport;
+        EnergizeResult lastPower;
+        bool powered;
+        string hoverText;
+        Vector2 rawMouse;         // GUI pixels, y down
+        Vector2 logScroll, leftScroll;
+
+        // ---- scene ----
+        Camera cam;
+        Transform root;
+        Light lampLight;
+        Material lampMat;
+        GameObject connector;      // Romex (NM) connector
+        GameObject mcConnector;    // MC cable connector
+        GameObject jacketRings;    // armor ridges when the cable is MC
+        CableDef jacketFor;
+        readonly Dictionary<Conductor, Mesh> tapeMeshes = new Dictionary<Conductor, Mesh>();
+        readonly Dictionary<BreakerSlot, Transform> twoPoleHandles = new Dictionary<BreakerSlot, Transform>();
+        readonly Dictionary<BreakerSlot, Clickable> twoPoleClicks = new Dictionary<BreakerSlot, Clickable>();
+        Color deviceOn, deviceOff, deviceGlow;
+        int jobSeed;
+        string jobAvoid;
+        GameObject bondScrew;
+        Material serviceGroundMat;
+        Material jacketMat;
+        GameObject jacketGo;
+        readonly Dictionary<Terminal, Renderer> terminalRenderers = new Dictionary<Terminal, Renderer>();
+        readonly Dictionary<Terminal, GameObject> torqueMarks = new Dictionary<Terminal, GameObject>();
+        readonly Dictionary<Terminal, Vector3> terminalPos = new Dictionary<Terminal, Vector3>();
+        readonly Dictionary<Terminal, Vector3> wireEntry = new Dictionary<Terminal, Vector3>();   // where a landed conductor goes in
+        readonly Dictionary<Terminal, Color> screwColor = new Dictionary<Terminal, Color>();
+        readonly Dictionary<BreakerSlot, GameObject> breakerGroups = new Dictionary<BreakerSlot, GameObject>();
+        readonly Dictionary<BreakerSlot, Clickable> breakerClicks = new Dictionary<BreakerSlot, Clickable>();
+        readonly Dictionary<BreakerSlot, Transform> breakerHandles = new Dictionary<BreakerSlot, Transform>();
+        readonly Dictionary<BreakerSlot, GameObject> breakerButtons = new Dictionary<BreakerSlot, GameObject>();
+        readonly Dictionary<Conductor, Transform> ends = new Dictionary<Conductor, Transform>();
+        readonly Dictionary<Conductor, Mesh> wireMeshes = new Dictionary<Conductor, Mesh>();
+        readonly Dictionary<Conductor, Material> wireMats = new Dictionary<Conductor, Material>();
+        readonly List<(Vector3 pos, string text)> worldLabels = new List<(Vector3, string)>();
+
+        // ---- layout (meters; the panel faces the camera along -z) ----
+        static readonly Vector3 CableExit = new Vector3(0.155f, 0.372f, -0.03f); // where the conductors leave the stripped jacket
+        // one-inch breaker spaces, like a real plug-in load center
+        const float SlotTop = 0.215f, SlotStep = 0.0254f, SlotX = 0.055f, LugX = 0.088f;
+        const float NeutralBarX = 0.125f, NeutralStep = 0.0254f;   // split neutral bars beside the breakers
+        const float GroundBarX = -0.182f, GroundStep = 0.022f;     // separate ground bar on the left wall
+        const float NewLaneX = 0.148f;   // gutter where the new conductors run down, outside the neutral bars
+        const float WireZ = -0.028f;     // wires run in the gutter about 22 mm behind the cover line (front flange is at -0.05)
+        const float LeftPanelW = 330f, RightPanelW = 400f; // UI widths at 900 px screen height
+
+        // Colors. Enclosure uses ANSI 61 gray, a common load center finish.
+        static readonly Color PanelGray = new Color(0.64f, 0.67f, 0.66f);
+        static readonly Color BusSilver = new Color(0.50f, 0.52f, 0.55f);   // darker silver so the bus and bars read clearly
+        static readonly Color ScrewZinc = new Color(0.78f, 0.78f, 0.74f);
+        static readonly Color Copper = new Color(0.80f, 0.45f, 0.24f);
+        static readonly Color Brass = new Color(0.75f, 0.62f, 0.35f);
+        static readonly Color BreakerBlack = new Color(0.06f, 0.06f, 0.065f);
+        static readonly Color Loose = new Color(1f, 0.5f, 0.1f);
+        static readonly Color TorqueSeal = new Color(0.2f, 0.8f, 0.3f);
+        static readonly Color Drywall = new Color(0.86f, 0.84f, 0.8f);
+
+        void Start()
+        {
+            SetupCameraAndLights();
+            InitCameraRig();
+            InitPlayer();
+            BuildHouse();
+            LoadProfile();
+            NewJob();
+        }
+
+        // ================= scene building =================
+
+        void SetupCameraAndLights()
+        {
+            cam = Camera.main;
+            if (cam == null) cam = new GameObject("Main Camera") { tag = "MainCamera" }.AddComponent<Camera>();
+            cam.transform.SetPositionAndRotation(new Vector3(0, 0, -0.95f), Quaternion.identity);
+            cam.fieldOfView = 52f;
+            cam.nearClipPlane = 0.05f;
+            cam.farClipPlane = 20f;
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = new Color(0.2f, 0.2f, 0.21f);
+            cam.allowHDR = true;
+
+            // the whole scene is about a meter across, so keep shadows short and sharp
+            QualitySettings.shadowDistance = 5f;
+            QualitySettings.shadowResolution = ShadowResolution.VeryHigh;
+
+            foreach (var l in FindObjectsByType<Light>(FindObjectsSortMode.None)) if (l.type == LightType.Directional) l.enabled = false;
+            var key = new GameObject("Shop light").AddComponent<Light>();
+            key.type = LightType.Directional;
+            key.intensity = 1.15f;
+            key.color = new Color(1f, 0.97f, 0.92f);
+            key.transform.rotation = Quaternion.Euler(38f, -22f, 0f);
+            key.shadows = LightShadows.Soft;
+            key.shadowBias = 0.002f;
+            key.shadowNormalBias = 0.02f;
+            key.shadowStrength = 0.75f;
+            key.cullingMask = ~HouseLayers;   // the house rooms have their own ceiling lights
+
+            var fill = new GameObject("Fill light").AddComponent<Light>();
+            fill.type = LightType.Point;
+            fill.range = 2.5f;
+            fill.intensity = 0.6f;
+            fill.color = new Color(0.85f, 0.9f, 1f);
+            fill.transform.position = new Vector3(-0.4f, -0.2f, -0.8f);
+            fill.cullingMask = ~HouseLayers;
+
+            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = new Color(0.55f, 0.55f, 0.58f);
+            RenderSettings.ambientEquatorColor = new Color(0.4f, 0.39f, 0.37f);
+            RenderSettings.ambientGroundColor = new Color(0.25f, 0.24f, 0.23f);
+        }
+
+        /// <param name="newOrder">false = start the same work order over on the same panel.</param>
+        void NewJob(bool newOrder = true)
+        {
+            if (newOrder || job == null)
+            {
+                jobAvoid = job?.Scenario;
+                jobSeed = System.Environment.TickCount ^ (profile.JobsDone * 7919);
+            }
+            if (root != null) Destroy(root.gameObject);
+            terminalRenderers.Clear(); torqueMarks.Clear(); terminalPos.Clear(); wireEntry.Clear(); screwColor.Clear();
+            breakerGroups.Clear(); breakerClicks.Clear(); breakerHandles.Clear(); breakerButtons.Clear(); leverClicks.Clear();
+            twoPoleHandles.Clear(); twoPoleClicks.Clear(); tapeMeshes.Clear(); jacketFor = null;
+            ends.Clear(); wireMeshes.Clear(); wireMats.Clear(); worldLabels.Clear();
+            job = Levels.Scrambled(edition, jobSeed, null, jobAvoid);   // a different work order and panel each time
+            held = null; lastReport = null; lastPower = null;
+            powered = true;   // you walk up to a live panel: turn the main off before you work
+            ResetJobState();
+            ResetLevers();
+            Say("The house is live. You can work it hot, but a slip near the bus will zap you: turning the main breaker OFF is safest. Materials are on the table to the right, tools in the bag on the left.");
+            profile.Fatigue.NewDay();
+            root = new GameObject("Panel").transform;
+            job.CableRun = false;   // the Romex is still on the table
+            BuildRoom();
+            ResetPlayer();
+            BuildWorkspace();
+            BuildPanel();
+            BuildCable();
+            BuildLoadDevice();
+            RefreshVisuals();
+        }
+
+        // ---------- primitives ----------
+
+        GameObject Box(string name, Vector3 pos, Vector3 size, Material mat, Transform parent = null)
+        {
+            var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            go.name = name;
+            go.transform.SetParent(parent ? parent : root, false);
+            go.transform.localPosition = pos;
+            go.transform.localScale = size;
+            go.GetComponent<Renderer>().sharedMaterial = mat;
+            return go;
+        }
+
+        /// <summary>A disk facing the camera (axis along z). Thickness in meters.</summary>
+        GameObject Disk(string name, Vector3 pos, float diameter, float thickness, Material mat, Transform parent = null)
+        {
+            var go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            go.name = name;
+            go.transform.SetParent(parent ? parent : root, false);
+            go.transform.localPosition = pos;
+            go.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            go.transform.localScale = new Vector3(diameter, thickness / 2f, diameter);
+            go.GetComponent<Renderer>().sharedMaterial = mat;
+            return go;
+        }
+
+        /// <summary>A slotted screw head: zinc disk with a dark slot. Returns the head (it carries the collider).</summary>
+        GameObject ScrewHead(string name, Vector3 pos, float diameter, Material headMat, Transform parent = null)
+        {
+            var head = Disk(name, pos, diameter, 0.004f, headMat, parent);
+            var slot = Box(name + " slot", pos + new Vector3(0, 0, -0.0021f), new Vector3(diameter * 0.85f, diameter * 0.14f, 0.0006f), M.SlotDark, parent);
+            slot.transform.localRotation = Quaternion.Euler(0, 0, 25f);
+            Destroy(slot.GetComponent<Collider>());
+            return head;
+        }
+
+        /// <summary>Brass combination screw for breaker load terminals: #2 square drive plus a flat-blade slot.</summary>
+        GameObject ComboScrew(string name, Vector3 pos, float diameter, Transform parent)
+        {
+            var head = Disk(name, pos, diameter, 0.004f, PanelArt.Mat(Brass, 0.9f, 0.6f), parent);
+            var slot = Box(name + " slot", pos + new Vector3(0, 0, -0.0021f), new Vector3(diameter * 0.9f, diameter * 0.13f, 0.0006f), M.SlotDark, parent);
+            Destroy(slot.GetComponent<Collider>());
+            var square = Box(name + " square", pos + new Vector3(0, 0, -0.0022f), new Vector3(diameter * 0.3f, diameter * 0.3f, 0.0007f), M.SlotDark, parent);
+            square.transform.localRotation = Quaternion.Euler(0, 0, 45f);
+            Destroy(square.GetComponent<Collider>());
+            return head;
+        }
+
+        static void MakeClickable(GameObject go, object target, string tooltip)
+        {
+            var c = go.AddComponent<Clickable>();
+            c.Target = target;
+            c.Tooltip = tooltip;
+        }
+
+        static void NoCollider(GameObject go) => Destroy(go.GetComponent<Collider>());
+
+        /// <summary>Shared materials, created once per job.</summary>
+        static class M
+        {
+            public static Material Enclosure, Interior, Bus, BusAluminum, Screw, SlotDark, Plastic, BreakerBody, BreakerFace, Handle,
+                Copper, Drywall, Stud, Zinc, Black, White, AfciButton, Brass, Red, Armor, Green;
+
+            public static void Make()
+            {
+                Enclosure = PanelArt.Mat(PanelGray, 0.15f, 0.45f, true, 3f);
+                Interior = PanelArt.Mat(PanelGray * 0.92f, 0.15f, 0.4f, true, 3f);
+                Bus = PanelArt.Mat(BusSilver, 0.9f, 0.62f);
+                // the breaker bus sits deep in the panel in the breakers' shadow, so it gets a brighter, less mirror-like
+                // brushed aluminum finish to read the same as the neutral bars
+                BusAluminum = PanelArt.Mat(new Color(0.66f, 0.68f, 0.71f), 0.65f, 0.5f, true, 1f);
+                Screw = PanelArt.Mat(ScrewZinc, 0.85f, 0.55f);
+                SlotDark = PanelArt.Mat(new Color(0.08f, 0.08f, 0.08f), 0.5f, 0.2f);
+                Plastic = PanelArt.Mat(new Color(0.12f, 0.12f, 0.13f), 0f, 0.35f);
+                BreakerBody = PanelArt.Mat(BreakerBlack, 0f, 0.42f);
+                BreakerFace = PanelArt.Mat(new Color(0.09f, 0.09f, 0.095f), 0f, 0.55f);
+                Handle = PanelArt.Mat(new Color(0.03f, 0.03f, 0.035f), 0f, 0.7f);
+                GameController.M.Copper = PanelArt.Mat(GameController.Copper, 1f, 0.65f);
+                Drywall = PanelArt.Mat(GameController.Drywall, 0f, 0.08f, true, 6f);
+                Stud = PanelArt.Mat(new Color(0.78f, 0.62f, 0.42f), 0f, 0.15f, true, 2f);
+                Zinc = PanelArt.Mat(new Color(0.72f, 0.73f, 0.72f), 0.8f, 0.4f, true, 1f);
+                Black = PanelArt.Mat(new Color(0.03f, 0.03f, 0.03f), 0f, 0.65f);
+                White = PanelArt.Mat(new Color(0.92f, 0.92f, 0.9f), 0f, 0.6f);
+                AfciButton = PanelArt.Mat(new Color(0.95f, 0.8f, 0.15f), 0f, 0.6f);
+                Brass = PanelArt.Mat(new Color(0.75f, 0.62f, 0.35f), 0.9f, 0.55f);
+                Red = PanelArt.Mat(new Color(0.7f, 0.06f, 0.05f), 0f, 0.65f);
+                Armor = PanelArt.Mat(new Color(0.7f, 0.72f, 0.74f), 0.75f, 0.45f, true, 4f);   // interlocked aluminum armor
+                Green = PanelArt.Mat(new Color(0.1f, 0.5f, 0.18f), 0f, 0.6f);
+            }
+        }
+
+        // ---------- room ----------
+
+        void BuildRoom()
+        {
+            M.Make();
+            // garage wall: drywall with the panel recessed between two studs
+            var wall = Box("Drywall", new Vector3(0, FloorY + 1.375f, 0.062f), new Vector3(6f, 2.75f, 0.012f), M.Drywall);
+            wall.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            NoCollider(wall);
+            foreach (float x in new[] { -0.215f, 0.215f })
+                NoCollider(Box("Stud", new Vector3(x, FloorY + 1.375f, 0.11f), new Vector3(0.038f, 2.75f, 0.089f), M.Stud));
+            // drywall cut-out edge around the panel
+            NoCollider(Box("Trim shadow", new Vector3(0, 0, 0.056f), new Vector3(0.43f, 0.83f, 0.002f), PanelArt.Mat(new Color(0.3f, 0.29f, 0.27f))));
+        }
+
+        // ---------- panel ----------
+
+        void BuildPanel()
+        {
+            var p = job.Panel;
+            // enclosure (painted steel can, Siemens-style proportions)
+            NoCollider(Box("Back", new Vector3(0, 0, 0.05f), new Vector3(0.40f, 0.80f, 0.006f), M.Interior));
+            NoCollider(Box("Left wall", new Vector3(-0.2f, 0, 0), new Vector3(0.006f, 0.80f, 0.1f), M.Enclosure));
+            NoCollider(Box("Right wall", new Vector3(0.2f, 0, 0), new Vector3(0.006f, 0.80f, 0.1f), M.Enclosure));
+            NoCollider(Box("Top wall", new Vector3(0, 0.4f, 0), new Vector3(0.406f, 0.006f, 0.1f), M.Enclosure));
+            NoCollider(Box("Bottom wall", new Vector3(0, -0.4f, 0), new Vector3(0.406f, 0.006f, 0.1f), M.Enclosure));
+            foreach (var (pos, size) in new[]
+            {
+                (new Vector3(-0.2f, 0, -0.05f), new Vector3(0.014f, 0.806f, 0.004f)), (new Vector3(0.2f, 0, -0.05f), new Vector3(0.014f, 0.806f, 0.004f)),
+                (new Vector3(0, 0.4f, -0.05f), new Vector3(0.414f, 0.014f, 0.004f)), (new Vector3(0, -0.4f, -0.05f), new Vector3(0.414f, 0.014f, 0.004f)),
+            }) NoCollider(Box("Flange", pos, size, M.Enclosure));
+
+            // concentric knockouts: stamped rings in the back corners and the top and bottom walls
+            var koMat = PanelArt.Mat(PanelGray * 0.88f, 0.15f, 0.4f, true, 2f);
+            foreach (var (kx, ky) in new[] { (-0.15f, 0.33f), (0.15f, 0.33f), (-0.15f, -0.33f), (0.15f, -0.33f), (-0.15f, -0.25f), (0.15f, -0.25f) })
+            {
+                NoCollider(Disk("Knockout ring", new Vector3(kx, ky, 0.0465f), 0.045f, 0.001f, koMat));
+                NoCollider(Disk("Knockout", new Vector3(kx, ky, 0.046f), 0.03f, 0.001f, M.Interior));
+            }
+            foreach (float kx in new[] { -0.12f, -0.05f, 0.05f })
+            foreach (float ky in new[] { 0.4f, -0.4f })
+            {
+                var ko = Disk("Knockout", new Vector3(kx, ky, -0.01f), 0.03f, 0.0075f, koMat);
+                ko.transform.localRotation = Quaternion.identity;
+                NoCollider(ko);
+            }
+            // keyhole mounting slots
+            foreach (float ky in new[] { 0.35f, -0.35f }) NoCollider(Disk("Keyhole", new Vector3(0, ky, 0.0465f), 0.009f, 0.001f, M.SlotDark));
+
+            // service conductors: two hots to the main lugs on top of the main breaker, neutral to the neutral lug on the right bar
+            var alu = PanelArt.Mat(new Color(0.7f, 0.72f, 0.74f), 0.9f, 0.5f);
+            StaticTube(new[] { new Vector3(-0.025f, 0.45f, -0.005f), new Vector3(-0.025f, 0.35f, -0.005f) }, 0.0085f, M.Black);
+            StaticTube(new[] { new Vector3(0.025f, 0.45f, -0.005f), new Vector3(0.025f, 0.35f, -0.005f) }, 0.0085f, M.Black);
+            StaticTube(new[] { new Vector3(0.0f, 0.45f, 0.012f), new Vector3(0.0f, 0.372f, 0.012f), new Vector3(NeutralBarX, 0.372f, 0.012f), new Vector3(NeutralBarX, 0.285f, 0.012f) }, 0.0085f, PanelArt.Mat(new Color(0.15f, 0.15f, 0.15f), 0f, 0.6f));
+            NoCollider(Box("Neutral tape", new Vector3(0.0f, 0.415f, 0.006f), new Vector3(0.019f, 0.012f, 0.019f), M.White));
+            foreach (float lx in new[] { -0.025f, 0.025f })
+            {
+                NoCollider(Box("Main lug", new Vector3(lx, 0.34f, -0.004f), new Vector3(0.026f, 0.022f, 0.032f), M.Plastic));
+                NoCollider(Disk("Main lug screw", new Vector3(lx, 0.34f, -0.021f), 0.01f, 0.003f, alu));
+            }
+            NoCollider(Box("Neutral lug", new Vector3(NeutralBarX, 0.272f, -0.004f), new Vector3(0.026f, 0.022f, 0.026f), alu));
+
+            // service or feeder ground lands on the lug at the top of the separate ground bar (left side of the can)
+            serviceGroundMat = PanelArt.Mat(Copper, 1f, 0.6f);
+            StaticTube(new[] { new Vector3(GroundBarX, 0.45f, 0.0f), new Vector3(GroundBarX, 0.36f, 0.0f) }, 0.0032f, serviceGroundMat);
+            NoCollider(Box("Ground lug", new Vector3(GroundBarX, 0.35f, -0.004f), new Vector3(0.022f, 0.02f, 0.024f), alu));
+
+            // main breaker: two-pole, across the top of the bus, handle out to the left
+            NoCollider(Box("Main breaker", new Vector3(0, 0.282f, -0.012f), new Vector3(0.13f, 0.075f, 0.07f), M.BreakerBody));
+            NoCollider(Box("Main face", new Vector3(-0.015f, 0.282f, -0.048f), new Vector3(0.07f, 0.05f, 0.004f), M.BreakerFace));
+            // the main's handle sits in a slot in the middle of its face and moves up (on) and down (off)
+            var mh = Box("Main handle", new Vector3(-0.015f, MainHandleY, -0.059f), new Vector3(0.034f, 0.012f, 0.018f), M.Handle);
+            mainHandle = mh.transform;
+            mainClick = mh.AddComponent<Clickable>();
+            mainClick.Target = "main";
+            NoCollider(Box("Main handle slot", new Vector3(-0.015f, MainHandleY, -0.0505f), new Vector3(0.042f, 0.032f, 0.001f), M.SlotDark));
+            NoCollider(Box("Main label", new Vector3(0.035f, 0.282f, -0.0475f), new Vector3(0.03f, 0.03f, 0.002f), M.White));
+            worldLabels.Add((new Vector3(0.035f, 0.282f, -0.05f), "200A"));
+
+            // black insulated interior: side rails, bus plate with alternating stab housings
+            float busTop = SlotTop + SlotStep * 0.6f, busLen = SlotStep * (Levels.SlotCount / 2 + 0.4f);
+            float busMid = busTop - busLen / 2f;
+            NoCollider(Box("Interior base", new Vector3(0, busMid, 0.036f), new Vector3(0.21f, busLen + 0.02f, 0.02f), M.Plastic));
+            foreach (float rx in new[] { -0.103f, 0.103f })
+                NoCollider(Box("Side rail", new Vector3(rx, busMid, 0.004f), new Vector3(0.008f, busLen + 0.02f, 0.045f), M.Plastic));
+            NoCollider(Box("Bus plate", new Vector3(0, busMid, 0.023f), new Vector3(0.05f, busLen, 0.004f), M.BusAluminum));
+            // two aluminum phase bars (A and B) down the middle with a black insulating barrier between them
+            foreach (float bx in new[] { -0.0065f, 0.0065f })
+                NoCollider(Box("Phase bus", new Vector3(bx, busMid, 0.018f), new Vector3(0.009f, busLen, 0.006f), M.BusAluminum));
+            NoCollider(Box("Phase barrier", new Vector3(0, busMid, 0.017f), new Vector3(0.002f, busLen, 0.009f), M.Plastic));
+
+            for (int i = 0; i < p.Slots.Count; i++)
+            {
+                var slot = p.Slots[i];
+                bool left = i % 2 == 0;
+                int row = i / 2;
+                float sx = left ? -SlotX : SlotX;
+                float y = SlotTop - row * SlotStep;
+
+                // stab: black insulator with a silver finger, phases alternate row by row
+                float stabX = (row % 2 == 0 ? -1 : 1) * 0.008f;
+                NoCollider(Box("Stab housing", new Vector3(left ? -0.03f : 0.03f, y, 0.012f), new Vector3(0.014f, SlotStep * 0.7f, 0.016f), M.Plastic));
+                NoCollider(Box("Stab", new Vector3(stabX + (left ? -0.012f : 0.012f), y, 0.016f), new Vector3(0.012f, SlotStep * 0.35f, 0.006f), M.BusAluminum));
+                var plate = Box($"Space {slot.Index}", new Vector3(sx, y, 0.024f), new Vector3(0.088f, SlotStep * 0.95f, 0.004f), M.Plastic);
+                MakeClickable(plate, slot, $"Space {slot.Index} (empty)");
+
+                BuildBreaker(slot, sx, y, left);
+
+                var lugPos = new Vector3(left ? -LugX : LugX, y, -0.034f);
+                var lug = ComboScrew($"Lug {slot.Lug.Id}", lugPos, 0.0095f, breakerGroups[slot].transform);
+                screwColor[slot.Lug] = Brass;
+                // the conductor goes into the wire window in the breaker's outer end, under the screw's clamp
+                wireEntry[slot.Lug] = new Vector3(left ? -0.1012f : 0.1012f, y, -0.022f);
+                MakeClickable(lug, slot.Lug, $"Breaker terminal, space {slot.Index}");
+                terminalRenderers[slot.Lug] = lug.GetComponent<Renderer>();
+                terminalPos[slot.Lug] = lugPos;
+                torqueMarks[slot.Lug] = TorqueMark(lugPos, breakerGroups[slot].transform);
+
+                if (slot.Preexisting)
+                {
+                    // existing house circuit: black wire from the lug, square out to the gutter and down out the bottom
+                    float lane = (left ? -1 : 1) * (0.168f + row * 0.0012f);
+                    var entry = wireEntry[slot.Lug];
+                    // the second pole of an existing 240 V circuit carries the red conductor
+                    StaticTube(new[] { entry - new Vector3(Mathf.Sign(entry.x) * 0.009f, 0, 0), entry, new Vector3(lane, y, -0.022f), new Vector3(lane, -0.43f, -0.022f) },
+                        slot.Breaker != null && slot.Breaker.TwoPole ? 0.002f : 0.0016f, slot.PrimaryPole != null ? M.Red : M.Black);
+                }
+            }
+
+            // split neutral bars along both sides of the breakers, on insulators; separate ground bar on the left wall
+            int half = p.NeutralBar.Count / 2;
+            // existing neutrals run deep in the gutter, tucked behind the existing hots (which sit at z -0.022)
+            BuildBar("Neutral bar L", p.NeutralBar.Take(half).ToList(), -NeutralBarX, SlotTop + 0.004f, NeutralStep, M.White, true, -0.174f, -1f);
+            BuildBar("Neutral bar R", p.NeutralBar.Skip(half).ToList(), NeutralBarX, SlotTop + 0.004f, NeutralStep, M.White, true, 0.174f, 1f);
+            // grounds enter the ground bar from its right side, the side facing the gutter where the new run comes down
+            BuildBar("Ground bar", p.GroundBar, GroundBarX, 0.325f, GroundStep, M.Copper, false, -0.1635f, 1f);
+
+            // green main bonding screw at the top of the right neutral bar: bonds the neutral to the can.
+            // It ships installed; a feeder panel needs it out.
+            var bondPos = new Vector3(NeutralBarX, SlotTop + 0.028f, -0.01f);
+            NoCollider(Disk("Bond screw hole", bondPos + new Vector3(0, 0, 0.002f), 0.006f, 0.001f, M.SlotDark));
+            bondScrew = new GameObject("Main bonding screw");
+            bondScrew.transform.SetParent(root, false);
+            var bond = ScrewHead("Bonding screw head", bondPos, 0.012f, PanelArt.Mat(new Color(0.1f, 0.55f, 0.2f), 0.6f, 0.5f), bondScrew.transform);
+            MakeClickable(bond, "bond", "Green main bonding screw (neutral bar to the can)");
+            worldLabels.Add((new Vector3(-NeutralBarX, -0.11f, -0.02f), "N"));
+            worldLabels.Add((new Vector3(NeutralBarX, -0.11f, -0.02f), "N"));
+            worldLabels.Add((new Vector3(GroundBarX, 0.1f, -0.02f), "GND"));
+        }
+
+        void BuildBreaker(BreakerSlot slot, float sx, float y, bool left)
+        {
+            // one-inch plug-in breaker lying sideways: clip end on the bus stab, load terminal at the outer end, handle in between
+            var g = new GameObject($"Breaker {slot.Index}");
+            g.transform.SetParent(root, false);
+            breakerGroups[slot] = g;
+            float h = SlotStep * 0.96f;
+            var body = Box("Body", new Vector3(sx, y, -0.006f), new Vector3(0.086f, h, 0.052f), M.BreakerBody, g.transform);
+            breakerClicks[slot] = body.AddComponent<Clickable>();
+            breakerClicks[slot].Target = slot;
+            float faceX = sx + (left ? 0.012f : -0.012f);
+            NoCollider(Box("Face", new Vector3(faceX, y, -0.034f), new Vector3(0.048f, h * 0.92f, 0.008f), M.BreakerFace, g.transform));
+            NoCollider(Box("Mold line", new Vector3(sx + (left ? -0.016f : 0.016f), y, -0.0325f), new Vector3(0.002f, h * 0.9f, 0.004f), M.Plastic, g.transform));
+            breakerHandles[slot] = BuildHandle(slot, g.transform, faceX, y, h);
+            if (job.Panel.SlotBelow(slot) != null)
+            {
+                // a 2-pole breaker's single wide handle spans this space and the one below
+                var tp = BuildHandle(slot, g.transform, faceX, y - SlotStep / 2f, h * 1.9f);
+                tp.gameObject.SetActive(false);
+                twoPoleHandles[slot] = tp;
+            }
+            // wire window under the load screw
+            NoCollider(Box("Wire window", new Vector3(left ? -0.0985f : 0.0985f, y, -0.026f), new Vector3(0.002f, h * 0.45f, 0.012f), M.SlotDark, g.transform));
+            var btn = Box("Test button", new Vector3(sx + (left ? -0.024f : 0.024f), y, -0.033f), new Vector3(0.008f, h * 0.45f, 0.006f), M.AfciButton, g.transform);
+            NoCollider(btn);
+            breakerButtons[slot] = btn;
+        }
+
+        /// <summary>
+        /// Slim toggle lever: a recessed slot in the face, a narrow stem that pivots at the face, and a grip cap with
+        /// cross ridges. The returned pivot is what RefreshVisuals tilts: toward the bus = on, straight out = tripped.
+        /// </summary>
+        Transform BuildHandle(BreakerSlot slot, Transform parent, float faceX, float y, float h)
+        {
+            NoCollider(Box("Handle slot", new Vector3(faceX, y, -0.0382f), new Vector3(0.019f, h * 0.66f, 0.0012f), M.SlotDark, parent));
+            // raised collar around the slot, like the molded rim on a real breaker face
+            foreach (float dy in new[] { -1f, 1f })
+                NoCollider(Box("Slot rim", new Vector3(faceX, y + dy * h * 0.35f, -0.0386f), new Vector3(0.021f, h * 0.04f, 0.0012f), M.Plastic, parent));
+
+            var pivot = new GameObject("Handle").transform;
+            pivot.SetParent(parent, false);
+            pivot.localPosition = new Vector3(faceX, y, -0.037f);
+            NoCollider(Box("Stem", new Vector3(0, 0, -0.0055f), new Vector3(0.0055f, h * 0.56f, 0.011f), M.Handle, pivot));
+            var grip = Box("Grip", new Vector3(0, 0, -0.0118f), new Vector3(0.0075f, h * 0.6f, 0.0032f), M.Handle, pivot);
+            grip.GetComponent<BoxCollider>().size = new Vector3(2.4f, 1.3f, 4f);   // a bigger target than the lever itself
+            var lc = grip.AddComponent<Clickable>();
+            lc.Target = new LeverRef { Slot = slot };
+            if (!leverClicks.ContainsKey(slot)) leverClicks[slot] = lc; else twoPoleClicks[slot] = lc;
+            for (int i = 0; i < 4; i++)
+                NoCollider(Box("Grip ridge", new Vector3(0, (i - 1.5f) * h * 0.12f, -0.0136f), new Vector3(0.0078f, h * 0.035f, 0.0009f), M.Plastic, pivot));
+            return pivot;
+        }
+
+        GameObject TorqueMark(Vector3 screwPos, Transform parent)
+        {
+            // a dab of torque-seal lacquer across the screw head, the way electricians mark torqued screws
+            var m = Box("Torque seal", screwPos + new Vector3(0.002f, -0.002f, -0.0026f), new Vector3(0.004f, 0.008f, 0.0012f), PanelArt.Mat(TorqueSeal, 0f, 0.8f), parent ? parent : root);
+            m.transform.localRotation = Quaternion.Euler(0, 0, -30f);
+            NoCollider(m);
+            return m;
+        }
+
+        /// <param name="side">+1 or -1: which side of the bar the wires enter, the side facing the gutter they run in.</param>
+        void BuildBar(string name, List<Terminal> terms, float x, float top, float step, Material existingWire, bool neutral, float existingLane, float side)
+        {
+            float midY = top - step * (terms.Count - 1) / 2f;
+            NoCollider(Box(name, new Vector3(x, midY, 0.002f), new Vector3(0.012f, step * terms.Count + 0.012f, 0.012f), M.Bus));
+            // neutral bars sit on insulators; the ground bar bolts straight to the can
+            NoCollider(Box(name + " mount", new Vector3(x, midY, 0.028f), new Vector3(0.02f, step * terms.Count + 0.02f, 0.035f), neutral ? M.Plastic : M.Zinc));
+            for (int i = 0; i < terms.Count; i++)
+            {
+                var t = terms[i];
+                var pos = new Vector3(x, top - i * step, -0.006f);
+                var s = ScrewHead($"{name} {t.Id}", pos, 0.009f, PanelArt.Mat(ScrewZinc, 0.85f, 0.55f));
+                MakeClickable(s, t, $"{(neutral ? "Neutral" : "Ground")} bar terminal {t.Id}" + (t.PreexistingConductors > 0 ? " (in use)" : " (open)"));
+                terminalRenderers[t] = s.GetComponent<Renderer>();
+                terminalPos[t] = pos;
+                // wire goes into the hole in the side of the bar; the screw on the front clamps it
+                wireEntry[t] = new Vector3(x + side * 0.0068f, pos.y, 0.002f);
+                NoCollider(Box("Bar hole", new Vector3(x + side * 0.0061f, pos.y, 0.002f), new Vector3(0.0006f, 0.0045f, 0.0045f), M.SlotDark));
+                screwColor[t] = ScrewZinc;
+                torqueMarks[t] = TorqueMark(pos, null);
+                if (t.PreexistingConductors > 0)
+                {
+                    float lane = existingLane + side * i * 0.0004f;
+                    var entry = wireEntry[t];
+                    StaticTube(new[] { entry - new Vector3(side * 0.009f, 0, 0), entry, new Vector3(lane, pos.y, 0.002f), new Vector3(lane, -0.43f, 0.002f) }, neutral ? 0.0016f : 0.0011f, existingWire);
+                }
+            }
+        }
+
+        void StaticTube(IList<Vector3> pts, float radius, Material mat)
+        {
+            var go = new GameObject("Wire");
+            go.transform.SetParent(root, false);
+            var mesh = new Mesh();
+            PanelArt.Tube(mesh, PanelArt.RoundCorners(pts, 0.008f), radius);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            go.AddComponent<MeshRenderer>().sharedMaterial = mat;
+        }
+
+        // ---------- the new NM cable ----------
+
+        void BuildCable()
+        {
+            // jacket comes down through the knockout and is stripped just inside the panel
+            jacketMat = PanelArt.Mat(Color.white, 0f, 0.35f);
+            var jacket = jacketGo = new GameObject("Cable jacket");
+            jacket.transform.SetParent(root, false);
+            jacket.AddComponent<MeshFilter>().sharedMesh = new Mesh { name = "Jacket" };
+            jacket.AddComponent<MeshRenderer>().sharedMaterial = jacketMat;
+            var jc = jacket.AddComponent<CapsuleCollider>();
+            jc.direction = 1; jc.radius = 0.01f; jc.height = 0.08f; jc.center = new Vector3(CableExit.x, 0.42f, -0.03f);
+            MakeClickable(jacket, "knockout", "Cable entering through the knockout");
+
+            var hole = Disk("Open knockout", new Vector3(CableExit.x, 0.404f, -0.03f), 0.024f, 0.002f, M.SlotDark);
+            hole.transform.localRotation = Quaternion.identity;
+            MakeClickable(hole, "knockout", "Knockout (needs a Romex connector)");
+
+            // Romex (NM cable) connector: zinc body above the wall, locknut inside, saddle clamp with two screws
+            connector = new GameObject("Romex connector");
+            connector.transform.SetParent(root, false);
+            var c = connector.transform;
+            var body = Disk("Body", new Vector3(CableExit.x, 0.415f, -0.03f), 0.026f, 0.022f, M.Zinc, c); body.transform.localRotation = Quaternion.identity;
+            var nut = Disk("Locknut", new Vector3(CableExit.x, 0.394f, -0.03f), 0.032f, 0.004f, M.Zinc, c); nut.transform.localRotation = Quaternion.identity;
+            var saddle = Box("Saddle", new Vector3(CableExit.x, 0.432f, -0.03f), new Vector3(0.03f, 0.006f, 0.022f), M.Zinc, c);
+            NoCollider(saddle);
+            foreach (float dx in new[] { -0.011f, 0.011f })
+            {
+                var screw = Disk("Clamp screw", new Vector3(CableExit.x + dx, 0.438f, -0.03f), 0.006f, 0.006f, M.Screw, c);
+                screw.transform.localRotation = Quaternion.identity;
+                NoCollider(screw);
+            }
+            MakeClickable(body, "knockout", "Romex connector");
+            MakeClickable(nut, "knockout", "Romex connector locknut");
+
+            // MC connector: taller die-cast body with one clamp screw across a strap, and a red anti-short bushing at the armor end
+            mcConnector = new GameObject("MC connector");
+            mcConnector.transform.SetParent(root, false);
+            var m = mcConnector.transform;
+            var mbody = Disk("Body", new Vector3(CableExit.x, 0.418f, -0.03f), 0.03f, 0.028f, M.Zinc, m); mbody.transform.localRotation = Quaternion.identity;
+            var mnut = Disk("Locknut", new Vector3(CableExit.x, 0.394f, -0.03f), 0.036f, 0.004f, M.Zinc, m); mnut.transform.localRotation = Quaternion.identity;
+            NoCollider(Box("Strap", new Vector3(CableExit.x, 0.43f, -0.042f), new Vector3(0.026f, 0.012f, 0.003f), M.Zinc, m));
+            var mscrew = Disk("Clamp screw", new Vector3(CableExit.x, 0.43f, -0.0445f), 0.007f, 0.003f, M.Screw, m); NoCollider(mscrew);
+            var bush = Disk("Anti-short bushing", new Vector3(CableExit.x, 0.437f, -0.03f), 0.024f, 0.004f, M.Red, m); bush.transform.localRotation = Quaternion.identity; NoCollider(bush);
+            MakeClickable(mbody, "knockout", "MC cable connector");
+            MakeClickable(mnut, "knockout", "MC connector locknut");
+            BuildConductors();
+        }
+
+        void BuildConductors()
+        {
+            foreach (var t in ends.Values) Destroy(t.gameObject);
+            foreach (var c in job.Cable.Conductors.Concat(wireMeshes.Keys).Distinct().ToList())
+            {
+                var old = root.Find($"{c.Id} wire");
+                if (old) Destroy(old.gameObject);
+            }
+            ends.Clear(); wireMeshes.Clear(); wireMats.Clear();
+            foreach (var c in job.Cable.Conductors)
+            {
+                // stripped copper end, the part that goes under the screw; it is also what you click
+                var end = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                end.name = $"{c.Id} end";
+                end.transform.SetParent(root, false);
+                end.transform.localScale = Vector3.one * 0.0085f;
+                end.GetComponent<Renderer>().sharedMaterial = M.Copper;
+                end.GetComponent<SphereCollider>().radius = 0.9f; // easier to grab than it looks
+                MakeClickable(end, c, "");
+                ends[c] = end.transform;
+
+                var wire = new GameObject($"{c.Id} wire");
+                wire.transform.SetParent(root, false);
+                var mesh = new Mesh { name = c.Id };
+                mesh.MarkDynamic();
+                wire.AddComponent<MeshFilter>().sharedMesh = mesh;
+                var mat = c.Color == "bare" ? PanelArt.Mat(Copper, 1f, 0.6f) : PanelArt.Mat(BaseColor(c), 0f, c.IsWhite ? 0.62f : 0.7f);
+                wire.AddComponent<MeshRenderer>().sharedMaterial = mat;
+                wireMeshes[c] = mesh;
+                wireMats[c] = mat;
+
+                // black tape wrapped on a white wire that's used as a hot
+                var tape = new GameObject($"{c.Id} tape");
+                tape.transform.SetParent(root, false);
+                var tm = new Mesh { name = c.Id + " tape" };
+                tm.MarkDynamic();
+                tape.AddComponent<MeshFilter>().sharedMesh = tm;
+                tape.AddComponent<MeshRenderer>().sharedMaterial = M.Black;
+                tapeMeshes[c] = tm;
+            }
+            RebuildJacket();
+        }
+
+        /// <summary>The cable's outer jacket coming down through the knockout: NM color, or ribbed aluminum armor for MC.</summary>
+        void RebuildJacket()
+        {
+            var def = job.Cable.Def;
+            if (jacketFor == def) return;
+            jacketFor = def;
+            float r = def.Kind == CableKind.MC ? 0.011f : def.Awg switch { 14 => 0.0075f, 12 => 0.0085f, 10 => 0.0095f, _ => 0.0125f };
+            PanelArt.Tube(jacketGo.GetComponent<MeshFilter>().sharedMesh, new[] { new Vector3(CableExit.x, 0.6f, -0.03f), new Vector3(CableExit.x, 0.38f, -0.03f) }, r);
+            jacketGo.GetComponent<MeshRenderer>().sharedMaterial = def.Kind == CableKind.MC ? M.Armor : jacketMat;
+            jacketMat.color = JacketColor(def);
+            if (jacketRings != null) Destroy(jacketRings);
+            if (def.Kind == CableKind.MC)
+            {
+                jacketRings = new GameObject("Armor ridges");
+                jacketRings.transform.SetParent(jacketGo.transform, false);
+                for (float y = 0.385f; y < 0.6f; y += 0.007f)
+                {
+                    var ring = Disk("Ridge", new Vector3(CableExit.x, y, -0.03f), r * 2.15f, 0.0025f, M.Armor, jacketRings.transform);
+                    ring.transform.localRotation = Quaternion.identity;
+                    NoCollider(ring);
+                }
+            }
+        }
+
+        float WireRadius(Conductor c)
+        {
+            // over the insulation: 14 AWG about 2.9 mm, 12 about 3.4, 10 about 4, 6 AWG THHN about 6.2 mm; bare ground is thinner
+            float r = job.Cable.Def.Awg switch { 14 => 0.00145f, 12 => 0.0017f, 10 => 0.002f, 8 => 0.0025f, _ => 0.0031f };
+            if (c.Color == "bare") return r * 0.55f;
+            if (c.Color == "green") return 0.002f;   // the insulated 10 AWG ground in 6/2 MC
+            return r;
+        }
+
+        static Color BaseColor(Conductor c) => c.Color switch
+        {
+            "black" => new Color(0.03f, 0.03f, 0.03f),
+            "white" => new Color(0.93f, 0.93f, 0.91f),
+            "red" => new Color(0.7f, 0.06f, 0.05f),
+            "green" => new Color(0.1f, 0.5f, 0.18f),
+            _ => Copper,
+        };
+
+        int IndexOf(Conductor c) => c == job.Cable.Hot ? 0 : c == job.Cable.Ground ? 2 : 1;
+
+        Vector3 RestPosition(Conductor c) => IndexOf(c) switch
+        {
+            0 => new Vector3(0.12f, 0.31f, -0.07f),
+            1 => new Vector3(0.135f, 0.3f, -0.07f),
+            _ => new Vector3(0.15f, 0.31f, -0.07f),
+        };
+
+        /// <summary>What the new circuit feeds, on the wall beside the panel: a lamp for 120 V circuits, a baseboard heater,
+        /// or a white wall-mounted EV charger. lampMat is the part that glows and lampLight the light it gives off.</summary>
+        void BuildLoadDevice()
+        {
+            if (job.Kind == CircuitKind.EvCharger) BuildCharger();
+            else if (job.Kind == CircuitKind.Heat240) BuildBaseboard();
+            else BuildLamp();
+        }
+
+        void BuildLamp()
+        {
+            // stand-in for the room: a porcelain lamp holder and bulb beside the panel that lights when the circuit works
+            var baseGo = Disk("Lamp holder", new Vector3(0.33f, 0.25f, 0.04f), 0.07f, 0.03f, PanelArt.Mat(new Color(0.95f, 0.94f, 0.9f), 0f, 0.8f));
+            NoCollider(baseGo);
+            var bulb = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            bulb.name = "Room bulb";
+            bulb.transform.SetParent(root, false);
+            bulb.transform.localPosition = new Vector3(0.33f, 0.25f, -0.01f);
+            bulb.transform.localScale = new Vector3(0.05f, 0.05f, 0.06f);
+            NoCollider(bulb);
+            lampMat = PanelArt.Mat(new Color(0.85f, 0.85f, 0.82f), 0f, 0.95f);
+            bulb.GetComponent<Renderer>().sharedMaterial = lampMat;
+            DeviceLight(bulb.transform, new Color(1f, 0.85f, 0.55f), 0.7f, 2.5f);
+            deviceOff = new Color(0.85f, 0.85f, 0.82f); deviceOn = new Color(1f, 0.95f, 0.8f); deviceGlow = new Color(1f, 0.85f, 0.55f) * 2.2f;
+            worldLabels.Add((new Vector3(0.33f, 0.19f, 0f), job.Room + " light"));
+        }
+
+        void DeviceLight(Transform at, Color color, float range, float intensity)
+        {
+            lampLight = at.gameObject.AddComponent<Light>();
+            lampLight.type = LightType.Point;
+            lampLight.range = range;
+            lampLight.intensity = intensity;
+            lampLight.color = color;
+            lampLight.enabled = false;
+        }
+
+        void BuildBaseboard()
+        {
+            // white enamel baseboard heater (shown on the wall beside the panel); its element glows when it heats
+            var enamel = PanelArt.Mat(new Color(0.93f, 0.93f, 0.9f), 0.1f, 0.55f);
+            var g = new GameObject("Baseboard heater").transform;
+            g.SetParent(root, false);
+            g.localPosition = new Vector3(0.47f, -0.3f, 0.026f);
+            NoCollider(Box("Housing", Vector3.zero, new Vector3(0.36f, 0.16f, 0.06f), enamel, g));
+            NoCollider(Box("End cap L", new Vector3(-0.185f, 0, -0.002f), new Vector3(0.012f, 0.165f, 0.066f), enamel, g));
+            NoCollider(Box("End cap R", new Vector3(0.185f, 0, -0.002f), new Vector3(0.012f, 0.165f, 0.066f), enamel, g));
+            NoCollider(Box("Air slot", new Vector3(0, 0.072f, -0.031f), new Vector3(0.33f, 0.008f, 0.002f), M.SlotDark, g));
+            lampMat = PanelArt.Mat(new Color(0.25f, 0.22f, 0.2f), 0.3f, 0.4f);
+            for (int i = 0; i < 14; i++)   // fins of the heating element behind the grille
+                NoCollider(Box("Fin", new Vector3(-0.15f + i * 0.023f, -0.03f, -0.031f), new Vector3(0.004f, 0.07f, 0.002f), lampMat, g));
+            DeviceLight(g, new Color(1f, 0.45f, 0.15f), 0.5f, 1.2f);
+            deviceOff = new Color(0.25f, 0.22f, 0.2f); deviceOn = new Color(0.9f, 0.35f, 0.1f); deviceGlow = new Color(1f, 0.35f, 0.08f) * 1.6f;
+            worldLabels.Add((new Vector3(0.47f, -0.41f, 0f), job.Room + " baseboard heaters (240 V)"));
+        }
+
+        /// <summary>A white, glossy, rounded wall charger in the style of the popular home Level 2 units (no brand):
+        /// slim body, a glass-look face with a thin light bar, and a cable that loops down to a holster.</summary>
+        void BuildCharger()
+        {
+            var gloss = PanelArt.Mat(new Color(0.95f, 0.95f, 0.94f), 0.05f, 0.88f);
+            var face = PanelArt.Mat(new Color(0.98f, 0.98f, 0.97f), 0.1f, 0.95f);
+            var g = new GameObject("Wall charger").transform;
+            g.SetParent(root, false);
+            g.localPosition = new Vector3(0.42f, 0.06f, 0.0f);
+            const float w = 0.15f, h = 0.34f, d = 0.085f, r = 0.03f;
+            float z = 0.056f - d / 2f;
+            // rounded-corner body: two crossed boxes plus a cylinder at each corner
+            NoCollider(Box("Body V", new Vector3(0, 0, z), new Vector3(w - 2 * r, h, d), gloss, g));
+            NoCollider(Box("Body H", new Vector3(0, 0, z), new Vector3(w, h - 2 * r, d), gloss, g));
+            foreach (var (cx, cy) in new[] { (-1, -1), (-1, 1), (1, -1), (1, 1) })
+            {
+                var corner = Disk("Corner", new Vector3(cx * (w / 2 - r), cy * (h / 2 - r), z), 2 * r, d, gloss, g);
+                NoCollider(corner);
+            }
+            // glass-look front, a hair proud of the body, with a soft rounded top and bottom
+            NoCollider(Box("Face", new Vector3(0, 0, z - d / 2 - 0.0015f), new Vector3(w - 0.022f, h - 0.03f, 0.003f), face, g));
+            // thin vertical light bar on the face
+            lampMat = PanelArt.Mat(new Color(0.75f, 0.78f, 0.8f), 0f, 0.9f);
+            NoCollider(Box("Light bar", new Vector3(w / 2 - 0.026f, 0.02f, z - d / 2 - 0.0035f), new Vector3(0.004f, 0.1f, 0.002f), lampMat, g));
+            // cable exits the bottom, loops down and comes back up to the connector in its holster
+            var cableMat = PanelArt.Mat(new Color(0.2f, 0.2f, 0.21f), 0f, 0.5f);
+            var p0 = g.localPosition + new Vector3(0, -h / 2 + 0.005f, z);
+            StaticTube(PanelArt.RoundCorners(new List<Vector3> {
+                p0, p0 + new Vector3(0, -0.12f, -0.02f), p0 + new Vector3(-0.05f, -0.3f, -0.04f), p0 + new Vector3(0.06f, -0.34f, -0.05f),
+                p0 + new Vector3(0.13f, -0.24f, -0.03f), p0 + new Vector3(0.13f, -0.16f, -0.02f) }, 0.04f), 0.0065f, cableMat);
+            var holster = g.localPosition + new Vector3(0.13f, -h / 2 - 0.13f, 0.04f);
+            NoCollider(Box("Holster", holster, new Vector3(0.05f, 0.07f, 0.03f), gloss));
+            NoCollider(Box("Plug handle", holster + new Vector3(0, 0.02f, -0.025f), new Vector3(0.03f, 0.09f, 0.025f), gloss));
+            NoCollider(Box("Plug tip", holster + new Vector3(0, -0.028f, -0.025f), new Vector3(0.022f, 0.02f, 0.02f), PanelArt.Mat(new Color(0.12f, 0.12f, 0.13f), 0f, 0.6f)));
+            DeviceLight(g, new Color(0.3f, 1f, 0.45f), 0.4f, 1.2f);
+            lampLight.transform.localPosition = Vector3.zero;
+            deviceOff = new Color(0.75f, 0.78f, 0.8f); deviceOn = new Color(0.35f, 1f, 0.5f); deviceGlow = new Color(0.2f, 1f, 0.4f) * 2.5f;
+            worldLabels.Add((g.localPosition + new Vector3(0, h / 2 + 0.02f, -0.05f), "Wall charger (240 V)"));
+            // click the charger to turn its current switch, so you don't need the menus while walking
+            var hit = g.gameObject.AddComponent<BoxCollider>();
+            hit.center = new Vector3(0, 0, z);
+            hit.size = new Vector3(w, h, d);
+            MakeClickable(g.gameObject, "charger", "Wall charger");
+        }
+
+        /// <summary>Sets the charger's internal current switch. The inspector checks it, so a change needs a new sign-off.</summary>
+        void SetCharger(int amps)
+        {
+            job.ChargerSetting = amps;
+            Say($"You set the charger's current switch to {amps} A." + (job.ChargerRequested > 0 ? $" The owner asked for {job.ChargerRequested} A." : ""));
+            ClearIfChanged();
+        }
+
+        // ================= per-frame visuals =================
+
+        void Update()
+        {
+            if (job == null) return;
+            UpdateWalk();
+            UpdateHouse();
+            UpdateCameraRect();
+
+            if (held != null)
+            {
+                var ray = cam.ScreenPointToRay(ScreenMouse());
+                var plane = new Plane(Vector3.back, new Vector3(0, 0, -0.06f));
+                if (plane.Raycast(ray, out float d)) ends[held].position = ray.GetPoint(d);
+            }
+            foreach (var c in job.Cable.Conductors)
+            {
+                ends[c].gameObject.SetActive(job.CableRun);
+                if (!job.CableRun) { wireMeshes[c].Clear(); continue; }
+                if (c != held) ends[c].position = c.LandedOn != null ? wireEntry[c.LandedOn] : RestPosition(c);
+                // copper should not show where the wire disappears into a breaker
+                ends[c].GetComponent<Renderer>().enabled = c == held || c.LandedOn == null;
+                DrawWire(c, ends[c].position);
+            }
+        }
+
+        /// <summary>
+        /// Neat routing: down out of the connector, across the top, down the side gutter, then a 90 degree bend straight into the terminal.
+        /// Each conductor gets its own lane so they lie side by side instead of on top of each other.
+        /// </summary>
+        void DrawWire(Conductor c, Vector3 end)
+        {
+            int k = IndexOf(c);                        // 0 black, 1 white, 2 ground
+            float rad = WireRadius(c), scale = Mathf.Max(1f, job.Cable.Def.Awg <= 8 ? 1.9f : 1f);
+            var start = CableExit + new Vector3((k - 1) * 0.0045f * scale, 0, 0);
+            var pts = new List<Vector3> { start };
+
+            if (c.LandedOn != null && c != held)
+            {
+                bool leftSide = end.x < 0;
+                // the hot rides in front; the neutral (and bare ground) are tucked in behind it,
+                // a hair to the outside, so from the front the black wire covers them
+                // a white used as a second hot rides beside the black instead of tucking behind it
+                bool hot2 = c == job.Cable.Hot2;
+                float depth = (k == 0 ? 0f : hot2 ? 0.004f : k == 1 ? 0.0075f : 0.013f) * scale;
+                float offset = (k == 0 ? 0f : hot2 ? 0.0045f : k == 1 ? 0.0018f : 0.0032f) * scale;
+                float topY = 0.358f - offset;
+                float lane = leftSide ? -NewLaneX - offset : NewLaneX + offset;
+                float z = WireZ + depth;
+                pts.Add(new Vector3(start.x, topY, z));
+                pts.Add(new Vector3(lane, topY, z));
+                pts.Add(new Vector3(lane, end.y, z));
+                // 90 degree bend out of the gutter, straight into the side of the breaker or bar
+                float inward = Mathf.Sign(lane - end.x);            // the side the wire arrives from
+                pts.Add(new Vector3(Mathf.Lerp(lane, end.x, 0.35f), end.y, end.z));
+                pts.Add(end);
+                pts.Add(end - new Vector3(inward * 0.009f, 0, 0)); // inside the lug or bar hole
+            }
+            else
+            {
+                // loose or held: a short drop out of the connector, then toward the hand
+                float z = Mathf.Min(end.z, WireZ);
+                pts.Add(new Vector3(start.x, Mathf.Max(end.y, start.y - 0.03f), z));
+                if (Mathf.Abs(end.x - start.x) > 0.002f) pts.Add(new Vector3(end.x, Mathf.Max(end.y, start.y - 0.03f), z));
+                pts.Add(end);
+            }
+            PanelArt.Tube(wireMeshes[c], PanelArt.RoundCorners(pts, 0.009f), rad);
+
+            // re-identified white: a wrap of black tape on the stretch you can see before it goes into the breaker
+            var tm = tapeMeshes[c];
+            if (c.Reidentified && pts.Count >= 3)
+            {
+                Vector3 a, b;
+                if (c.LandedOn != null && c != held) { a = pts[pts.Count - 3]; b = pts[pts.Count - 2]; }
+                else { b = pts[pts.Count - 1]; a = b + (pts[pts.Count - 2] - b).normalized * 0.03f; }
+                PanelArt.Tube(tm, new[] { Vector3.Lerp(a, b, 0.15f), Vector3.Lerp(a, b, 0.85f) }, rad * 1.2f);
+            }
+            else tm.Clear();
+
+            bool overheating = powered && NewCircuitOn && lastPower != null && lastPower.WireOverheated && c.Role != ConductorRole.Ground;
+            var m = wireMats[c];
+            if (overheating)
+            {
+                var glow = Color.Lerp(new Color(1f, 0.15f, 0f), new Color(1f, 0.55f, 0.1f), Mathf.PingPong(Time.time * 2f, 1f));
+                m.color = Color.Lerp(BaseColor(c), glow, 0.6f);
+                PanelArt.SetEmission(m, glow * 1.5f);
+            }
+            else
+            {
+                m.color = BaseColor(c);
+                PanelArt.SetEmission(m, Color.black);
+            }
+        }
+
+        void RefreshVisuals()
+        {
+            foreach (var kv in breakerGroups)
+            {
+                var slot = kv.Key;
+                bool has = slot.Breaker != null;
+                kv.Value.SetActive(has);
+                if (!has) continue;
+                breakerClicks[slot].Tooltip = slot.Preexisting
+                    ? $"Space {slot.Index}: {slot.Breaker.Name}, existing circuit \"{slot.ExistingLabel}\""
+                    : $"Space {slot.Index}: {slot.Breaker.Name} (your new breaker). Click with the hand to remove it.";
+                breakerButtons[slot].SetActive(slot.Breaker.Protection != Protection.Standard);
+            }
+            RefreshLevers();
+            foreach (var kv in terminalRenderers)
+            {
+                var t = kv.Key;
+                bool ours = t.Landed.Count > 0;
+                kv.Value.material.color = ours && !t.Tight ? Loose : screwColor[t]; // snugged = normal color, no torque seal
+                torqueMarks[t].SetActive(ours && t.Torqued);
+            }
+            connector.SetActive(job.Cable.ConnectorInstalled && job.Cable.ConnectorKind == CableKind.NM);
+            mcConnector.SetActive(job.Cable.ConnectorInstalled && job.Cable.ConnectorKind == CableKind.MC);
+            RebuildJacket();
+            jacketGo.SetActive(job.CableRun);
+            bondScrew.SetActive(job.Panel.BondingScrewInstalled);
+            serviceGroundMat.color = Copper; // bare copper in both eras: feeder EGC (2026) or GEC (2023)
+            bool lit = powered && NewCircuitOn && lastPower != null && lastPower.LightOn;
+            lampLight.enabled = lit;
+            lampMat.color = lit ? deviceOn : deviceOff;
+            PanelArt.SetEmission(lampMat, lit ? deviceGlow : Color.black);
+        }
+
+        void UpdateCameraRect()
+        {
+            float s = Screen.height / 900f;
+            if (!PanelsShown) { cam.pixelRect = new Rect(0, 0, Screen.width, Screen.height); return; }
+            float left = LeftPanelW * s, right = RightPanelW * s;
+            float w = Mathf.Max(100f, Screen.width - left - right);
+            cam.pixelRect = new Rect(left, 0, w, Screen.height);
+        }
+
+        /// <summary>Where you're pointing: the crosshair while walking with the mouse locked, otherwise the mouse.</summary>
+        Vector3 ScreenMouse() => LookLocked && cam != null ? (Vector3)cam.pixelRect.center : new Vector3(rawMouse.x, Screen.height - rawMouse.y, 0);
+
+        // ================= input =================
+
+        void HandleSceneClick(int button)
+        {
+            if (button == 1)
+            {
+                if (held != null) DropHeld();
+                else if (heldItem != null) PutBack();
+                return;
+            }
+
+            var hit = RaycastClickable();
+            if (hit == null) { if (held != null) DropHeld(); return; }
+            var target = hit.Target;
+
+            // the table and tool bag are always reachable, even with the power on
+            if (target is Pickup p) { PickUp(p); return; }
+            if (target is HouseUse use) { use.Do(); return; }
+            if (target as string == "charger")
+            {
+                int i = System.Array.IndexOf(Job.ChargerSettings, job.ChargerSetting);
+                SetCharger(Job.ChargerSettings[(i + 1) % Job.ChargerSettings.Length]);
+                return;
+            }
+            if (target as string == "clamp")
+            {
+                Say(profile.Has("ohmline-clamp") ? "The clamp meter rides along: the power test will show your circuit's real amps." : "Clamp meter.");
+                return;
+            }
+
+            var kind = heldItem?.Kind ?? HeldKind.None;
+            if (kind == HeldKind.Pen)
+            {
+                Work(WorkAction.Test);
+                bool live = powered && !(target is BreakerSlot sl && sl.Breaker == null);
+                Say(live ? "The voltage pen beeps and flashes red: LIVE. You can work it hot, but one slip will zap you. Turning the main off is safest."
+                         : "The voltage pen stays quiet: dead. Test before touch, every time. " + ServiceSideNote);
+                return;
+            }
+            if (kind == HeldKind.Meter)
+            {
+                if (powered) { Say("Use the multimeter's continuity and resistance checks with the main breaker OFF."); return; }
+                Work(WorkAction.Test);
+                Say(MeterReading());
+                return;
+            }
+            // levers work any time with a free hand, live or not: that's what the dead front is for
+            if (held == null && target as string == "main") { FlipMain(); return; }
+            if (held == null && target is LeverRef lr) { FlipLever(lr.Slot); return; }
+            // working live is allowed, but slips and live terminals can zap you (see Work and Zap)
+
+            // a click on a landed wire end acts on its terminal when you hold a screwdriver or another wire
+            if (target is Conductor landed && landed.LandedOn != null && (held != null || kind == HeldKind.Driver))
+                target = landed.LandedOn;
+
+            if (target as string == "bond")
+            {
+                if (kind != HeldKind.Driver || heldItem.Driver == DriverKind.Square2 || heldItem.Driver == DriverKind.Phillips2)
+                { Say("The green bonding screw needs a flat-blade screwdriver."); return; }
+                if (!Work(WorkAction.BondScrew)) return;
+                job.Panel.BondingScrewInstalled = !job.Panel.BondingScrewInstalled;
+                Say(job.Panel.BondingScrewInstalled ? "Bonding screw installed: the neutral bar is now bonded to the can." : "Bonding screw removed: the neutral bar is isolated from the can.");
+                ClearIfChanged(); RefreshVisuals();
+                return;
+            }
+
+            switch (kind)
+            {
+                case HeldKind.Driver:
+                    if (target is Terminal tt && tt.Landed.Count > 0)
+                    {
+                        if (!DriverFits(heldItem.Driver, tt, out var why)) { Say(why); break; }
+                        if (IsLiveLug(tt) && !Insulated) { Zap("Your screwdriver touched a live breaker terminal."); break; }
+                        if (!Work(heldItem.Driver == DriverKind.Torque ? WorkAction.Torque : WorkAction.Snug)) break;
+                        if (heldItem.Driver == DriverKind.Torque) { tt.Torqued = true; Say($"Torqued terminal {tt.Id} to the value on the label."); }
+                        else { tt.Snug = true; Say($"Snugged terminal {tt.Id} by hand. Code wants it torqued to the label value with a torque tool."); }
+                    }
+                    else if (target as string == "knockout" && job.Cable.ConnectorInstalled)
+                        Say("The connector's clamp screws are tight on the cable.");
+                    else Say("Click a terminal with one of your wires on it.");
+                    break;
+
+                case HeldKind.Connector:
+                    if (target as string == "knockout")
+                    {
+                        var ck = heldItem.ConnectorKind;
+                        string cname = ck == CableKind.MC ? "MC connector" : "Romex connector";
+                        if (job.Cable.ConnectorInstalled && job.Cable.ConnectorKind == ck) { Say($"There is already a {cname} in that knockout."); break; }
+                        if (!Work(WorkAction.InstallConnector)) break;
+                        bool swap = job.Cable.ConnectorInstalled;
+                        job.Cable.ConnectorInstalled = true;
+                        job.Cable.ConnectorKind = ck;
+                        Say((swap ? $"Swapped the old connector for an {cname}" : $"{cname} installed in the knockout") + ", locknut tight." + (job.CableRun ? " Clamp tightened on the cable." : " Now pull the cable through it."));
+                        PutBack();
+                    }
+                    else Say("Click the knockout at the top right of the panel.");
+                    break;
+
+                case HeldKind.Tape:
+                    {
+                        Conductor w = target as Conductor;
+                        if (target is Terminal tw) w = tw.Landed.FirstOrDefault(x => x.IsWhite);
+                        if (w == null) { Say("Click the end of the white wire (or the terminal it's on) to wrap it with black tape."); break; }
+                        if (!w.IsWhite) { Say("Tape is for re-marking a white wire that's used as a hot. This one doesn't need it."); break; }
+                        if (w.Reidentified) { w.Reidentified = false; Say("Peeled the black tape off the white wire."); break; }
+                        if (!Work(WorkAction.Test)) break;
+                        w.Reidentified = true;
+                        Say(w.Role == ConductorRole.Hot
+                            ? "Wrapped black tape around the white wire: it's now marked as a hot (200.7(C)(1))."
+                            : "Wrapped black tape around the white wire. On this job it's the neutral, though: a taped white means hot, so the inspector won't like that.");
+                    }
+                    break;
+
+                case HeldKind.Cable:
+                    if (target as string == "knockout")
+                    {
+                        if (job.CableRun && job.Cable.Def == heldItem.Cable) { Say("That cable is already pulled in."); break; }
+                        if (!Work(WorkAction.PullCable)) break;
+                        held = null;
+                        job.ChangeCable(heldItem.Cable);
+                        job.CableRun = true;
+                        BuildConductors();
+                        Say($"Pulled {heldItem.Cable.Name} into the panel and stripped the jacket.");
+                        PutBack();
+                    }
+                    else Say("Click the knockout at the top right of the panel to pull the cable in.");
+                    break;
+
+                case HeldKind.Breaker:
+                    if (target is BreakerSlot bs)
+                    {
+                        var why = job.WhyCantInstall(bs, heldItem.Breaker);
+                        if (why != null) { Say(why); break; }
+                        if (!Work(WorkAction.InstallBreaker)) break;
+                        var old = job.NewBreakerSlot;
+                        if (old != null) { ReturnBreaker(old.Breaker); levers.Remove(old); job.RemoveBreaker(old); }
+                        job.InstallBreaker(bs, heldItem.Breaker);
+                        levers[bs] = LeverState.Off;   // new breakers go in with the lever off
+                        Say($"Snapped the {heldItem.Breaker.Name} onto the bus in space {bs.Index}" + (heldItem.Breaker.TwoPole ? $" and {bs.Index + 2}" : "") + ". Its lever is OFF.");
+                        heldItem.Consumed = true;
+                        heldItem = null;
+                    }
+                    else Say("Click an empty breaker space.");
+                    break;
+
+                default:
+                    HandClick(target);
+                    break;
+            }
+            ClearIfChanged();
+            RefreshVisuals();
+        }
+
+        void HandClick(object target)
+        {
+            if (held == null)
+            {
+                if (target is Conductor c) { job.Unland(c); held = c; Say($"Holding the {Describe(c)}. Click a terminal to land it, right-click to let go."); return; }
+                if (target is Terminal t && t.Landed.Count > 0) { held = t.Landed[0]; job.Unland(held); Say($"Holding the {Describe(held)}."); return; }
+                if (target is BreakerSlot s0 && s0.Breaker != null && !s0.Primary.Preexisting)
+                {
+                    var s = s0.Primary;
+                    if (powered && StateOf(s) == LeverState.On) Zap("You pulled a breaker that was still ON off the live bus and drew an arc. Turn it off first.");
+                    if (!Work(WorkAction.RemoveBreaker)) return;
+                    ReturnBreaker(s.Breaker);
+                    levers.Remove(s);
+                    job.RemoveBreaker(s);
+                    Say("Pulled the breaker off the bus and set it back on the table.");
+                    return;
+                }
+                if (target as string == "knockout") Say(job.CableRun ? "Pick up a screwdriver to work on the connector." : "Bring a coil of Romex from the table to pull the cable in.");
+                return;
+            }
+            if (target is Terminal term)
+            {
+                if (IsLiveLug(term)) { Zap("You pushed a bare copper end into a breaker that's ON. It arced in your hand."); return; }
+                if (!Work(WorkAction.LandWire)) return;
+                job.Land(held, term);
+                Say($"Landed the {Describe(held)} on {term.Id}. Now tighten it: grab a screwdriver from the tool bag.");
+                held = null;
+            }
+            else if (target is Conductor other && other != held) { held = other; job.Unland(other); }
+        }
+
+        void DropHeld()
+        {
+            if (held == null) return;
+            held = null;
+            Say("Let go of the wire.");
+        }
+
+        Clickable RaycastClickable()
+        {
+            var ray = cam.ScreenPointToRay(ScreenMouse());
+            if (!cam.pixelRect.Contains(ScreenMouse())) return null;
+            var hits = Physics.RaycastAll(ray, walkMode ? 2.6f : 10f).OrderBy(h => h.distance);   // arm's reach while walking
+            foreach (var h in hits)
+            {
+                var c = h.collider.GetComponent<Clickable>();
+                if (c == null && ((1 << h.collider.gameObject.layer) & HouseLayers) != 0) return null;   // a wall is in the way
+                if (c == null || !h.collider.gameObject.activeInHierarchy) continue;
+                if (held != null && c.Target == held) continue; // the held end follows the mouse; look past it
+                return c;
+            }
+            return null;
+        }
+
+        static string Describe(Conductor c) => $"{c.Color} {Rule.Name(c.Role)} wire";
+
+        // ================= actions =================
+
+        string status = "";
+        void Say(string s) => status = s;
+        void ClearResults() { lastReport = null; lastPower = null; approved = false; }
+
+        /// <summary>After a click: drop the inspector's sign-off and the power test only if the work actually changed.
+        /// Looking, misclicks and failed attempts keep them.</summary>
+        void ClearIfChanged()
+        {
+            string now = JobFingerprint();
+            if (approved && now != approvedPrint) { approved = false; lastReport = null; Say(status + " (That changed your work: call the inspector again.)"); }
+            if (lastPower != null && JobFingerprint(false) != powerPrint) lastPower = null;
+        }
+
+        void CallInspector()
+        {
+            held = null;
+            lastReport = Inspector.Inspect(job, edition);
+            lastReportIsSelfCheck = false;
+            approvedPrint = JobFingerprint();
+            inspectionCalls++;
+            approved = lastReport.Passed;
+            firstTry = lastReport.Passed && inspectionCalls == 1;
+            string xpNote = lastReport.Passed ? AwardInspectionXp() : "";
+            string next = CanFinish ? " The day already ran fine: press Finish job and get paid."
+                : powered && NewCircuitOn ? " Flip your breaker off and on to run the day again, then finish the job."
+                : " Turn the main and your breaker on to run the day, then finish the job to get paid.";
+            Say(lastReport.Passed ? "Inspection passed." + xpNote + next
+                                  : $"Inspection failed with {lastReport.Violations.Count} red tag(s)." + (PanelsShown ? " Read them on the right." : " Press Tab to read them on the right.") + " Fix them and call again (you lose the first-try bonus).");
+        }
+
+        // Code knowledge 2+: check your own work against the code book. It does not count as an inspection.
+        void SelfCheck()
+        {
+            held = null;
+            lastReport = Inspector.Inspect(job, edition);
+            lastReportIsSelfCheck = true;
+            Work(WorkAction.Test);
+            Say(lastReport.Passed ? "Self-check: you can't find anything wrong. Call the inspector." : $"Self-check: you spot {lastReport.Violations.Count} problem(s).");
+        }
+
+        bool lastReportIsSelfCheck;
+        bool ShowRedTagHints => profile.Rank == Rank.Apprentice || profile.Level(Skill.CodeKnowledge) >= 3;
+
+        // ================= UI =================
+
+        GUIStyle wrap, title, small, good, warn, danger, worldLabel, knockoutLabel, materialLabel, mainLabel;
+
+        void Styles()
+        {
+            if (wrap != null) return;
+            wrap = new GUIStyle(GUI.skin.label) { wordWrap = true, fontSize = 14, richText = true };
+            title = new GUIStyle(wrap) { fontSize = 18, fontStyle = FontStyle.Bold };
+            small = new GUIStyle(wrap) { fontSize = 12 };
+            good = new GUIStyle(wrap); good.normal.textColor = new Color(0.55f, 0.95f, 0.55f);
+            warn = new GUIStyle(wrap); warn.normal.textColor = new Color(1f, 0.8f, 0.35f);
+            danger = new GUIStyle(wrap); danger.normal.textColor = new Color(1f, 0.45f, 0.4f);
+            worldLabel = new GUIStyle(small) { alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
+            worldLabel.normal.textColor = Color.white;
+            knockoutLabel = new GUIStyle(worldLabel) { fontSize = 14 };
+            knockoutLabel.normal.textColor = new Color(1f, 0.85f, 0.2f);
+            materialLabel = new GUIStyle(worldLabel) { fontSize = 13 };
+            mainLabel = new GUIStyle(worldLabel) { fontSize = 13 };
+            materialLabel.normal.textColor = new Color(0.4f, 0.72f, 1f);   // bright blue for materials on the table
+        }
+
+        void OnGUI()
+        {
+            if (job == null) return;
+            Styles();
+            GUI.matrix = Matrix4x4.identity;
+            var e = Event.current;
+            rawMouse = e.mousePosition;
+            float s = Screen.height / 900f;
+            shiftHeld = e.shift;
+            HandleKeys(e);
+            if (!PanelsShown && GUIUtility.keyboardControl != 0) GUIUtility.keyboardControl = 0;   // the directory box is hidden: stop typing in it
+
+            bool windowOpen = careerOpen || lastPayout != null;
+            bool overScene = !windowOpen && cam != null && (LookLocked || cam.pixelRect.Contains(ScreenMouse()));
+            // left click acts; right-drag looks around; a right click without dragging puts things down
+            if (e.type == EventType.MouseDown && overScene)
+            {
+                GUIUtility.keyboardControl = 0;   // clicking the scene ends typing in the directory box
+                if (e.button == 0) HandleSceneClick(0);
+                if (e.button == 1) rightDrag = 0f;
+                e.Use();
+            }
+            if (e.type == EventType.MouseDrag && e.button == 1 && !windowOpen && !LookLocked)
+            {
+                if (walkMode) { fpYaw += e.delta.x * 0.25f; fpPitch = Mathf.Clamp(fpPitch + e.delta.y * 0.25f, -80f, 85f); }
+                else OrbitBy(e.delta);
+                rightDrag += e.delta.magnitude; e.Use();
+            }
+            if (e.type == EventType.MouseUp && e.button == 1 && overScene) { if (rightDrag < 4f) HandleSceneClick(1); e.Use(); }
+            if (e.type == EventType.ScrollWheel && overScene)
+            {
+                if (walkMode) fpFov = Mathf.Clamp(fpFov + e.delta.y * 2f, 22f, 70f);   // lean in on small terminals
+                else Zoom(e.delta.y);
+                e.Use();
+            }
+
+            // hover tooltip
+            hoverText = null;
+            if (overScene && cam != null)
+            {
+                var hc = RaycastClickable();
+                if (hc != null) hoverText = TooltipFor(hc);
+            }
+
+            DrawWorldLabels();
+
+            GUI.matrix = Matrix4x4.Scale(new Vector3(s, s, 1));
+            float vw = Screen.width / s;
+            if (PanelsShown)
+            {
+                LeftPanel(new Rect(0, 0, LeftPanelW, 900));
+                RightPanel(new Rect(vw - RightPanelW, 0, RightPanelW, 900));
+            }
+            else DrawWalkHud(vw);
+            if (careerOpen) DrawCareerWindow(vw);
+            else if (lastPayout != null) DrawPayday(vw);
+
+            if (hoverText != null)
+            {
+                var m = (LookLocked ? new Vector2(Screen.width / 2f, Screen.height / 2f) : rawMouse) / s;
+                var size = small.CalcSize(new GUIContent(hoverText));
+                GUI.Box(new Rect(m.x + 16, m.y + 10, Mathf.Min(size.x + 12, 360), 24), "");
+                GUI.Label(new Rect(m.x + 22, m.y + 12, 360, 24), hoverText, small);
+            }
+            // a zap flashes the screen white-blue, then red
+            float since = Time.time - zapTime;
+            if (since < 0.5f)
+            {
+                var old = GUI.color;
+                GUI.color = since < 0.08f ? new Color(0.8f, 0.9f, 1f, 0.7f) : new Color(1f, 0.1f, 0.05f, 0.35f * (1f - since / 0.5f));
+                GUI.DrawTexture(new Rect(0, 0, Screen.width / s, Screen.height / s), Texture2D.whiteTexture);
+                GUI.color = old;
+            }
+            // the payoff button sits right in the middle of the bottom of the view, where it can't scroll away
+            if (CanFinish && !windowOpen)
+            {
+                float mid = PanelsShown ? LeftPanelW + (vw - LeftPanelW - RightPanelW) / 2f : vw / 2f;
+                var old = GUI.color; GUI.color = new Color(0.55f, 1f, 0.55f);
+                if (GUI.Button(new Rect(mid - 170, 900 - 72, 340, 50), "<b>Finish job and get paid (F)</b>", new GUIStyle(GUI.skin.button) { fontSize = 18, richText = true })) FinishJob();
+                GUI.color = old;
+            }
+            if (heldItem != null && overScene)
+            {
+                var m = (LookLocked ? new Vector2(Screen.width / 2f, Screen.height / 2f) : rawMouse) / s;
+                GUI.Label(new Rect(m.x + 18, m.y - 22, 360, 22), "In hand: " + heldItem.Name, good);
+            }
+        }
+
+        string TooltipFor(Clickable c)
+        {
+            if (c.Target as string == "charger")
+                return $"Wall charger, current switch at {job.ChargerSetting} A (the owner asked for {job.ChargerRequested} A): click to change";
+            if (!string.IsNullOrEmpty(c.Tooltip) && !(c.Target is Terminal)) return c.Tooltip;
+            if (c.Target is Conductor cd) return Describe(cd) + (cd.LandedOn != null ? $" on {cd.LandedOn.Id}" + (cd.LandedOn.Torqued ? ", torqued" : ", not torqued") : "");
+            if (c.Target is Terminal t)
+            {
+                string state = t.Landed.Count == 0 ? "" : t.Torqued ? " - torqued" : " - not torqued";
+                return c.Tooltip + state;
+            }
+            return c.Tooltip;
+        }
+
+        void DrawWorldLabels()
+        {
+            if (cam == null) return;
+            foreach (var (pos, text) in worldLabels) WorldLabel(pos, text);
+            DrawPickupLabels();
+            if (mainHandle != null)
+            {
+                mainLabel.normal.textColor = powered ? new Color(1f, 0.45f, 0.4f) : new Color(0.55f, 0.95f, 0.55f);
+                WorldLabel(mainHandle.position + new Vector3(0f, 0.024f, -0.02f), powered ? "MAIN ON" : "MAIN OFF", mainLabel, 110);
+            }
+            // holding the Romex or a connector: point out where it goes in
+            if (heldItem != null && (heldItem.Kind == HeldKind.Cable || heldItem.Kind == HeldKind.Connector))
+            {
+                string hint = heldItem.Kind == HeldKind.Connector
+                    ? (job.Cable.ConnectorInstalled ? "Knockout (connector already in)" : "KNOCKOUT: click to install connector")
+                    : "KNOCKOUT: click to pull cable in";
+                WorldLabel(new Vector3(CableExit.x, 0.43f, -0.04f), hint, knockoutLabel, 260);
+            }
+            WorldLabel(new Vector3(0, 0.47f, -0.02f), job.Panel.IsServiceEquipment ? "From utility meter" : "Feeder from outdoor service disconnect");
+            // label sits beside the ground wire on the left, not by the incoming Romex
+            WorldLabel(new Vector3(GroundBarX + 0.06f, 0.385f, -0.02f), job.Panel.IsServiceEquipment ? "Copper GEC to ground rods" : "Copper feeder ground (EGC)");
+            foreach (var slot in job.Panel.Slots.Where(x => x.Breaker != null && x.PrimaryPole == null))
+            {
+                // amperage printed beside the breaker handle, e.g. "15A": to the left on the left column, to the right on the right column
+                var hp = ActiveHandle(slot).position;
+                var p = hp + new Vector3(hp.x < 0 ? -0.018f : 0.018f, 0f, -0.006f);
+                WorldLabel(p, slot.Breaker.Amps + "A");
+            }
+        }
+
+        void WorldLabel(Vector3 world, string text) => WorldLabel(world, text, worldLabel, 120);
+
+        void WorldLabel(Vector3 world, string text, GUIStyle style, float width)
+        {
+            if (walkMode && !InGarage && world.z > -4.1f) return;   // garage labels don't show through the house walls
+            var sp = cam.WorldToScreenPoint(world);
+            if (sp.z < 0 || !cam.pixelRect.Contains(new Vector2(sp.x, sp.y))) return;
+            var r = new Rect(sp.x - width / 2, Screen.height - sp.y - 11, width, 22);
+            if (style != worldLabel)
+            {
+                // dark backing so the hint stands out against the gray can
+                var old = GUI.color; GUI.color = new Color(0, 0, 0, 0.65f);
+                GUI.DrawTexture(new Rect(r.x + 10, r.y, r.width - 20, r.height), Texture2D.whiteTexture);
+                GUI.color = old;
+            }
+            GUI.Label(r, text, style);
+        }
+
+        void LeftPanel(Rect r)
+        {
+            GUI.Box(r, "");
+            GUILayout.BeginArea(new Rect(r.x + 12, r.y + 10, r.width - 24, r.height - 20));
+            leftScroll = GUILayout.BeginScrollView(leftScroll);   // long work orders and the EV settings can run past the bottom
+            DrawCareerHud();
+            GUILayout.Space(4);
+            GUILayout.Label(job.Title, title);
+            GUILayout.Label("Work order: " + job.WorkOrder, small);
+            if (job.Kind == CircuitKind.EvCharger)
+            {
+                GUILayout.Label($"<b>Charger current setting</b> (switch inside the charger): {job.ChargerSetting} A", wrap);
+                int cur = System.Array.IndexOf(Job.ChargerSettings, job.ChargerSetting);
+                int pick = GUILayout.Toolbar(cur, Job.ChargerSettings.Select(a => a + "A").ToArray());
+                if (pick != cur) SetCharger(Job.ChargerSettings[pick]);
+            }
+            GUILayout.Label(job.Panel.IsServiceEquipment
+                ? "2023 NEC: this panel is the service disconnect. The utility feeds it directly and the grounding electrode conductor runs to the ground rods."
+                : "2026 NEC: the house now has an outdoor emergency service disconnect, which feeds this panel. That makes it a feeder panel: neutrals and grounds stay separate here.", small);
+
+            GUILayout.Space(6);
+            GUILayout.Label("<b>Code era</b>", wrap);
+            int era = GUILayout.Toolbar(edition == CodeEdition.NEC2026 ? 0 : 1, new[] { "2026 NEC", "2023 NEC" });
+            var newEd = era == 0 ? CodeEdition.NEC2026 : CodeEdition.NEC2023;
+            if (newEd != edition) { edition = newEd; Levels.ApplyEdition(job, edition); ClearResults(); RefreshVisuals(); Say($"Code era changed to the {Inspector.EditionName(edition)}. Call the inspector again, then run the day."); }
+
+            GUILayout.Space(6);
+            GUILayout.Label("<b>In your hand</b>", wrap);
+            GUILayout.Label(heldItem != null ? heldItem.Name : held != null ? $"The {Describe(held)}" : "Nothing", heldItem != null || held != null ? good : small);
+            if (heldItem != null && GUILayout.Button("Put it back")) PutBack();
+
+            GUILayout.Space(6);
+            GUILayout.Label("<b>Look at</b>", wrap);
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("Panel")) ViewPanel();
+            if (GUILayout.Button("Table")) ViewTable();
+            if (GUILayout.Button("Tool belt")) ViewBag();
+            GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button(walkMode ? "Inspect view (V)" : "Walk (V)")) ToggleWalk();
+            if (walkMode && CanLockLook && GUILayout.Button("Back to walking (Tab)")) { cursorFree = false; GUIUtility.keyboardControl = 0; }
+            GUILayout.EndHorizontal();
+
+            GUILayout.Space(6);
+            GUILayout.Label("<b>Panel directory</b> for your new breaker", wrap);
+            var label = GUILayout.TextField(job.DirectoryLabel, 30);
+            if (label != job.DirectoryLabel) { job.DirectoryLabel = label; ClearIfChanged(); }
+            GUILayout.Label("Press Enter when you're done typing.", small);
+
+            GUILayout.Space(6);
+            GUILayout.Label($"Materials: ${job.MaterialCost}", wrap);
+            GUILayout.Space(8);
+            if (GUILayout.Button(inspectionCalls == 0 ? "Call the inspector" : $"Call the inspector (call #{inspectionCalls + 1})", GUILayout.Height(34))) CallInspector();
+            if (profile.Level(Skill.CodeKnowledge) >= 2 && GUILayout.Button("Self-check against the code book")) SelfCheck();
+            GUILayout.Space(4);
+            DrawLeverStatus();
+            if (CanFinish)
+            {
+                var old = GUI.color; GUI.color = new Color(0.55f, 1f, 0.55f);
+                if (GUILayout.Button("Finish job and get paid", GUILayout.Height(38))) FinishJob();
+                GUI.color = old;
+            }
+            else
+            {
+                GUI.enabled = false;
+                GUILayout.Button("Finish job and get paid", GUILayout.Height(38));
+                GUI.enabled = true;
+                GUILayout.Label("Next: " + FinishBlocker(), warn);
+            }
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("Start this job over")) NewJob(false);
+            if (GUILayout.Button("Different work order")) NewJob();
+            GUILayout.EndHorizontal();
+            GUILayout.EndScrollView();
+            GUILayout.EndArea();
+        }
+
+        void RightPanel(Rect r)
+        {
+            GUI.Box(r, "");
+            GUILayout.BeginArea(new Rect(r.x + 12, r.y + 10, r.width - 24, r.height - 20));
+            GUILayout.Label(status, wrap);
+            GUILayout.Space(6);
+            // what's left before you can get paid
+            bool ran = lastPower != null && lastPower.Satisfied;
+            GUILayout.Label("<b>To get paid</b>", wrap);
+            GUILayout.Label((approved ? "[x] " : "[  ] ") + "Inspector signed off", approved ? good : small);
+            GUILayout.Label((powered && NewCircuitOn ? "[x] " : "[  ] ") + "Main ON and your breaker ON", powered && NewCircuitOn ? good : small);
+            GUILayout.Label((ran ? "[x] " : "[  ] ") + (job.Kind == CircuitKind.EvCharger ? "Overnight charge ran as ordered" : "The day ran safely"), ran ? good : small);
+            GUILayout.Space(6);
+            logScroll = GUILayout.BeginScrollView(logScroll, GUILayout.Height(560));
+            if (lastReport != null)
+            {
+                GUILayout.Label((lastReportIsSelfCheck ? "Your self-check" : "Inspection") + $" under the {Inspector.EditionName(lastReport.Edition)}: {lastReport.RulesChecked} rules checked", title);
+                if (lastReport.Passed) GUILayout.Label(lastReportIsSelfCheck ? "Nothing wrong that you can see." : "PASSED. No violations.", good);
+                foreach (var v in lastReport.Violations)
+                    GUILayout.Label(ShowRedTagHints || lastReportIsSelfCheck
+                        ? $"<b>{(lastReportIsSelfCheck ? "PROBLEM" : "RED TAG")}  {v.Section}</b>\n{v.Message}"
+                        : $"<b>RED TAG  {v.Section}</b>\n{v.Title}. (Raise Code knowledge to 3 for the inspector's full notes.)", danger);
+            }
+            if (lastPower != null)
+            {
+                GUILayout.Label(job.Kind == CircuitKind.EvCharger ? "Power test: an overnight charge" : $"Power test: a day in the {job.Room.ToLowerInvariant()}", title);
+                if (profile.Has("ohmline-clamp")) GUILayout.Label($"Clamp meter on your hot: peak {lastPower.PeakAmps:0.0} A", warn);
+                foreach (var ev in lastPower.Events)
+                    GUILayout.Label(ev.Text, ev.Severity == EventSeverity.Good ? good : ev.Severity == EventSeverity.Danger ? danger : ev.Severity == EventSeverity.Warning ? warn : wrap);
+                GUILayout.Label(lastPower.Safe ? "Result: safe." : "Result: UNSAFE.", lastPower.Safe ? good : danger);
+            }
+            GUILayout.EndScrollView();
+
+            GUILayout.FlexibleSpace();
+            GUILayout.Label("<b>How to play</b>\n" +
+                "The panel starts live. You can work hot, but slips and live terminals zap you (energy and pay). Click the main breaker's lever to turn it off, and back on when you're done. Click your breaker's lever to turn it on; a tripped lever resets by clicking it to OFF, then ON.\n" +
+                "Your materials are on the table and your screwdrivers are in the tool bag. Click something to pick it up; right-click puts it back.\n" +
+                "Breaker: click an empty space. A 2-pole breaker (240 V) takes that space and the one below it. Cable coil or connector: click the knockout at the top right. MC cable needs an MC connector.\n" +
+                "240 V jobs use the white wire as a second hot: grab the tape from beside the tool bag and click the white wire to mark it.\n" +
+                "Empty hand: click a wire end, then a terminal to land it. Click your breaker to take it out.\n" +
+                "Screwdriver: click a terminal to tighten it. Only the torque screwdriver meets 110.14(D); loose screws glow orange, torqued ones get a green torque-seal mark.\n" +
+                "Pen: test before touch. Multimeter (power off): check your circuit.\n" +
+                "Energy drains as you work; low energy means fumbles. Buzz pouches, water and lunch refill it. More than 2 pouches a day makes fine work jittery.\n" +
+                "Walking: WASD move, Shift run, mouse look, left click or E to use, right click or Q to put back, 1-7 grab a tool from your belt (or look down and click it), Tab frees the mouse for these menus, V switches to the inspect camera (right-drag orbit, scroll zoom). Scroll while walking to lean in.", small);
+            GUILayout.EndArea();
+        }
+    }
+}

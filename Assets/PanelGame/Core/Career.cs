@@ -1,0 +1,420 @@
+// Career systems: money, experience, ranks, character skills, the tool tree and fatigue with Buzz caffeine pouches.
+// Plain C#, no Unity, so it can be unit tested outside Unity.
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text;
+
+namespace PanelGame.Core
+{
+    public enum Skill { CodeKnowledge, Workmanship, Speed, Troubleshooting, Safety, Estimating, CustomerRelations }
+
+    public enum Rank { Apprentice, Journeyman, Master, Contractor }
+
+    public enum ToolBranch { HandTools, WirePrep, Testing, PowerTools, ConduitService }
+
+    public enum WorkAction { PickUp, InstallBreaker, RemoveBreaker, PullCable, InstallConnector, LandWire, Snug, Torque, BondScrew, Test }
+
+    // ================= tool tree =================
+
+    public sealed class ToolDef
+    {
+        public string Id;
+        public string Name;
+        public string Brand;
+        public ToolBranch Branch;
+        public int Tier;
+        public int Price;
+        public Skill? RequiredSkill;
+        public int RequiredLevel;
+        public string Effect;
+        public bool ActiveInLevel1;   // false = bought now, used in later levels
+    }
+
+    public static class ToolTree
+    {
+        /// <summary>Made-up brands, each styled on a real tool line. Never use the real names, logos or color schemes.</summary>
+        public static readonly Dictionary<string, string> BrandStyles = new Dictionary<string, string>
+        {
+            { "Ironside", "Craftsman style: budget starter tools" },
+            { "Kestrel", "Klein style: electrician hand tools" },
+            { "Torvik", "Milwaukee style: cordless power tools" },
+            { "Ohmline", "Fluke style: test meters" },
+            { "Wirewell", "Ideal style: wire prep and connections" },
+            { "Bendrite", "Greenlee style: conduit and pulling" },
+        };
+
+        public static readonly List<ToolDef> All = new List<ToolDef>
+        {
+            T("ironside-drivers", "Ironside 2-piece screwdriver set (1/4 in flat, #2 Phillips)", "Ironside", ToolBranch.HandTools, 1, 0, "Starter drivers. The flat blade fits breaker and bar screws.", true),
+            T("ironside-torque", "Ironside torque screwdriver", "Ironside", ToolBranch.HandTools, 1, 0, "Torques terminals to the label value (NEC 110.14(D)).", true),
+            T("kestrel-drivers", "Kestrel cushion-grip screwdriver set", "Kestrel", ToolBranch.HandTools, 2, 85, "Adds 3/16 in flat and #2 square. Screw work costs a quarter less fatigue and time, fewer fumbles.", true),
+            T("kestrel-insulated", "Kestrel 1000 V insulated screwdriver set", "Kestrel", ToolBranch.HandTools, 3, 180, "1000 V insulated: protects you when you slip working in a live panel.", true, Skill.Safety, 2),
+
+            T("ironside-stripper", "Ironside wire stripper", "Ironside", ToolBranch.WirePrep, 1, 0, "Strips by hand.", true),
+            T("wirewell-auto-stripper", "Wirewell automatic stripper", "Wirewell", ToolBranch.WirePrep, 2, 45, "Landing a wire costs less fatigue and time.", true),
+            T("wirewell-tracer", "Wirewell circuit tracer", "Wirewell", ToolBranch.WirePrep, 3, 120, "Finds unlabeled breakers in old houses (later levels).", false, Skill.Troubleshooting, 2),
+
+            T("ironside-pen", "Ironside non-contact voltage pen", "Ironside", ToolBranch.Testing, 1, 0, "Test before touch: tells you if the panel is live.", true),
+            T("ohmline-multimeter", "Ohmline digital multimeter", "Ohmline", ToolBranch.Testing, 2, 150, "Check your circuit before you turn the power on. Troubleshooting 2 gives a detailed reading.", true),
+            T("ohmline-clamp", "Ohmline clamp meter", "Ohmline", ToolBranch.Testing, 3, 260, "Shows the real amps on your circuit during the power test.", true, Skill.Troubleshooting, 2),
+
+            T("ironside-drill", "Ironside corded drill", "Ironside", ToolBranch.PowerTools, 1, 0, "Drilling and mounting (later levels).", false),
+            T("torvik-drill-impact", "Torvik cordless drill and impact driver", "Torvik", ToolBranch.PowerTools, 2, 220, "Faster drilling and mounting (later levels).", false),
+            T("torvik-cutter", "Torvik cordless cable cutter and bandsaw", "Torvik", ToolBranch.PowerTools, 3, 400, "Cuts service and feeder cable for upgrade jobs (later levels).", false, Skill.Speed, 2),
+
+            T("bendrite-fish-ko", "Bendrite fish tape and manual knockout punch", "Bendrite", ToolBranch.ConduitService, 2, 90, "Fish cable through finished walls, punch new knockouts (later levels).", false),
+            T("bendrite-benders", "Bendrite hand benders and hydraulic knockout set", "Bendrite", ToolBranch.ConduitService, 3, 650, "Conduit work for subpanels and services (later levels).", false, Skill.Workmanship, 2),
+        };
+
+        static ToolDef T(string id, string name, string brand, ToolBranch branch, int tier, int price, string effect, bool active, Skill? req = null, int lvl = 0) =>
+            new ToolDef { Id = id, Name = name, Brand = brand, Branch = branch, Tier = tier, Price = price, Effect = effect, ActiveInLevel1 = active, RequiredSkill = req, RequiredLevel = lvl };
+
+        public static ToolDef Get(string id) => All.First(t => t.Id == id);
+
+        public static IEnumerable<string> StarterTools => All.Where(t => t.Price == 0).Select(t => t.Id);
+
+        public static string BranchName(ToolBranch b) => b switch
+        {
+            ToolBranch.HandTools => "Hand tools",
+            ToolBranch.WirePrep => "Wire prep",
+            ToolBranch.Testing => "Testing",
+            ToolBranch.PowerTools => "Power tools",
+            _ => "Conduit and service",
+        };
+    }
+
+    // ================= fatigue =================
+
+    /// <summary>Energy bar that drains with work. Low energy slows you down and makes you fumble.</summary>
+    public sealed class Fatigue
+    {
+        public const int PouchesPerTin = 15;
+        public const int TinPrice = 6;
+
+        public double Energy = 100;      // 100 = fresh, 0 = spent
+        public int PouchesToday;
+        public int PouchesInTin = PouchesPerTin;
+        public bool LunchTaken;
+        public int Minutes;              // job clock
+        readonly Random rng;
+
+        public Fatigue(int seed = 12345) { rng = new Random(seed); }
+
+        /// <summary>Three or more pouches in one day give jittery hands on fine work.</summary>
+        public bool Jittery => PouchesToday >= 3;
+
+        public string Level => Energy > 60 ? "Fresh" : Energy > 30 ? "Tired" : Energy > 10 ? "Worn out" : "Shaky";
+
+        static bool IsFine(WorkAction a) => a == WorkAction.LandWire || a == WorkAction.Snug || a == WorkAction.Torque || a == WorkAction.BondScrew;
+
+        public static (double energy, int minutes) BaseCost(WorkAction a) => a switch
+        {
+            WorkAction.PickUp => (0, 0),
+            WorkAction.Test => (0.5, 1),
+            WorkAction.InstallBreaker => (3, 3),
+            WorkAction.RemoveBreaker => (2, 2),
+            WorkAction.PullCable => (9, 12),
+            WorkAction.InstallConnector => (3, 4),
+            WorkAction.LandWire => (3, 3),
+            WorkAction.Snug => (1.5, 1),
+            WorkAction.Torque => (2.5, 2),
+            _ => (2, 2),
+        };
+
+        /// <summary>Chance that a task fails and has to be redone.</summary>
+        public double FumbleChance(WorkAction a, Profile p)
+        {
+            if (a == WorkAction.PickUp || a == WorkAction.Test) return 0;
+            double c = Energy > 60 ? 0 : Energy > 30 ? 0.08 : Energy > 10 ? 0.2 : 0.4;
+            if (IsFine(a))
+            {
+                if (Jittery) c += 0.1;
+                if (p != null && p.Has("kestrel-drivers") && a != WorkAction.LandWire) c -= 0.05;
+            }
+            if (p != null) c -= 0.02 * p.Level(Skill.Workmanship);
+            return Math.Max(0, c);
+        }
+
+        /// <summary>Spends energy and time on a task. Returns false if the player fumbled it.</summary>
+        public bool Work(WorkAction a, Profile p)
+        {
+            var (e, m) = BaseCost(a);
+            double mult = 1;
+            if (p != null)
+            {
+                if ((a == WorkAction.Snug || a == WorkAction.Torque || a == WorkAction.BondScrew) && p.Has("kestrel-drivers")) mult *= 0.75;
+                if (a == WorkAction.LandWire && p.Has("wirewell-auto-stripper")) mult *= 0.6;
+            }
+            double stamina = 1 - 0.08 * (p?.Level(Skill.Safety) ?? 0);
+            double speed = 1 - 0.08 * (p?.Level(Skill.Speed) ?? 0);
+            double chance = FumbleChance(a, p);
+            Energy = Math.Max(0, Energy - e * mult * stamina);
+            Minutes += (int)Math.Ceiling(m * mult * speed);
+            return rng.NextDouble() >= chance;
+        }
+
+        /// <summary>Pops a Buzz caffeine pouch. Each pouch in the same day refills less. Returns the energy gained, or -1 if the tin is empty.</summary>
+        public double PopPouch()
+        {
+            if (PouchesInTin <= 0) return -1;
+            double gain = 60 * Math.Pow(0.75, PouchesToday);
+            PouchesInTin--;
+            PouchesToday++;
+            Energy = Math.Min(100, Energy + gain);
+            return gain;
+        }
+
+        public void WaterBreak() { Energy = Math.Min(100, Energy + 20); Minutes += 10; }
+
+        public bool Lunch()
+        {
+            if (LunchTaken) return false;
+            LunchTaken = true;
+            Energy = Math.Min(100, Energy + 45);
+            Minutes += 30;
+            return true;
+        }
+
+        /// <summary>Overnight between jobs: full energy, new day, clock reset. The tin carries over.</summary>
+        public void NewDay() { Energy = 100; PouchesToday = 0; LunchTaken = false; Minutes = 0; }
+    }
+
+    // ================= profile =================
+
+    public sealed class JobPayout
+    {
+        public readonly List<(string what, int dollars)> Lines = new List<(string, int)>();
+        public int Total => Lines.Sum(l => l.dollars);
+        public int Xp;
+        public int SkillPoints;
+    }
+
+    public sealed class Profile
+    {
+        public const int MaxSkill = 5;
+        public const int JobFee = 400;     // what the homeowner pays; materials come out of it
+
+        public int Money = 150;
+        public int Xp;
+        public Rank Rank = Rank.Apprentice;
+        public int SkillPoints = 1;
+        public int JobsDone;
+        public int CleanPasses;            // passed inspection on the first call
+        public readonly int[] Skills = new int[Enum.GetValues(typeof(Skill)).Length];
+        public readonly HashSet<string> Tools = new HashSet<string>(ToolTree.StarterTools);
+        public Fatigue Fatigue = new Fatigue();
+
+        public int Level(Skill s) => Skills[(int)s];
+        public bool Has(string toolId) => Tools.Contains(toolId);
+
+        public bool CanRaise(Skill s) => SkillPoints > 0 && Skills[(int)s] < MaxSkill;
+
+        public bool Raise(Skill s)
+        {
+            if (!CanRaise(s)) return false;
+            Skills[(int)s]++;
+            SkillPoints--;
+            return true;
+        }
+
+        public string WhyCantBuy(ToolDef t)
+        {
+            if (Has(t.Id)) return "Owned";
+            if (t.Tier > 1 && !ToolTree.All.Any(o => o.Branch == t.Branch && o.Tier == t.Tier - 1 && Has(o.Id)))
+                return $"Needs a tier {t.Tier - 1} {ToolTree.BranchName(t.Branch).ToLowerInvariant()} tool first";
+            if (t.RequiredSkill.HasValue && Level(t.RequiredSkill.Value) < t.RequiredLevel)
+                return $"Needs {SkillName(t.RequiredSkill.Value)} {t.RequiredLevel}";
+            if (Money < t.Price) return $"Needs ${t.Price}";
+            return null;
+        }
+
+        public bool Buy(ToolDef t)
+        {
+            if (WhyCantBuy(t) != null) return false;
+            Money -= t.Price;
+            Tools.Add(t.Id);
+            return true;
+        }
+
+        public bool BuyTin()
+        {
+            if (Money < Fatigue.TinPrice) return false;
+            Money -= Fatigue.TinPrice;
+            Fatigue.PouchesInTin += Fatigue.PouchesPerTin;
+            return true;
+        }
+
+        // ---- ranks ----
+
+        public Rank? NextRank => Rank == Rank.Contractor ? (Rank?)null : Rank + 1;
+
+        /// <summary>Requirements for the next rank, or null when there is none.</summary>
+        public string RankRequirement()
+        {
+            switch (Rank)
+            {
+                case Rank.Apprentice: return "3 jobs and 450 XP, then pass the journeyman code quiz";
+                case Rank.Journeyman: return "8 jobs and 1,400 XP, then pass the master code quiz";
+                case Rank.Master: return "$2,000 in the bank and 5 first-time inspection passes";
+                default: return null;
+            }
+        }
+
+        public bool MeetsRankRequirement() => Rank switch
+        {
+            Rank.Apprentice => JobsDone >= 3 && Xp >= 450,
+            Rank.Journeyman => JobsDone >= 8 && Xp >= 1400,
+            Rank.Master => Money >= 2000 && CleanPasses >= 5,
+            _ => false,
+        };
+
+        public bool NeedsQuiz => Rank == Rank.Apprentice || Rank == Rank.Journeyman;
+
+        public bool PromoteIfReady(bool quizPassed)
+        {
+            if (!MeetsRankRequirement() || (NeedsQuiz && !quizPassed)) return false;
+            Rank++;
+            SkillPoints++;
+            return true;
+        }
+
+        // ---- payday ----
+
+        /// <summary>Pays out a finished job. firstTry = the inspection passed on the first call.</summary>
+        public JobPayout CompleteJob(Job job, bool firstTry, EnergizeResult power, int minutes)
+        {
+            var pay = new JobPayout();
+            pay.Lines.Add(("Job fee from the homeowner", job.Fee));
+            int materials = (int)Math.Round(job.MaterialCost * (1 - 0.05 * Level(Skill.Estimating)));
+            pay.Lines.Add(("Materials" + (Level(Skill.Estimating) > 0 ? " (Estimating discount)" : ""), -materials));
+            if (firstTry) pay.Lines.Add(("Passed inspection on the first call", 50));
+            if (power != null && power.Safe) pay.Lines.Add(("Safe power test", 25));
+            if (minutes <= 60) pay.Lines.Add(("Finished in under an hour", 30));
+            int tip = 10 * Level(Skill.CustomerRelations) + 5 * Level(Skill.Workmanship);
+            if (tip > 0) pay.Lines.Add(("Tip for neat work and good service", tip));
+
+            pay.Xp = 100 + (firstTry ? 50 : 0) + (power != null && power.Safe ? 25 : 0);
+            pay.SkillPoints = 1;
+
+            Money += pay.Total;
+            Xp += pay.Xp;
+            SkillPoints += pay.SkillPoints;
+            JobsDone++;
+            if (firstTry) CleanPasses++;
+            Fatigue.NewDay();
+            return pay;
+        }
+
+        public static string SkillName(Skill s) => s switch
+        {
+            Skill.CodeKnowledge => "Code knowledge",
+            Skill.Workmanship => "Workmanship",
+            Skill.Speed => "Speed",
+            Skill.Troubleshooting => "Troubleshooting",
+            Skill.Safety => "Safety",
+            Skill.Estimating => "Estimating",
+            _ => "Customer relations",
+        };
+
+        public static string SkillEffect(Skill s) => s switch
+        {
+            Skill.CodeKnowledge => "Level 2: self-check your work against the code before calling the inspector.",
+            Skill.Workmanship => "Fewer fumbles, bigger tips for neat work.",
+            Skill.Speed => "Each task takes 8% less time per level.",
+            Skill.Troubleshooting => "Level 2: detailed multimeter readings. Unlocks the clamp meter.",
+            Skill.Safety => "Stamina: work drains 8% less energy per level.",
+            Skill.Estimating => "5% off materials per level.",
+            _ => "Bigger tips from homeowners.",
+        };
+
+        // ---- save and load (simple key=value text, no Unity needed) ----
+
+        public string Serialize()
+        {
+            var inv = CultureInfo.InvariantCulture;
+            var sb = new StringBuilder();
+            sb.Append("money=").Append(Money).Append('\n');
+            sb.Append("xp=").Append(Xp).Append('\n');
+            sb.Append("rank=").Append((int)Rank).Append('\n');
+            sb.Append("points=").Append(SkillPoints).Append('\n');
+            sb.Append("jobs=").Append(JobsDone).Append('\n');
+            sb.Append("clean=").Append(CleanPasses).Append('\n');
+            sb.Append("skills=").Append(string.Join(",", Skills)).Append('\n');
+            sb.Append("tools=").Append(string.Join(",", Tools)).Append('\n');
+            sb.Append("pouches=").Append(Fatigue.PouchesInTin).Append('\n');
+            sb.Append("energy=").Append(Fatigue.Energy.ToString(inv)).Append('\n');
+            return sb.ToString();
+        }
+
+        public static Profile Deserialize(string text)
+        {
+            var p = new Profile();
+            if (string.IsNullOrEmpty(text)) return p;
+            foreach (var line in text.Split('\n'))
+            {
+                int eq = line.IndexOf('=');
+                if (eq < 0) continue;
+                string k = line.Substring(0, eq), v = line.Substring(eq + 1);
+                int.TryParse(v, out int n);
+                switch (k)
+                {
+                    case "money": p.Money = n; break;
+                    case "xp": p.Xp = n; break;
+                    case "rank": p.Rank = (Rank)Math.Max(0, Math.Min(3, n)); break;
+                    case "points": p.SkillPoints = n; break;
+                    case "jobs": p.JobsDone = n; break;
+                    case "clean": p.CleanPasses = n; break;
+                    case "skills":
+                        var parts = v.Split(',');
+                        for (int i = 0; i < Math.Min(parts.Length, p.Skills.Length); i++) int.TryParse(parts[i], out p.Skills[i]);
+                        break;
+                    case "tools":
+                        foreach (var id in v.Split(',')) if (ToolTree.All.Any(t => t.Id == id)) p.Tools.Add(id);
+                        break;
+                    case "pouches": p.Fatigue.PouchesInTin = n; break;
+                    case "energy":
+                        if (double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out double e)) p.Fatigue.Energy = e;
+                        break;
+                }
+            }
+            return p;
+        }
+    }
+
+    // ================= rank quiz =================
+
+    public sealed class QuizQuestion
+    {
+        public string Question;
+        public string[] Answers;
+        public int Correct;
+        public string Section;
+    }
+
+    public static class RankQuiz
+    {
+        public static readonly List<QuizQuestion> Bank = new List<QuizQuestion>
+        {
+            Q("What is the largest breaker allowed on 14 AWG copper?", new[] { "15 A", "20 A", "30 A" }, 0, "240.4(D)"),
+            Q("What is the largest breaker allowed on 12 AWG copper?", new[] { "15 A", "20 A", "25 A" }, 1, "240.4(D)"),
+            Q("Which protection does a bedroom circuit need?", new[] { "GFCI", "AFCI", "None" }, 1, "210.12"),
+            Q("Which protection do garage receptacles need?", new[] { "AFCI", "GFCI", "None" }, 1, "210.8(A)"),
+            Q("In a panel fed from an outdoor service disconnect, the bonding screw is:", new[] { "Installed", "Removed", "Optional" }, 1, "250.24(A)(5)"),
+            Q("How many neutrals may share one neutral bar terminal?", new[] { "One", "Two", "Three" }, 0, "408.41"),
+            Q("Terminal screws must be tightened:", new[] { "As tight as possible", "To the label torque with a calibrated tool", "Hand tight" }, 1, "110.14(D)"),
+            Q("NM cable entering a panel must be:", new[] { "Taped", "Secured with a listed connector or clamp", "Left loose" }, 1, "312.5(C)"),
+            Q("Where are neutral and ground bonded together?", new[] { "At every panel", "Only at the service disconnect", "At each outlet" }, 1, "250.24"),
+        };
+
+        static QuizQuestion Q(string q, string[] a, int c, string s) => new QuizQuestion { Question = q, Answers = a, Correct = c, Section = s };
+
+        /// <summary>Picks n questions; the journeyman and master quizzes draw different sets.</summary>
+        public static List<QuizQuestion> Draw(int n, int seed)
+        {
+            var rng = new Random(seed);
+            return Bank.OrderBy(_ => rng.Next()).Take(n).ToList();
+        }
+    }
+}

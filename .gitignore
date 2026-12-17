@@ -1,0 +1,27 @@
+# Unity generates these; they don't belong in git
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Bb]uild/
+/[Bb]uilds/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+/[Mm]emoryCaptures/
+/[Rr]ecordings/
+/*.csproj
+/*.sln
+*.suo
+*.user
+*.pidb
+*.userprefs
+.vs/
+.vscode/
+.idea/
+*.apk
+*.aab
+*.unitypackage
+crashlytics-build.properties
+
+# build output of the plain C# tests (dotnet run --project "CoreTests~")
+CoreTests~/bin/
+CoreTests~/obj/
