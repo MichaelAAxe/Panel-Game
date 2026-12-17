@@ -1176,8 +1176,6 @@ namespace PanelGame
             if (kind == HeldKind.Stapler || kind == HeldKind.Hammer)
             {
                 double at = SAt(cs, lastHit);
-                string no = s.WhyCantStaple(p, at);
-                if (no != null) { Say(no); return; }
                 if (!tableBags.Contains("staples")) { Say("Bring a box of cable staples in from your van first."); return; }
                 var existing = kind == HeldKind.Hammer ? s.StapleNear(p, at) : null;
                 if (existing != null) at = existing.Value;
@@ -1206,6 +1204,8 @@ namespace PanelGame
                     });
                     return;
                 }
+                string noGun = s.WhyCantStaple(p, at);
+                if (noGun != null) { Say(noGun); return; }
                 if (s.StaplesUsed + 1 > profile.Truck.Count("staples")) { Say("You're out of staples."); return; }
                 if (!Work(WorkAction.Staple)) return;
                 s.Staple(p, at, false);
