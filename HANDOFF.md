@@ -1,0 +1,86 @@
+# Handoff: where the panel game stands
+
+A note for whoever picks this project up next (a new collaborator, or a new Claude project). Read this, then
+[README.md](README.md) for how to play and [CHANGELOG.md](CHANGELOG.md) for what each build added.
+
+Last updated with v0.4 (Dec 17, 2026).
+
+## Status
+
+- Latest build: **v0.4, device work** (receptacle, GFCI and dimmer swaps out in the house, a 30 A water heater
+  disconnect, lever connectors, a back-stab service call).
+- v0.2 through v0.4 have not been played in a real Unity editor yet. They pass the Core checks and compile against
+  the Unity API outside Unity (see Checks below), but expect first-run fixes.
+- The repo has no `.meta` files or `ProjectSettings/` yet. Whoever first opens it in Unity should commit those.
+- Target editor: Unity 6 (6000.7.0f1 is what the owner uses). The game builds itself when you press Play in any
+  scene, so there's no scene to set up.
+
+## Checks before each build
+
+1. Core checks (no Unity needed): `dotnet run --project "CoreTests~"` with the .NET 8 SDK. 206 checks at v0.4, and
+   the last line must read "All checks passed."
+2. Unity compile check without Unity: a throwaway `netstandard2.1` class library (LangVersion 9.0) that includes
+   `Assets/PanelGame/**/*.cs` and references the NuGet package `UnityEngine.Modules` 2021.3.33. `dotnet build` on it
+   must succeed with no errors. This catches API and typing mistakes; it can't catch anything that only shows at run
+   time, so play the build too.
+
+## How versions work
+
+- Each build is one commit whose message starts with its version (`v0.4: ...`), an entry at the top of CHANGELOG.md,
+  and `GameVersion.Number` / `Title` bumped in `Assets/PanelGame/Core/Version.cs` (it shows in the game).
+- Release tags and GitHub Releases are made by the repo owner from those commits.
+- Each CHANGELOG entry ends with "Guesses and assumptions to check": anything not verified against the code book or
+  a real source goes there.
+
+## Code layout
+
+- `Assets/PanelGame/Core/`: plain C#, no UnityEngine, so it's tested outside Unity.
+  - `Model.cs`: panel, slots, terminals, conductors, cables, the job.
+  - `Levels.cs`: parts catalog, scrambled panels, every work order and service call.
+  - `Rules.cs`: the inspector's NEC rules, each tagged with its section number in the 2023 and 2026 editions.
+  - `Electric.cs`: real electricity. The whole house as a resistor network (utility transformer, service, panel,
+    every circuit, the device box), solved by nodal analysis. Meters, the pen and the clamp read from it.
+  - `Simulator.cs`: runs a new circuit through a simulated day.
+  - `Devices.cs`: device work (v0.4): device catalog, the box, its starting wiring, checks and inspector rules.
+  - `Supply.cs`: supply house, truck stock, van upgrades. `Career.cs`: money, XP, ranks, skills, tool tree, fatigue.
+  - `Houses.cs`: house plans (room names must match the 3D rooms).
+- `Assets/PanelGame/Runtime/`: the Unity side, one `partial class GameController` split across files. Everything is
+  built from primitives at run time; the UI is IMGUI.
+  - `GameController.cs` (job setup, clicks, side panels), `Workspace.cs` (table, tool belt, inspect camera),
+    `FirstPerson.cs` (walking, keys, HUD), `Levers.cs`, `PanelArt.cs`, `Electricity.cs` (meters, pen, clamp, lights),
+    `CareerUI.cs`, `Truck.cs` (van and supply house screens), `Garage.cs`, `House.cs` / `HouseRooms.cs` /
+    `HouseBelow.cs` (the rancher, attic and crawl space), `BoxWork.cs` (the device box rig and its clicks).
+- `CoreTests~/`: the Core checks (Unity ignores folders ending in `~`).
+
+## Rules the owner has set
+
+- **Made-up brands only.** No real brand names, logos, trademarks or color schemes, even for look-alikes. In use:
+  Sparkz (panels and breakers), Ironside (starter tools), Kestrel (hand tools), Torvik (power tools and stacking
+  bins), Ohmline (meters), Wirewell (wire nuts), Bendrite (conduit tools), Latchway (lever connectors), Buzz (caffeine
+  pouches), Bus Bar Electric Supply (the supply house). Use generic words for trademarked product names: "wire nut",
+  "lever connector", "stacking bins".
+- **Code eras.** The 2026 NEC is the default and the 2023 NEC is a selectable mode. In 2026 mode the indoor panel is a
+  feeder panel fed by an outdoor emergency disconnect (bonding screw out, grounds off the neutral bar); in 2023 mode it
+  is the service equipment. The owner's rulings on code are final.
+- **As realistic as possible**: real materials, real wire colors and sizes, real meter readings.
+- Look and feel the owner asked for: ANSI 61 gray panel, darker silver bus, neat square wire routing with 90 degree
+  bends, neutrals tucked behind the hots, blue labels on materials, breaker levers flipped by hand.
+
+## What's next (the owner's queue, in order)
+
+1. **v0.5, rough-in and new runs**: pull Romex or stranded THWN off reels, through open studs and conduit; outdoor
+   conduit work; drill, impact driver, hole saws, spade bits, staple gun and staples; rough-in jobs (open studs) mixed
+   with finished-house jobs; everyday job scopes (adding a receptacle, 1-gang to 2-gang boxes, 14/3 to a ceiling fan
+   with fan and light on two switches, daisy-chained receptacles home-run to the panel).
+2. **v0.6, more houses**: 2-story and 3-story houses with an attic, a basement or a crawl space, and a different house
+   for each work order.
+3. **v0.7, panel upgrades and replacements**: re-land a house's existing cables in a new panel.
+4. Later (whole-home goals): cutting drywall and fishing wire, old-work boxes, fan boxes with spreader bars, more
+   devices (timers, dual switches, fan and fan/light controls), bath exhaust fans, more job ideas from the trade.
+
+## Open questions
+
+- 210.8(F) Exception No. 2 (GFCI for outdoor HVAC) expired Sept 1, 2026, so the A/C job needs GFCI in both eras. An
+  appeal was set for the NFPA Standards Council's Dec 15-16, 2026 meeting; check the result.
+- Most 2026 section numbers for device work are unverified (see the v0.4 CHANGELOG entry). Prices and job fees are
+  guesses except where the CHANGELOG cites a source.

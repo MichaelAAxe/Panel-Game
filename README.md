@@ -138,6 +138,7 @@ Try doing it wrong on purpose: a 20 A breaker on 14 AWG wire, a standard breaker
 
 ## Working on it together
 
+- New here? Start with [HANDOFF.md](HANDOFF.md): where things stand, the checks to run, the owner's rules and what's next.
 - The code lives in the GitHub repo. Each tested build is one commit whose message starts with its version (v0.2, v0.3...), with an entry in CHANGELOG.md.
 - Unity makes a `.meta` file for every asset and a `ProjectSettings/` folder the first time it opens the project. Whoever opens it first should commit those, so both of you get the same asset IDs. `Library/` and `Temp/` stay out of git.
 
