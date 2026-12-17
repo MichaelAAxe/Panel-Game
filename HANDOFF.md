@@ -3,11 +3,12 @@
 A note for whoever picks this project up next (a new collaborator, or a new Claude project). Read this, then
 [README.md](README.md) for how to play and [CHANGELOG.md](CHANGELOG.md) for what each build added.
 
-Last updated with v0.5.5 (Dec 17, 2026).
+Last updated with v0.5.6 (Dec 17, 2026).
 
 ## Status
 
-- Latest build: **v0.5.5** (cable corners are drawn as arcs, BuildPull in RoughWork.cs).
+- Latest build: **v0.5.6** (rough-in: carry in several coils/stacks/cartons of one material; Units/Carried in RoughWork.cs).
+- v0.5.5 (cable corners are drawn as arcs, BuildPull in RoughWork.cs).
 - v0.5.4 (fix: second hammer hit on a staple was refused).
 - v0.5.3: rough-in cables that share a hole or stud face fan out side by side (RoughSite.Lane in Core, LaneOffset in RoughWork.cs).
 - v0.5.2: hammer staples take 3 hits to set and the 5th crushes the jacket (person's rule).

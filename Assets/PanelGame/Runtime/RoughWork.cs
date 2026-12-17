@@ -20,7 +20,15 @@ namespace PanelGame
         const int AdditionLayer = 21;
         const int AdditionMask = 1 << AdditionLayer;
         const float AddZ0 = 0.066f;            // the back of the garage wall's studs (the garage drywall is just behind)
-        public const int TableBoxRoom = 5;
+        public const int TableBoxRoom = 8, RoughCoilRoom = 6, RoughCartonRoom = 6;   // how many of each fit on the floor of the bonus room
+
+        /// <summary>You can carry in more than one coil, stack or carton of the same thing. Each trip brings one unit; the van's
+        /// stock is the limit.</summary>
+        static int PerUnit(string id) => id == "staples" ? 100 : id == "nailplate" ? 10 : id == "wirenut" ? 25
+            : Catalog.Cable(id) != null ? 250 : RoughBoxes.Get(id) != null ? 10 : 1000000;
+        int Units(string id) => tableCables.Count(x => x == id) + tableBoxes.Count(x => x == id) + tableBags.Count(x => x == id);
+        /// <summary>How much of this you have in the room right now: what you carried in, up to what's on the van.</summary>
+        int Carried(string id) => System.Math.Min(profile.Truck.Count(id), Units(id) * PerUnit(id));
 
         RoughSite Site => job != null && job.IsRoughJob ? job.Rough : null;
         Transform addition, roughLive;
@@ -734,17 +742,17 @@ namespace PanelGame
         {
             var s = Site;
             int used = s != null && s.CableFeet().TryGetValue(c.Id, out int f) ? f : 0;
-            return profile.Truck.Count(c.Id) - used;
+            return Carried(c.Id) - used;
         }
 
-        int BoxesLeft(BoxDef d) => profile.Truck.Count(d.Id) - (Site?.Boxes.Count(b => b.Def == d) ?? 0);
+        int BoxesLeft(BoxDef d) => Carried(d.Id) - (Site?.Boxes.Count(b => b.Def == d) ?? 0);
 
         /// <summary>Rough-in jobs: what you carried in sits on the subfloor a step inside the doorway.</summary>
         void BuildRoughMaterials()
         {
             roughBagLabels.Clear();
             // a pile in the middle of the floor, a step inside the doorway, clear of the walls and their marks
-            float x = -0.9f;
+            float x = -1.3f;
             foreach (var def in tableCables.Select(Catalog.Cable))
             {
                 var go = new GameObject($"Coil {def.Name}");
@@ -769,7 +777,7 @@ namespace PanelGame
                     $"{def.Name}: grab the end and pull it from box to box (${def.PerFoot:0.00}/ft)");
                 x += 0.36f;
             }
-            float bx = -0.9f;
+            float bx = -1.5f;
             foreach (var def in tableBoxes.Select(RoughBoxes.Get).Where(d => d != null))
             {
                 var go = new GameObject($"Boxes {def.Name}");
@@ -791,11 +799,11 @@ namespace PanelGame
                 }
                 var col = go.AddComponent<BoxCollider>();
                 col.center = new Vector3(0, 0.13f, 0); col.size = new Vector3(0.12f, 0.26f, 0.12f);
-                AddPickup(go, new Pickup { Kind = HeldKind.NewBox, RoughBox = def, StockId = def.Id, Name = def.Name, Label = $"{def.Short} ({BoxesLeft(def)})", LabelOffset = new Vector3(0, 0.33f, 0) },
+                AddPickup(go, new Pickup { Kind = HeldKind.NewBox, RoughBox = def, StockId = def.Id, Name = def.Name, Label = $"{def.Short} ({BoxesLeft(def)}{(Units(def.Id) > 1 ? " in all" : "")})", LabelOffset = new Vector3(0, 0.33f, 0) },
                     $"{def.Name}: take one and click a box mark to nail it up");
                 bx += 0.24f;
             }
-            float gx = 0.45f;
+            float gx = 0.6f;
             foreach (var id in tableBags)
             {
                 var go = new GameObject("Carton " + id);
@@ -825,17 +833,17 @@ namespace PanelGame
             var s = Site;
             int used = s == null ? 0 : id == "staples" ? s.StaplesUsed : id == "nailplate" ? s.PlatesUsed : id == "wirenut" ? s.WireNutsUsed : 0;
             string what = id == "staples" ? "Staples" : id == "nailplate" ? "Nail plates" : id == "wirenut" ? "Wire nuts" : id;
-            return $"{what} ({profile.Truck.Count(id) - used})";
+            return $"{what} ({Carried(id) - used})";
         }
 
-        string CoilLabel(CableDef def) => $"{def.Short} ({CoilLeft(def)} ft)";
+        string CoilLabel(CableDef def) => $"{def.Short} ({CoilLeft(def)} ft{(Units(def.Id) > 1 ? " in all" : "")})";
 
         void UpdateRoughPickupLabels()
         {
             foreach (var p in pickups)
             {
                 if (p.Kind == HeldKind.Cable && p.Cable != null && p.StockId != null) p.Label = CoilLabel(p.Cable);
-                else if (p.Kind == HeldKind.NewBox && p.RoughBox != null) p.Label = $"{p.RoughBox.Short} ({BoxesLeft(p.RoughBox)})";
+                else if (p.Kind == HeldKind.NewBox && p.RoughBox != null) p.Label = $"{p.RoughBox.Short} ({BoxesLeft(p.RoughBox)}{(Units(p.RoughBox.Id) > 1 ? " in all" : "")})";
             }
             for (int i = 0; i < roughBagLabels.Count; i++)
             {
@@ -1078,7 +1086,7 @@ namespace PanelGame
             string no = s.WhyCantPlate(h);
             if (no != null) { Say(no); return; }
             if (!tableBags.Contains("nailplate")) { Say("Bring a box of nail plates in from your van first."); return; }
-            if (s.PlatesUsed + 1 > profile.Truck.Count("nailplate")) { Say("You're out of nail plates. The supply house has them."); return; }
+            if (s.PlatesUsed + 1 > Carried("nailplate")) { Say("You're out of nail plates. Carry in another box from the van, or the supply house has more."); return; }
             if (!Work(WorkAction.NailPlate)) return;
             s.PutPlate(h);
             Say($"Nailed a steel plate over the {h.Size} hole" + (h.NeedsPlate ? ": it keeps drywall screws out of the cable (300.4(A)(1))." : ". That hole had enough wood around it anyway."));
@@ -1148,7 +1156,7 @@ namespace PanelGame
             if (no != null) { Say(b.MadeUp ? BoxInfo(b) : no); return; }
             bool nut = s.CablesIn(b) >= 2;
             if (nut && !tableBags.Contains("wirenut")) { Say("Bring the wire nuts in from your van first: the grounds get spliced together in here."); return; }
-            if (nut && s.WireNutsUsed + 1 > profile.Truck.Count("wirenut")) { Say("You're out of wire nuts."); return; }
+            if (nut && s.WireNutsUsed + 1 > Carried("wirenut")) { Say("You're out of wire nuts. Carry in another box from the van."); return; }
             if (!Work(WorkAction.MakeUp)) return;
             s.MakeUp(b);
             var (need, have, _) = s.Fill(b);
@@ -1191,7 +1199,7 @@ namespace PanelGame
             double len = segs.Count > 0 ? segs[segs.Count - 1].S1 : 0;
             int feet = (int)System.Math.Ceiling((len + Pull.Tail(route[0]) + Pull.Tail(route[route.Count - 1])) / 0.3048);
             int left = CoilLeft(cable);
-            if (feet > left) { Say($"That pull takes {feet} ft and there's only {left} ft left on the coil. Get more from the van."); return; }
+            if (feet > left) { Say($"That pull takes {feet} ft and there's only {left} ft left in the room. Carry in another coil from the van."); return; }
             if (!Work(WorkAction.PullRun)) return;
             var p = s.AddPull(cable, route);
             int holes = p.Holes.Count();
@@ -1223,7 +1231,7 @@ namespace PanelGame
                     {
                         string no2 = s.WhyCantStaple(p, at);
                         if (no2 != null) { Say(no2); return; }
-                        if (s.StaplesUsed + 1 > profile.Truck.Count("staples")) { Say("You're out of staples."); return; }
+                        if (s.StaplesUsed + 1 > Carried("staples")) { Say("You're out of staples. Carry in another box from the van."); return; }
                         if (!Work(WorkAction.Staple)) return;
                     }
                     int h = s.Hit(p, at);
@@ -1239,7 +1247,7 @@ namespace PanelGame
                 }
                 string noGun = s.WhyCantStaple(p, at);
                 if (noGun != null) { Say(noGun); return; }
-                if (s.StaplesUsed + 1 > profile.Truck.Count("staples")) { Say("You're out of staples."); return; }
+                if (s.StaplesUsed + 1 > Carried("staples")) { Say("You're out of staples. Carry in another box from the van."); return; }
                 if (!Work(WorkAction.Staple)) return;
                 s.Staple(p, at, false);
                 Say($"Stapled, {where}. Longest unsupported stretch on this cable: {Framing.FeetIn(s.LongestGap(p))}.");

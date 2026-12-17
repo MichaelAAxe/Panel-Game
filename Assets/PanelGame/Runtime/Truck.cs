@@ -131,19 +131,19 @@ namespace PanelGame
             if (job.IsRoughJob)
             {
                 var s = job.Rough;
-                GUILayout.Label($"<b>In the bonus room</b>     {tableCables.Count}/{TableCableRoom} coils, {tableBoxes.Count}/{TableBoxRoom} stacks of boxes, {tableBags.Count}/{TableBagRoom} cartons", wrap);
+                GUILayout.Label($"<b>In the bonus room</b>     {tableCables.Count}/{RoughCoilRoom} coils, {tableBoxes.Count}/{TableBoxRoom} stacks of boxes, {tableBags.Count}/{RoughCartonRoom} cartons. Carry in as many as the job needs: each trip is one more coil (250 ft), stack of 10 boxes, or carton.", wrap);
                 if (tableCables.Count + tableBoxes.Count + tableBags.Count == 0) GUILayout.Label("Nothing yet.", small);
                 foreach (var id in tableCables.ToList())
                 {
                     string cid = id;
                     var def = Catalog.Cable(id);
-                    TableRow($"{def.Name}  ({CoilLeft(def)} ft left on the coil)", s.Pulls.Any(p => p.Cable.Id == id) ? "Pulled in the walls" : null, () => ReturnToTruck(tableCables, cid, def.Short));
+                    TableRow($"{def.Name}  ({CoilLeft(def)} ft left in the room, {Units(id)} coil(s))", s.Pulls.Any(p => p.Cable.Id == id) ? "Pulled in the walls" : null, () => ReturnToTruck(tableCables, cid, def.Short));
                 }
                 foreach (var id in tableBoxes.ToList())
                 {
                     string bid = id;
                     var def = RoughBoxes.Get(id);
-                    TableRow($"Stack of {def.Name}  ({BoxesLeft(def)} left)", s.Boxes.Any(b => b.Def == def) ? "Nailed up" : null, () => ReturnToTruck(tableBoxes, bid, def.Short));
+                    TableRow($"Stack of {def.Name}  ({BoxesLeft(def)} left in the room, {Units(id)} stack(s))", s.Boxes.Any(b => b.Def == def) ? "Nailed up" : null, () => ReturnToTruck(tableBoxes, bid, def.Short));
                 }
                 foreach (var id in tableBags.ToList())
                 {
@@ -211,9 +211,10 @@ namespace PanelGame
                 if (d.Group != group) { group = d.Group; GUILayout.Label(group, small); }
                 int n = t.Count(d.Id);
                 int onTable = d.Kind == StockKind.Breaker ? tableBreakers.Count(x => x == d.Id)
-                    : d.Kind == StockKind.Device || d.Kind == StockKind.Plate ? tableDevices.Count(x => x == d.Id) : 0;
+                    : d.Kind == StockKind.Device || d.Kind == StockKind.Plate ? tableDevices.Count(x => x == d.Id)
+                    : job.IsRoughJob ? Units(d.Id) : 0;
                 GUILayout.BeginHorizontal(GUI.skin.box);
-                string extra = onTable > 0 ? (job.IsDeviceJob ? $"  ({onTable} in your bucket)" : $"  ({onTable} on the table)") : "";
+                string extra = onTable > 0 ? (job.IsRoughJob ? $"  ({Carried(d.Id)} of {n} carried in)" : job.IsDeviceJob ? $"  ({onTable} in your bucket)" : $"  ({onTable} on the table)") : "";
                 if (d.IsCable && !job.IsRepair && !job.IsDeviceJob && !job.IsRoughJob && lastPayout == null && n < job.CableFeet) extra += $"  Short: this run takes {job.CableFeet} ft";
                 GUILayout.Label($"<b>{d.Name}</b>   {d.Amount(n)}{extra}", small, GUILayout.Width(470));
                 GUILayout.FlexibleSpace();
@@ -258,6 +259,12 @@ namespace PanelGame
                 case StockKind.Cable:
                     if (boxJob) return "Not for this job";
                     if (rough && Catalog.Cable(d.Id)?.Kind != CableKind.NM) return "Rough-in is NM";
+                    if (rough)
+                    {
+                        if (Carried(d.Id) >= t.Count(d.Id)) return "All of it's in the room";
+                        if (tableCables.Count >= RoughCoilRoom) return "No room for another coil";
+                        break;
+                    }
                     if (tableCables.Contains(d.Id)) return here;
                     if (tableCables.Count >= TableCableRoom) return "No room for another coil";
                     break;
@@ -271,14 +278,14 @@ namespace PanelGame
                     break;
                 case StockKind.Box:
                     if (!rough) return "For rough-in work";
-                    if (tableBoxes.Contains(d.Id)) return here;
+                    if (Carried(d.Id) >= t.Count(d.Id)) return "All of them are in the room";
                     if (tableBoxes.Count >= TableBoxRoom) return "No room for another stack";
                     break;
                 case StockKind.Staples:
                 case StockKind.NailPlate:
                     if (!rough) return "For rough-in work";
-                    if (tableBags.Contains(d.Id)) return here;
-                    if (tableBags.Count >= TableBagRoom) return "No room for another carton";
+                    if (Carried(d.Id) >= t.Count(d.Id)) return "All of them are in the room";
+                    if (tableBags.Count >= RoughCartonRoom) return "No room for another carton";
                     break;
                 case StockKind.Connector:
                     if (boxJob || rough) return "Not for this job";
@@ -291,8 +298,14 @@ namespace PanelGame
                     if (tableBags.Count >= TableBagRoom) return "Your bucket is full";
                     break;
                 default:
+                    if (rough)
+                    {
+                        if (Carried(d.Id) >= t.Count(d.Id)) return "All of them are in the room";
+                        if (tableBags.Count >= RoughCartonRoom) return "No room for another carton";
+                        break;
+                    }
                     if (tableBags.Contains(d.Id)) return here;
-                    if (tableBags.Count >= TableBagRoom) return boxJob ? "Your bucket is full" : rough ? "No room for another carton" : "No room for another bag";
+                    if (tableBags.Count >= TableBagRoom) return boxJob ? "Your bucket is full" : "No room for another bag";
                     break;
             }
             if (!NearVan) return "Walk out to the van";

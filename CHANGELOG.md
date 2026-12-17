@@ -2,6 +2,10 @@
 
 Each tested build gets a version number. It shows in the game (bottom right while walking, and at the top of "How to play"), and the commit on GitHub starts with it.
 
+## v0.5.6: carry in more than one (Dec 17, 2026)
+
+- On a rough-in job you can now carry in several coils, stacks and cartons of the same material, as many as the job needs. Each trip from the van brings one more unit: a 250 ft coil of cable, a stack of 10 boxes, a carton of 100 staples, 10 nail plates or 25 wire nuts. What you've carried in (up to what's on the van) is what you can pull, nail up and use. Room: 6 coils, 8 stacks, 6 cartons. Unit sizes are guesses. The garage table and the device bucket still hold one of each.
+
 ## v0.5.5: rounded cable bends (Dec 17, 2026)
 
 - Pulled cables now sweep round their corners (a curve about 2 in in radius, drawn as a short arc) instead of turning in a sharp point with a ball at the joint. Where a cable jogs between lanes at a shared hole it still has a joint. Look, not rules: the inspector doesn't check bend radius yet (NM's minimum is 5 times its diameter, 334.24). Not yet seen in Unity.
