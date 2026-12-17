@@ -494,6 +494,7 @@ namespace PanelGame
         {
             if (level == Level.Attic) return "Attic";
             if (level == Level.Crawl) return "Crawl space";
+            if (InAddition) return "Bonus room (rough-in)";
             if (InGarage) return "Garage";
             var p = player.position;
             if (Outside) return NearVan ? "Driveway, at your van" : "Driveway";

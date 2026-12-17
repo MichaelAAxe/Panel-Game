@@ -162,16 +162,20 @@ namespace PanelGame.Core
             ReceptacleSwap, GfciSwap, DimmerSwap, WhDisconnect,
             // device service call (v0.4)
             Backstab,
+            // rough-in (v0.5): new work in the open framing of the bonus room going up behind the garage
+            RoughReceptacles, RoughFan, RoughRoom,
         }
         public static readonly Scenario[] AllScenarios = (Scenario[])Enum.GetValues(typeof(Scenario));
         public static readonly Scenario[] RepairScenarios =
             { Scenario.LooseNeutral, Scenario.LooseHot, Scenario.ServiceNeutral, Scenario.SharedNeutral, Scenario.OpenGround, Scenario.TrippedGfci, Scenario.Backstab };
         public static readonly Scenario[] DeviceScenarios = { Scenario.ReceptacleSwap, Scenario.GfciSwap, Scenario.DimmerSwap, Scenario.WhDisconnect };
-        public static readonly Scenario[] InstallScenarios = AllScenarios.Where(x => !RepairScenarios.Contains(x) && !DeviceScenarios.Contains(x)).ToArray();
+        public static readonly Scenario[] RoughScenarios = { Scenario.RoughReceptacles, Scenario.RoughFan, Scenario.RoughRoom };
+        public static readonly Scenario[] InstallScenarios = AllScenarios.Where(x => !RepairScenarios.Contains(x) && !DeviceScenarios.Contains(x) && !RoughScenarios.Contains(x)).ToArray();
         public static bool IsRepair(Scenario s) => RepairScenarios.Contains(s);
         public static bool IsDevice(Scenario s) => DeviceScenarios.Contains(s);
-        /// <summary>How often a new work order is a service call, and how often device work, instead of a new circuit.</summary>
-        public const double RepairChance = 0.3, DeviceChance = 0.3;
+        public static bool IsRough(Scenario s) => RoughScenarios.Contains(s);
+        /// <summary>How often a new work order is a service call, device work or a rough-in, instead of a new circuit.</summary>
+        public const double RepairChance = 0.25, DeviceChance = 0.25, RoughChance = 0.2;
 
         static void Shuffle<T>(IList<T> list, Random rng)
         {
@@ -405,7 +409,8 @@ namespace PanelGame.Core
             else
             {
                 double roll = rng.NextDouble();
-                var pool = (roll < RepairChance ? RepairScenarios : roll < RepairChance + DeviceChance ? DeviceScenarios : InstallScenarios)
+                var pool = (roll < RepairChance ? RepairScenarios : roll < RepairChance + DeviceChance ? DeviceScenarios
+                        : roll < RepairChance + DeviceChance + RoughChance ? RoughScenarios : InstallScenarios)
                     .Where(x => x.ToString() != avoid).ToList();
                 sc = pool[rng.Next(pool.Count)];
             }
@@ -424,6 +429,13 @@ namespace PanelGame.Core
             {
                 SetUpDeviceJob(job, sc, rng, edition, plan);
                 job.Title = "Work order: " + job.Title;
+                ApplyEdition(job, edition);
+                return job;
+            }
+            if (IsRough(sc))
+            {
+                SetUpRoughJob(job, sc, edition);
+                job.Title = "Rough-in: " + job.Title;
                 ApplyEdition(job, edition);
                 return job;
             }
@@ -591,6 +603,43 @@ namespace PanelGame.Core
             Scenario.Dishwasher => (10, 16),
             _ => (10, 15),
         };
+
+        // ================= rough-in (v0.5) =================
+
+        /// <summary>New work in the bonus room going up behind the garage: framing done, roof on, no drywall. Set the boxes,
+        /// bore the studs, pull the cable, staple it and make up the boxes, then call for the rough inspection. Trim-out (the
+        /// devices and the breaker) is a later visit, after the drywall.</summary>
+        static void SetUpRoughJob(Job job, Scenario sc, CodeEdition edition)
+        {
+            bool rec = sc != Scenario.RoughFan, fan = sc != Scenario.RoughReceptacles;
+            job.Rough = RoughSites.BonusRoom(rec, fan);
+            job.Kind = CircuitKind.Branch120;
+            job.Device = "";
+            job.CableRun = false;
+            job.ChangeCable(Catalog.Cable("nm14-2"));
+            job.Room = "Bonus room";
+            job.RoomRequiresAfci = true;
+            job.Panel.BondingScrewInstalled = edition == CodeEdition.NEC2023;
+            string finish = " Drywall will be 1/2 in on the walls and 5/8 in on the ceiling.";
+            switch (sc)
+            {
+                case Scenario.RoughReceptacles:
+                    job.Title = "bonus room receptacles";
+                    job.WorkOrder = "The owners are adding a bonus room onto the back of the garage. Framing's done and the roof's on. Rough in the room's receptacles: six boxes where the builder marked the studs, all on one new 20 A circuit (12/2), daisy-chained box to box with one home run to the panel. Leave the home run coiled in the panel for trim-out." + finish;
+                    job.Fee = 520;
+                    break;
+                case Scenario.RoughFan:
+                    job.Title = "bonus room ceiling fan on two switches";
+                    job.WorkOrder = "The owners are adding a bonus room onto the back of the garage. Framing's done and the roof's on. Rough in a ceiling fan with a light kit in the middle of the room, on two switches by the door (one for the fan, one for the light), on a new 15 A lighting circuit: a 14/2 home run into the switch box, and 14/3 from the switches up to the fan box. The fan weighs 32 lb." + finish;
+                    job.Fee = 380;
+                    break;
+                default:
+                    job.Title = "the whole bonus room";
+                    job.WorkOrder = "The owners are adding a bonus room onto the back of the garage. Framing's done and the roof's on. Rough in the whole room: six receptacles on a new 20 A circuit (12/2, daisy-chained, one home run), and a ceiling fan with a light kit on two switches by the door on a new 15 A lighting circuit (14/2 home run into the switch box, 14/3 up to the fan box). The fan weighs 32 lb." + finish;
+                    job.Fee = 860;
+                    break;
+            }
+        }
 
         // ================= device work (v0.4) =================
 

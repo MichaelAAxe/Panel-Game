@@ -7,7 +7,7 @@ using UnityEngine;
 
 namespace PanelGame
 {
-    public enum HeldKind { None, Breaker, Cable, Connector, Driver, Pen, Meter, Tape, Clamp, WireNut, Device, Plate, Lever }
+    public enum HeldKind { None, Breaker, Cable, Connector, Driver, Pen, Meter, Tape, Clamp, WireNut, Device, Plate, Lever, Drill, Hammer, Stapler, NewBox }
 
     public enum DriverKind { Flat14, Flat316, Square2, Phillips2, Torque }
 
@@ -28,6 +28,7 @@ namespace PanelGame
         public bool Consumed;   // a breaker that is now in the panel (or a device or plate now on the wall)
         public DeviceDef Device; // a receptacle, switch, GFCI or disconnect in your bucket
         public string StockId;   // truck stock id for a device, plate or lever connectors (null: the old one off the wall)
+        public BoxDef RoughBox;  // a new-work box from a stack on a rough-in job
     }
 
     public sealed partial class GameController
@@ -92,6 +93,8 @@ namespace PanelGame
             }
             tableItems = new GameObject("Table items").transform;
             tableItems.SetParent(root, false);
+            // a rough-in job: it all goes on the bonus room floor (RoughWork.cs)
+            if (Site != null) { BuildRoughMaterials(); return; }
             // a job at a wall box: what you carried in sits in a bucket by the box instead (BoxWork.cs). On a service call
             // your bucket shows up once you've opened the box up (it's where the plate goes)
             if (job.Box != null && (job.IsDeviceJob || oldPlateOff)) { BuildBucketItems(); return; }
@@ -255,12 +258,15 @@ namespace PanelGame
         {
             if (toolBagItems != null)
             {
-                if (heldItem != null && (heldItem.Kind == HeldKind.Driver || heldItem.Kind == HeldKind.Pen || heldItem.Kind == HeldKind.Meter || heldItem.Kind == HeldKind.Tape || heldItem.Kind == HeldKind.Clamp)) heldItem = null;
+                if (heldItem != null && (heldItem.Kind == HeldKind.Driver || heldItem.Kind == HeldKind.Pen || heldItem.Kind == HeldKind.Meter || heldItem.Kind == HeldKind.Tape || heldItem.Kind == HeldKind.Clamp
+                    || heldItem.Kind == HeldKind.Drill || heldItem.Kind == HeldKind.Hammer || heldItem.Kind == HeldKind.Stapler)) heldItem = null;
                 pickups.RemoveAll(p => p.Go != null && p.Go.transform.IsChildOf(toolBagItems));
                 Destroy(toolBagItems.gameObject);
             }
             toolBagItems = new GameObject("Tool belt items").transform;
             toolBagItems.SetParent(belt, false);
+            // rough-in: the drill, the hammer and the staple gun ride on the belt instead of the screwdrivers (RoughWork.cs)
+            if (Site != null) { BuildRoughBelt(); return; }
 
             bool kestrel = profile.Has("kestrel-drivers");
             string brand = kestrel ? "Kestrel" : "Ironside";
@@ -432,19 +438,20 @@ namespace PanelGame
             p.Go.SetActive(false);
             if (p.Kind == HeldKind.Meter || p.Kind == HeldKind.Clamp) ResetMeters();
             bool box = job.Box != null;
-            Say($"Picked up: {p.Name}. " + (p.Kind == HeldKind.Meter ? "Click a point for the red probe, then another for the black, or click a receptacle. M switches volts and ohms. "
+            Say($"Picked up: {p.Name}. " + (RoughPickupHint(p) ?? (p.Kind == HeldKind.Meter ? "Click a point for the red probe, then another for the black, or click a receptacle. M switches volts and ohms. "
                 : p.Kind == HeldKind.Clamp ? "Click a conductor to close the jaws around it. " : p.Kind == HeldKind.Pen ? "Hold it to a wire, a terminal or a receptacle. "
                 : p.Kind == HeldKind.WireNut && box ? "Click the bare ends of the wires to twist together (one alone gets capped). "
                 : p.Kind == HeldKind.WireNut ? "Click the bare end of a conductor you won't use to twist a nut on it (click again to take it off). "
                 : p.Kind == HeldKind.Lever ? "Click the bare ends of the wires to join: each one goes in a port of a 3-port connector. "
                 : p.Kind == HeldKind.Device ? (p.Device.Kind == DeviceKind.Disconnect ? "Click the junction box over the water heater to hang it there. " : "Click the open box to set it out in front, ready for its wires. ")
-                : p.Kind == HeldKind.Plate ? "Click the box to screw it on (the device has to be screwed in first). " : "") + "Right-click puts it back.");
+                : p.Kind == HeldKind.Plate ? "Click the box to screw it on (the device has to be screwed in first). " : "")) + "Right-click puts it back.");
         }
 
         void PutBack()
         {
             if (heldItem == null) return;
             if (heldItem.Kind == HeldKind.Meter || heldItem.Kind == HeldKind.Clamp) ResetMeters();
+            if (heldItem.Kind == HeldKind.Cable && pullFrom != null) { pullFrom = null; pullVia.Clear(); RebuildRough(); }
             heldItem.Go.SetActive(!heldItem.Consumed);
             Say($"Put back: {heldItem.Name}.");
             heldItem = null;
@@ -564,7 +571,7 @@ namespace PanelGame
                 {
                     // materials (breakers, Romex, connectors) get blue labels so they stand out from the tools
                     bool material = p.Kind == HeldKind.Breaker || p.Kind == HeldKind.Cable || p.Kind == HeldKind.Connector || p.Kind == HeldKind.WireNut
-                                    || p.Kind == HeldKind.Device || p.Kind == HeldKind.Plate || p.Kind == HeldKind.Lever;
+                                    || p.Kind == HeldKind.Device || p.Kind == HeldKind.Plate || p.Kind == HeldKind.Lever || p.Kind == HeldKind.NewBox;
                     if (material) WorldLabel(p.Go.transform.position + p.LabelOffset, p.Label, materialLabel, 150);
                     else WorldLabel(p.Go.transform.position + p.LabelOffset, p.Label);
                 }

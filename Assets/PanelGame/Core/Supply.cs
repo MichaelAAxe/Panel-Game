@@ -9,7 +9,7 @@ using System.Linq;
 
 namespace PanelGame.Core
 {
-    public enum StockKind { Cable, Breaker, Connector, WireNut, Coming, Device, Plate, Lever }
+    public enum StockKind { Cable, Breaker, Connector, WireNut, Coming, Device, Plate, Lever, Box, Staples, NailPlate }
 
     /// <summary>Something the supply house sells. Cable is counted in feet, everything else in pieces.</summary>
     public sealed class StockDef
@@ -113,10 +113,29 @@ namespace PanelGame.Core
             foreach (var (id, name, _, price) in Devices.Plates)
                 list.Add(new StockDef { Id = id, Name = name, Group = "Wall plates", Kind = StockKind.Plate, PackQty = 10, PackPrice = Math.Round(price * 10, 2), PackName = "pack of 10", PackBulk = 0.5,
                     UsedFor = id == "plate-duplex" ? "Round-slot duplex receptacles" : "Decorator devices: GFCI, AFCI, rocker switches, dimmers" });
-            Add("staples", "Cable staples", "Rough-in", StockKind.Coming, 500, 9, "box of 500", 1, "Securing Romex to studs (334.30)", "v0.5");
-            Add("thhn", "THHN stranded wire on spools", "Rough-in", StockKind.Coming, 500, 0, "500 ft spool", 4, "Pulling through conduit", "v0.5");
-            Add("pvc", "3/4 in PVC conduit and fittings", "Rough-in", StockKind.Coming, 10, 0, "10 ft sticks", 3, "Outdoor runs", "v0.5");
-            Add("boxes", "Old-work boxes, fan boxes and 2-gang boxes", "Rough-in", StockKind.Coming, 10, 0, "box of 10", 2, "Adding outlets and switches in finished walls", "v0.5");
+            // rough-in (v0.5): new-work boxes, staples and nail plates
+            foreach (var b in RoughBoxes.All)
+            {
+                int qty = b.Id == "nb1g18" ? 25 : b.Id == "nb1g22" ? 25 : b.Id == "nbfan" ? 1 : 10;
+                list.Add(new StockDef
+                {
+                    Id = b.Id, Name = b.Name, Group = "Boxes (new work)", Kind = StockKind.Box, PackQty = qty,
+                    PackPrice = Math.Round(b.Price * qty, 2), PackName = qty == 1 ? "each" : $"case of {qty}", PackBulk = qty == 1 ? 0.5 : qty >= 25 ? 3 : 2,
+                    UsedFor = b.Id switch
+                    {
+                        "nb1g18" => "Receptacles and single switches with one or two cables",
+                        "nb1g22" => "Where three cables meet, or a bulky GFCI",
+                        "nb2g" => "Two switches side by side",
+                        "nbround" => "Ceiling lights only: not listed to hold a fan",
+                        _ => "Ceiling fans to 70 lb (314.27(C))",
+                    },
+                });
+            }
+            Add("staples", "Insulated cable staples", "Rough-in", StockKind.Staples, 500, 9, "box of 500", 1, "Securing Romex to the framing (334.30)");
+            Add("nailplate", "Steel nail plates", "Rough-in", StockKind.NailPlate, 25, 12.5, "box of 25", 1, "Over holes closer than 1-1/4 in to the face of a stud (300.4(A)(1))");
+            Add("thhn", "THWN-2 stranded wire on spools", "Conduit", StockKind.Coming, 500, 0, "500 ft spool", 4, "Pulling through conduit", "a later build");
+            Add("pvc", "3/4 in PVC conduit and fittings", "Conduit", StockKind.Coming, 10, 0, "10 ft sticks", 3, "Outdoor runs", "a later build");
+            Add("oldwork", "Old-work boxes and fan braces", "Boxes (old work)", StockKind.Coming, 10, 0, "box of 10", 2, "Adding outlets and switches in finished walls", "a later build");
             return list;
         }
 
@@ -167,7 +186,7 @@ namespace PanelGame.Core
             new TruckUpgrade { Id = "conduittube", Name = "Conduit tube", Branch = "Racks", Tier = 2, Price = 180, Capacity = 10,
                 Effect = "A locking tube on the rack for 10 ft sticks: 10 more units.", Later = "Conduit work comes in a later build." },
             new TruckUpgrade { Id = "reelrack", Name = "Wire reel rack", Branch = "Racks", Tier = 3, Price = 320, Capacity = 20,
-                Effect = "Spools of wire on a rack by the back doors: 20 more units.", Later = "Pulling wire off reels comes in a later build." },
+                Effect = "Spools of wire on a rack by the back doors: 20 more units, and on rough-in jobs your Romex comes off a reel stand, so pulls go a fifth faster.", Later = "Spools of THWN for conduit work come in a later build." },
         };
 
         public static TruckUpgrade Upgrade(string id) => Upgrades.FirstOrDefault(u => u.Id == id);
@@ -222,7 +241,16 @@ namespace PanelGame.Core
             t.Add("nmc38", 25);
             t.Add("wirenut", 100);
             AddDeviceKit(t);
+            AddRoughKit(t);
             return t;
+        }
+
+        /// <summary>v0.5: the boss stocked every van for rough-in (saves from before v0.5 get it once, on load).</summary>
+        public static void AddRoughKit(Truck t)
+        {
+            t.Add("nb1g18", 25); t.Add("nb1g22", 10); t.Add("nb2g", 4); t.Add("nbround", 2); t.Add("nbfan", 2);
+            t.Add("staples", 500); t.Add("nailplate", 25);
+            t.Add("nm14-3", 50);
         }
 
         /// <summary>v0.4: the boss stocked every van for device work (saves from before v0.4 get it once, on load).</summary>
@@ -251,6 +279,15 @@ namespace PanelGame.Core
                     Use(SupplyHouse.ConnectorFor(job.Cable.ConnectorKind, job.Cable.ConnectorLarge), 1, "Cable connector");
                 int caps = job.Cable.Conductors.Count(c => c.Capped);
                 if (caps > 0) Use("wirenut", caps, "Wire nuts");
+            }
+            var site = job.Rough;
+            if (site != null)
+            {
+                foreach (var kv in site.CableFeet()) Use(kv.Key, kv.Value, Catalog.Cable(kv.Key).Short);
+                foreach (var g in site.Boxes.GroupBy(b => b.Def.Id)) Use(g.Key, g.Count(), g.First().Def.Name);
+                if (site.StaplesUsed > 0) Use("staples", site.StaplesUsed, "Cable staples");
+                if (site.PlatesUsed > 0) Use("nailplate", site.PlatesUsed, "Nail plates");
+                if (site.WireNutsUsed > 0) Use("wirenut", site.WireNutsUsed, "Wire nuts");
             }
             var box = job.Box;
             if (box != null)

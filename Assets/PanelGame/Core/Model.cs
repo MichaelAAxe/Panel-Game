@@ -325,6 +325,11 @@ namespace PanelGame.Core
         public DeviceBox Box;
         /// <summary>A device work order: swap or add a device in a box out in the house. No new circuit.</summary>
         public bool IsDeviceJob => Box != null && !IsRepair;
+        // ---- rough-in (v0.5) ----
+        /// <summary>The open framing you rough in: boxes, bored holes, cables and staples (null on other work).</summary>
+        public RoughSite Rough;
+        /// <summary>A rough-in work order: new work before the drywall, done when the rough inspection passes.</summary>
+        public bool IsRoughJob => Rough != null && !IsRepair;
 
         public BreakerSlot NewBreakerSlot =>
             Panel.Slots.FirstOrDefault(s => !s.Preexisting && s.Breaker != null && s.PrimaryPole == null);
@@ -462,6 +467,7 @@ namespace PanelGame.Core
                     if (Cable.Conductors.Any(c => c.Reidentified)) cost += 0.25;
                 }
                 if (Box != null) cost += Box.MaterialCost;
+                if (Rough != null) cost += Rough.MaterialCost;
                 return (int)System.Math.Round(cost);
             }
         }

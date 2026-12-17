@@ -117,7 +117,7 @@ namespace PanelGame
                 l.intensity = GarageLightIntensity;
                 l.color = new Color(1f, 0.97f, 0.9f);
                 l.shadows = LightShadows.None;
-                l.cullingMask = ~HouseLayers;
+                l.cullingMask = ~(HouseLayers | AdditionMask);
                 garageLights.Add(l);
             }
         }

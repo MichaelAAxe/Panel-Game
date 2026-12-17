@@ -362,7 +362,7 @@ namespace PanelGame.Core
         public static InspectionReport Inspect(Job job, CodeEdition edition, IEnumerable<Rule> rules = null)
         {
             var report = new InspectionReport { Edition = edition };
-            foreach (var rule in (rules ?? (job.IsDeviceJob ? DeviceRules.All : Rule.Level1)).Where(r => r.AppliesTo(edition)))
+            foreach (var rule in (rules ?? (job.IsRoughJob ? RoughRules.All : job.IsDeviceJob ? DeviceRules.All : Rule.Level1)).Where(r => r.AppliesTo(edition)))
             {
                 report.RulesChecked++;
                 string section = rule.Sections[edition];
@@ -371,7 +371,7 @@ namespace PanelGame.Core
                     {
                         RuleId = rule.Id,
                         Title = rule.Title,
-                        Section = section.StartsWith("work") ? "Work order" : "NEC " + section,
+                        Section = section.StartsWith("work") ? "Work order" : section.StartsWith("IRC") ? section : "NEC " + section,
                         Message = msg,
                     });
             }

@@ -32,6 +32,7 @@ namespace PanelGame
                 sb.Append(c.Id).Append(':').Append(t?.Id).Append(t != null && t.Torqued ? "T" : t != null && t.Snug ? "S" : "").Append(c.Reidentified ? "R" : "").Append(c.Capped ? "C" : "").Append(';');
             }
             sb.Append(BoxFingerprint());
+            sb.Append(RoughFingerprint());
             return sb.ToString();
         }
         bool firstTry;
@@ -167,6 +168,7 @@ namespace PanelGame
         }
 
         bool CanFinish => job.IsRepair ? lastPayout == null && RepairBlocker() == null
+            : job.IsRoughJob ? lastPayout == null && RoughBlocker() == null
             : job.IsDeviceJob ? lastPayout == null && DeviceBlocker() == null
             : lastPayout == null && approved && powered && NewCircuitOn && lastPower != null && lastPower.Satisfied;
 
@@ -174,6 +176,7 @@ namespace PanelGame
         string FinishBlocker()
         {
             if (job.IsRepair) return RepairBlocker();
+            if (job.IsRoughJob) return RoughBlocker();
             if (job.IsDeviceJob) return DeviceBlocker();
             if (lastPayout != null) return "You've been paid for this job. Pick the next work order.";
             if (job.NewBreakerSlot == null)
@@ -207,6 +210,7 @@ namespace PanelGame
         {
             if (job.Box != null) RebuildBoxRig();   // counts the connectors you used, so they come off the truck
             lastPayout = job.IsRepair ? profile.CompleteRepair(job, diagnosed, zaps == 0, profile.Fatigue.Minutes)
+                       : job.IsRoughJob ? profile.CompleteJob(job, firstTry, null, profile.Fatigue.Minutes)   // no power until trim-out
                        : job.IsDeviceJob ? profile.CompleteJob(job, firstTry, new EnergizeResult { LightOn = true }, profile.Fatigue.Minutes)
                        : profile.CompleteJob(job, firstTry, lastPower, profile.Fatigue.Minutes);
             if (zaps > 0)

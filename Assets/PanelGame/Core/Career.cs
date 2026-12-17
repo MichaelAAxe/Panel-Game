@@ -14,7 +14,9 @@ namespace PanelGame.Core
 
     public enum ToolBranch { HandTools, WirePrep, Testing, PowerTools, ConduitService, RoughIn }
 
-    public enum WorkAction { PickUp, InstallBreaker, RemoveBreaker, PullCable, InstallConnector, LandWire, Snug, Torque, BondScrew, Test }
+    public enum WorkAction { PickUp, InstallBreaker, RemoveBreaker, PullCable, InstallConnector, LandWire, Snug, Torque, BondScrew, Test,
+        // rough-in (v0.5)
+        Drill, MountBox, Staple, NailPlate, MakeUp, PullRun }
 
     // ================= tool tree =================
 
@@ -60,17 +62,17 @@ namespace PanelGame.Core
             T("ohmline-multimeter", "Ohmline digital multimeter", "Ohmline", ToolBranch.Testing, 2, 150, "Reads to a tenth of a volt and beeps for continuity, so small voltage drops across a bad connection show up.", true),
             T("ohmline-clamp", "Ohmline clamp meter", "Ohmline", ToolBranch.Testing, 3, 260, "Clamp it around any conductor to read the amps on it, and see your circuit's amps in the power test.", true, Skill.Troubleshooting, 2),
 
-            T("ironside-drill", "Ironside corded drill", "Ironside", ToolBranch.PowerTools, 1, 0, "Drilling and mounting (later levels).", false),
-            T("torvik-drill-impact", "Torvik cordless drill and impact driver", "Torvik", ToolBranch.PowerTools, 2, 220, "Faster drilling and mounting, and drives box screws (later levels).", false),
-            T("torvik-right-angle", "Torvik right-angle drill", "Torvik", ToolBranch.PowerTools, 3, 380, "Bores through studs and joists between the framing, where a regular drill won't fit (rough-in jobs, later levels).", false, Skill.Speed, 2),
+            T("ironside-drill", "Ironside corded drill", "Ironside", ToolBranch.PowerTools, 1, 0, "Bores studs on rough-in jobs. Slow, and awkward between studs 16 in apart.", true),
+            T("torvik-drill-impact", "Torvik cordless drill and impact driver", "Torvik", ToolBranch.PowerTools, 2, 220, "Bores a third faster than the corded drill, and the impact screws boxes up faster than nailing.", true),
+            T("torvik-right-angle", "Torvik right-angle drill", "Torvik", ToolBranch.PowerTools, 3, 380, "Fits between the studs: bores holes in half the time and effort.", true, Skill.Speed, 2),
 
             T("bendrite-fish-ko", "Bendrite fish tape and manual knockout punch", "Bendrite", ToolBranch.ConduitService, 1, 90, "Fish cable through finished walls, punch new knockouts (later levels).", false),
             T("bendrite-benders", "Bendrite hand benders and hydraulic knockout set", "Bendrite", ToolBranch.ConduitService, 2, 650, "Conduit work for outdoor runs, subpanels and services (later levels).", false, Skill.Workmanship, 2),
             T("torvik-cutter", "Torvik cordless cable cutter and bandsaw", "Torvik", ToolBranch.ConduitService, 3, 400, "Cuts service and feeder cable and conduit for upgrade jobs (later levels).", false, Skill.Speed, 2),
 
-            T("ironside-spade-hammer", "Ironside spade bits and claw hammer", "Ironside", ToolBranch.RoughIn, 1, 0, "Drill holes through studs for Romex and nail up boxes (rough-in jobs, later levels).", false),
-            T("kestrel-stapler", "Kestrel cable staple gun", "Kestrel", ToolBranch.RoughIn, 2, 65, "Staples Romex to the framing fast, without crushing the jacket (later levels).", false),
-            T("kestrel-holesaw", "Kestrel hole saw kit and auger bits", "Kestrel", ToolBranch.RoughIn, 3, 160, "Clean holes for bigger cable and conduit, and old-work boxes (later levels).", false, Skill.Workmanship, 1),
+            T("ironside-spade-hammer", "Ironside spade bits (3/4, 1 and 1-1/4 in) and claw hammer", "Ironside", ToolBranch.RoughIn, 1, 0, "Bore studs for Romex, nail up boxes, drive staples and nail plates. A tired swing can crush a cable's jacket.", true),
+            T("kestrel-stapler", "Kestrel cable staple gun", "Kestrel", ToolBranch.RoughIn, 2, 65, "Staples Romex to the framing twice as fast, and never crushes the jacket.", true),
+            T("kestrel-holesaw", "Kestrel hole saw kit and auger bits", "Kestrel", ToolBranch.RoughIn, 3, 160, "A 7/8 in auger bit bores clean holes faster than a spade bit, and a 2 in hole saw for conduit and big bundles.", true, Skill.Workmanship, 1),
         };
 
         static ToolDef T(string id, string name, string brand, ToolBranch branch, int tier, int price, string effect, bool active, Skill? req = null, int lvl = 0) =>
@@ -126,6 +128,12 @@ namespace PanelGame.Core
             WorkAction.LandWire => (3, 3),
             WorkAction.Snug => (1.5, 1),
             WorkAction.Torque => (2.5, 2),
+            WorkAction.Drill => (1.2, 1),
+            WorkAction.MountBox => (1.5, 2),
+            WorkAction.Staple => (0.4, 0),
+            WorkAction.NailPlate => (0.5, 1),
+            WorkAction.MakeUp => (2.5, 4),
+            WorkAction.PullRun => (4, 5),
             _ => (2, 2),
         };
 
@@ -152,6 +160,11 @@ namespace PanelGame.Core
             {
                 if ((a == WorkAction.Snug || a == WorkAction.Torque || a == WorkAction.BondScrew) && p.Has("kestrel-drivers")) mult *= 0.75;
                 if (a == WorkAction.LandWire && p.Has("wirewell-auto-stripper")) mult *= 0.6;
+                if (a == WorkAction.Drill) mult *= p.Has("torvik-right-angle") ? 0.5 : p.Has("torvik-drill-impact") ? 0.7 : 1;
+                if (a == WorkAction.MountBox && p.Has("torvik-drill-impact")) mult *= 0.7;
+                if (a == WorkAction.Staple && p.Has("kestrel-stapler")) mult *= 0.5;
+                if (a == WorkAction.MakeUp && p.Has("wirewell-auto-stripper")) mult *= 0.7;
+                if (a == WorkAction.PullRun && p.Truck != null && p.Truck.Has("reelrack")) mult *= 0.8;
             }
             double stamina = 1 - 0.08 * (p?.Level(Skill.Safety) ?? 0);
             double speed = 1 - 0.08 * (p?.Level(Skill.Speed) ?? 0);
@@ -219,6 +232,8 @@ namespace PanelGame.Core
         public Truck Truck = Truck.Starter();
         /// <summary>The van got the v0.4 device kit (new vans come with it).</summary>
         public bool DeviceKit = true;
+        /// <summary>The van got the v0.5 rough-in kit: boxes, staples, nail plates and some 14/3 (new vans come with it).</summary>
+        public bool RoughKit = true;
         /// <summary>What you owe on your supply house account.</summary>
         public int Account;
 
@@ -369,11 +384,12 @@ namespace PanelGame.Core
             pay.Notes.AddRange(Truck.UseJobMaterials(job));
             if (firstTry) pay.Lines.Add(("Passed inspection on the first call", 50));
             if (power != null && power.Safe) pay.Lines.Add((job.IsDeviceJob ? "Tested it and it works" : "Safe power test", 25));
+            if (job.IsRoughJob) pay.Lines.Add(("Rough inspection passed: ready for drywall", 25));
             if (minutes <= 60) pay.Lines.Add(("Finished in under an hour", 30));
             int tip = 10 * Level(Skill.CustomerRelations) + 5 * Level(Skill.Workmanship);
             if (tip > 0) pay.Lines.Add(("Tip for neat work and good service", tip));
 
-            pay.Xp = 100 + (firstTry ? 50 : 0) + (power != null && power.Safe ? 25 : 0);
+            pay.Xp = 100 + (firstTry ? 50 : 0) + (power != null && power.Safe || job.IsRoughJob ? 25 : 0);
             pay.SkillPoints = 1;
             PayAccount(pay);
 
@@ -451,6 +467,7 @@ namespace PanelGame.Core
             sb.Append("truckup=").Append(string.Join(",", Truck.Upgrades)).Append('\n');
             sb.Append("account=").Append(Account).Append('\n');
             sb.Append("devkit=").Append(DeviceKit ? 1 : 0).Append('\n');
+            sb.Append("roughkit=").Append(RoughKit ? 1 : 0).Append('\n');
             return sb.ToString();
         }
 
@@ -459,6 +476,7 @@ namespace PanelGame.Core
             var p = new Profile();
             if (string.IsNullOrEmpty(text)) return p;
             p.DeviceKit = false;
+            p.RoughKit = false;
             bool sawTruck = false;
             foreach (var line in text.Split('\n'))
             {
@@ -488,13 +506,16 @@ namespace PanelGame.Core
                     // saves from before v0.3 have no truck line and keep the starter van
                     case "truck": p.Truck.ParseStock(v); sawTruck = true; break;
                     case "devkit": p.DeviceKit = n > 0; break;
+                    case "roughkit": p.RoughKit = n > 0; break;
                     case "truckup": p.Truck.ParseUpgrades(v); break;
                     case "account": p.Account = Math.Max(0, n); break;
                 }
             }
             // saves from before v0.4: the van gets its device kit once (a save with no truck line has the starter van, kit included)
-            if (!sawTruck) p.DeviceKit = true;
+            if (!sawTruck) { p.DeviceKit = true; p.RoughKit = true; }
             if (!p.DeviceKit) { Truck.AddDeviceKit(p.Truck); p.DeviceKit = true; }
+            // saves from before v0.5: the rough-in kit, once
+            if (!p.RoughKit) { Truck.AddRoughKit(p.Truck); p.RoughKit = true; }
             return p;
         }
     }

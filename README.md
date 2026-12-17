@@ -1,6 +1,6 @@
-# Panel wiring game: prototype (v0.4)
+# Panel wiring game: prototype (v0.5)
 
-An electrician game built on the US NEC and real US materials. Add new circuits to a lived-in house's 200 A panel and pass the inspector, swap receptacles, GFCIs and switches out in the house, or take service calls where something in the house is really wrong and track it down with your meter. Electricity is simulated for real: current goes out on the hot and comes back on the neutral (or, when something's wrong, the ground), so every meter reading is the real one.
+An electrician game built on the US NEC and real US materials. Add new circuits to a lived-in house's 200 A panel and pass the inspector, swap receptacles, GFCIs and switches out in the house, rough in a new addition's open walls (bore studs, nail up boxes, pull and staple Romex), or take service calls where something in the house is really wrong and track it down with your meter. Electricity is simulated for real: current goes out on the hot and comes back on the neutral (or, when something's wrong, the ground), so every meter reading is the real one.
 
 See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
 
@@ -26,6 +26,7 @@ You're standing in the owner's garage in first person, facing the panel. Your to
 | V | Switch to the inspect camera (right-drag to orbit, scroll to zoom) and back. Standing at a device job's box, V gets you up close to it |
 | M | Switch the multimeter between volts and ohms (while you hold it) |
 | I | Call the inspector |
+| R | Rough-in jobs: change the drill bit (drill in hand) or a box's depth gauge (box in hand) |
 | T | Truck screen: what's on the van, the supply house, van upgrades, tool tree |
 | B | Pop a Buzz pouch |
 | C | Career screen |
@@ -49,6 +50,16 @@ You start at the panel. The folding table to the right starts empty: walk out th
 - Switch the code era between the 2026 NEC and the 2023 NEC at the top left.
   - 2026 NEC: an outdoor emergency service disconnect feeds this panel, so it is a feeder panel. Take out the green bonding screw with a flat screwdriver and keep grounds off the neutral bar.
   - 2023 NEC: this panel is the service disconnect. Leave the bonding screw in.
+
+## Rough-in jobs
+
+Some work orders are a rough-in: the new bonus room behind the garage is framed with its walls open, through a doorway cut in the panel wall left of the panel. Bring coils of Romex, stacks of new-work boxes and cartons of staples, nail plates and wire nuts in from the van: they go on the bonus room floor.
+
+- The orange outlines are the builder's marks. Take a box from a stack and click its mark; R sets how far the box sticks out past the studs (match the drywall).
+- Drill: click a stud to bore it, Shift-click another stud on the same wall to bore the whole row. Bore a top plate to get up into the attic. R changes the bit.
+- Coil in hand: click the box (or the panel's can) the cable starts from, any holes you want it to go through, then where it ends.
+- Hammer: staple a cable, nail a plate over a hole that's too close to the face, pry a box off. The staple gun is faster and never crushes a jacket.
+- Empty hand on a box: make it up. Then call the inspector for the rough inspection.
 
 ## The house
 

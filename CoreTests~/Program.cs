@@ -361,9 +361,10 @@ static class Program
         var job = Solve(Levels.Scenario.Bedroom, 3, CodeEdition.NEC2026, "nm14-3");
         var q = new Profile { Money = 0, Account = 100 };
         q.Truck.Add("nm14-3", 250);
+        int had = q.Truck.Count("nm14-3");   // the starter's rough-in kit carries a short coil of 14/3 too
         int feet = job.CableFeet;
         var pay = q.CompleteJob(job, true, Simulator.Energize(job), 45);
-        Check(q.Truck.Count("nm14-3") == 250 - feet && q.Truck.Count("vl15afci") == 1 && q.Truck.Count("nmc38") == 24 && q.Truck.Count("wirenut") == 99,
+        Check(q.Truck.Count("nm14-3") == had - feet && q.Truck.Count("vl15afci") == 1 && q.Truck.Count("nmc38") == 24 && q.Truck.Count("wirenut") == 99,
             "payday takes the breaker, the feet pulled, a connector and a wire nut off the truck");
         Check(pay.Notes.Count == 4 && q.Account == 0 && pay.Lines.Any(l => l.what.Contains("account") && l.dollars == -100), "the payday lists what was used and pays off the account");
 
@@ -561,6 +562,219 @@ static class Program
     }
 
     static bool Works(Job j) => BoxCheck.NotWorking(j, BoxCheck.Live(j), true).Count == 0;
+
+    // ================= rough-in (v0.5) =================
+
+    /// Staples a cable near both ends and every meter or so along the framing.
+    static void StapleAlong(RoughSite s, Pull p)
+    {
+        s.Staple(p, 0.1, false);
+        s.Staple(p, p.Length - 0.1, false);
+        foreach (var g in p.Path.Where(g => g.Along))
+            for (double x = g.S0 + 0.05; x < g.S1 - 0.02; x += 1.0) s.Staple(p, x, false);
+    }
+
+    /// Roughs in the receptacle circuit the right way: boxes set out for 1/2 in drywall, a row of 3/4 in holes about a foot
+    /// above the boxes all the way around, the chain pulled box to box from the panel, stapled, made up.
+    static void RoughReceptacles(RoughSite s, string cable = "nm12-2")
+    {
+        foreach (var p in s.Plan.Where(p => p.Circuit == "rec")) Check0(s.Mount(p, RoughBoxes.Get("nb1g18"), 0.5) != null);
+        foreach (var w in s.Walls) foreach (var m in w.Studs.ToList()) if (s.WhyCantDrill(m, 0.8, 0.75) == null) s.Drill(m, 0.8, 0.75, "3/4 in spade bit");
+        object prev = s.Panel;
+        foreach (var id in new[] { "R1", "R2", "R3", "R4", "R5", "R6" })
+        {
+            var b = s.Box(id);
+            var route = s.Route(prev, b, null, out string why);
+            if (route == null) throw new Exception("no route to " + id + ": " + why);
+            Check0(s.AddPull(C(cable), route) != null);
+            prev = b;
+        }
+        foreach (var p in s.Pulls) StapleAlong(s, p);
+        foreach (var b in s.Boxes) s.MakeUp(b);
+    }
+
+    /// Roughs in the fan and light: a 2-gang switch box and a fan box, a 14/2 home run above the panel into the switch box,
+    /// 14/3 up through the top plate and over the joists to the fan box.
+    static void RoughFan(RoughSite s, string legCable = "nm14-3", string fanBox = "nbfan", string switchBox = "nb2g")
+    {
+        var south = s.Wall("S");
+        Check0(s.Mount(s.Planned("S1"), RoughBoxes.Get(switchBox), 0.5) != null);
+        Check0(s.Mount(s.Planned("F1"), RoughBoxes.Get(fanBox), 0.625) != null);
+        var s1 = s.Box("S1");
+        double a1 = s1.Plan.Member.A;
+        foreach (var m in south.Studs.Where(m => m.A > a1 + 0.05 && m.A < s.Panel.Can.A0).ToList()) Check0(s.Drill(m, 2.0, 0.75, "3/4 in spade bit") != null);
+        Check0(s.Drill(south.TopPlate, a1 + 0.065, 0.75, "3/4 in spade bit") != null);
+        var home = s.Route(s.Panel, s1, null, out string why1);
+        if (home == null) throw new Exception("no home run route: " + why1);
+        Check0(s.AddPull(C("nm14-2"), home) != null);
+        var leg = s.Route(s1, s.Box("F1"), null, out string why2);
+        if (leg == null) throw new Exception("no fan route: " + why2);
+        Check0(s.AddPull(C(legCable), leg) != null);
+        foreach (var p in s.Pulls.Where(p => p.Boxes.Any(b => b.Plan.Circuit == "light"))) StapleAlong(s, p);
+        foreach (var b in s.Boxes.Where(b => b.Plan.Circuit == "light")) s.MakeUp(b);
+    }
+
+    static Job RoughJob(Levels.Scenario sc) => Levels.Scrambled(CodeEdition.NEC2026, 7, sc);
+    static bool Fails(Job j, string rule) => Inspector.Inspect(j, CodeEdition.NEC2026).Violations.Any(v => v.RuleId == rule);
+    static bool Clean(Job j) => Inspector.Inspect(j, CodeEdition.NEC2026).Passed;
+
+    static void RoughIn()
+    {
+        var s = RoughSites.BonusRoom(true, true);
+        var south = s.Wall("S"); var north = s.Wall("N");
+        Check(s.Walls.Count == 4 && s.Walls.All(w => w.Studs.Count() > 8) && s.Joists.Count > 12, "bonus room: four framed walls and ceiling joists");
+        Check(south.Studs.Count(m => m.Kind == MemberKind.King) == 2 && south.Studs.Count(m => m.Kind == MemberKind.Jack) == 2 && south.Studs.Any(m => m.Kind == MemberKind.Cripple),
+            "the doorway is framed with kings, jacks and cripples over the header");
+        Check(north.Studs.Count(m => m.Kind == MemberKind.Cripple && m.Y1 < 1) >= 2, "cripples hold up the window's sill");
+        Check(south.BayAt(-1.5 - south.X0, 0.8) == null, "no cable can cross the doorway");
+        string below = south.BayAt(0.1 - south.X0, 0.8), above = south.BayAt(0.1 - south.X0, 2.0);
+        Check(below != null && above != null && below != above, "the panel's can splits its bay into above and below");
+        Check(s.SpacesOf(s.Panel).Count == 2, "home runs come into the can from above or below");
+        var panelStud = south.Studs.First(m => Math.Abs(m.A - (0.215 - south.X0)) < 0.01);
+        Check(s.WhyCantDrill(panelStud, 1.4, 0.75) != null && s.WhyCantDrill(panelStud, 2.0, 0.75) == null, "you can't bore the panel's stud where the can is");
+        Check(s.WhyCantDrill(south.TopPlate, south.Studs.First(m => m.Kind == MemberKind.Stud && !m.End).A, 0.75) != null, "you can't bore the top plate right over a stud");
+        var corner = s.Wall("W").Studs.Last();
+        var ch = s.Drill(corner, 0.8, 0.75, "3/4 in spade bit");
+        Check(ch != null && ch.SpaceA.StartsWith("W|") && ch.SpaceB.StartsWith("S|"), "boring a corner stud goes through into the next wall");
+
+        // ---- the receptacle circuit, done right ----
+        var j = RoughJob(Levels.Scenario.RoughReceptacles);
+        Check(j.IsRoughJob && !j.IsDeviceJob && j.Rough.Plan.Count == 6 && j.Rough.Circuits.Count == 1, "rough-in work order: six receptacle boxes on one circuit");
+        Check(Fails(j, "rough-boxes-set") && !Inspector.Inspect(j, CodeEdition.NEC2026).Passed, "the inspector won't pass an empty room");
+        var r = j.Rough;
+        RoughReceptacles(r);
+        var report = Inspector.Inspect(j, CodeEdition.NEC2026);
+        Check(report.Passed, "receptacles daisy-chained from the panel, stapled and made up pass the rough inspection" +
+            (report.Passed ? "" : ": " + string.Join(" | ", report.Violations.Select(v => v.Message))));
+        Check(r.Pulls.Count == 6 && r.Pulls.Count(p => p.HomeRun) == 1, "one home run, five box-to-box cables");
+        var feet = r.CableFeet()["nm12-2"];
+        Check(feet > 50 && feet < 120, $"the chain takes a believable amount of 12/2 ({feet} ft)");
+        Check(r.Pulls.All(p => p.Holes.All(h => h.Member.Wall != null && !h.Member.IsPlate)), "the chain stays in the walls, through the studs");
+
+        // ---- what the inspector writes up ----
+        var p1 = r.Pulls.First(p => p.HomeRun);
+        var nearBox = p1.Staples.Max();
+        r.PullStaple(p1, nearBox);
+        Check(Fails(j, "rough-secured"), "no staple within 8 in of a single-gang box: written up");
+        r.Staple(p1, nearBox, false);
+        Check(Clean(j), "staple it back: clean");
+
+        r.Staple(p1, p1.Length / 2 > 0.4 ? 0.2 : 0.15, true);
+        Check(Fails(j, "rough-damage"), "a staple that crushed the jacket: the cable has to be replaced");
+        p1.Crushed.Clear();
+
+        var box1 = r.Box("R1");
+        box1.SetOutIn = 0;
+        Check(Fails(j, "rough-flush"), "a box nailed flush with the studs ends up 1/2 in behind the drywall (314.20)");
+        box1.SetOutIn = 0.5;
+
+        r.Boxes[2].MadeUp = false;
+        Check(Fails(j, "rough-made-up"), "a box that isn't made up: written up");
+        r.MakeUp(r.Boxes[2]);
+
+        // a 1-1/4 in hole leaves too little wood: a nail plate fixes it
+        var mid = r.Pulls.First(p => p.Holes.Any(h => !h.Member.End && h.Member.Wall.Id == "E"));
+        var hole = mid.Holes.First(h => !h.Member.End && h.Member.Wall.Id == "E");
+        hole.DiaIn = 1.25;
+        Check(!hole.NeedsPlate && Math.Abs(hole.EdgeIn - 2.125) < 1e-9, "a 1-1/4 in hole in a 2x6 still leaves 2-1/8 in of wood: no nail plate needed");
+        hole.DiaIn = 0.75;
+        var sHole = r.Pulls.SelectMany(p => p.Holes).First(h => h.Member.Wall.Id == "S" && !h.Member.End);
+        sHole.DiaIn = 1.25;
+        Check(Fails(j, "rough-bored"), "a 1-1/4 in hole in a 2x4 leaves 1-1/8 in of wood: written up without a nail plate (300.4(A)(1))");
+        r.PutPlate(sHole);
+        Check(!Fails(j, "rough-bored"), "a steel nail plate over it fixes that");
+        sHole.DiaIn = 2.0;
+        Check(Fails(j, "rough-framing"), "a 2 in hole saw through a bearing 2x4 is too big for the stud");
+        sHole.DiaIn = 0.75; sHole.NailPlate = false;
+        Check(Clean(j), "back to clean");
+
+        // too many cables in a small box
+        var r1 = r.Box("R1"); var r6 = r.Box("R6");
+        var extra = r.Route(r1, r6, null, out _);
+        Check(extra != null, "a third cable can be routed into R1");
+        var x = r.AddPull(C("nm12-2"), extra);
+        Check(Fails(j, "rough-fill") && Fails(j, "rough-circuits"), "three 12/2 into an 18 cu in box is overfilled, and it makes a loop");
+        r.RemovePull(x);
+        foreach (var b in r.Boxes.Where(b => !b.MadeUp)) r.MakeUp(b);
+        Check(r.ScrapFeet["nm12-2"] > 0, "a cable pulled back out is scrap");
+
+        // wrong wire size on the 20 A circuit
+        var j2 = RoughJob(Levels.Scenario.RoughReceptacles);
+        RoughReceptacles(j2.Rough, "nm14-2");
+        Check(Fails(j2, "rough-wire-size"), "14/2 on the 20 A receptacle circuit: written up (240.4(D))");
+
+        // a second home run
+        var j3 = RoughJob(Levels.Scenario.RoughReceptacles);
+        RoughReceptacles(j3.Rough);
+        var r3 = j3.Rough;
+        var r6b = r3.Box("R6");
+        var again = r3.Route(r3.Panel, r6b, null, out _);
+        if (again != null) r3.AddPull(C("nm12-2"), again);
+        Check(again == null || Fails(j3, "rough-circuits"), "two home runs on one circuit: written up");
+
+        // steering: R6 to R1 the long way round on purpose, through a hole you pick on the north wall
+        var viaN = r.Holes.First(h => h.Member.Wall.Id == "N" && !h.Member.End);
+        var steered = r.Route(r.Box("R6"), r.Box("R1"), new[] { viaN }, out string steerWhy);
+        Check(steered != null && steered.Contains(viaN) && steered.OfType<Hole>().Any(h => h.Member.Wall.Id == "E"),
+            "you can steer a cable through a hole you pick (the long way round the room) " + steerWhy);
+        var bare = RoughSites.BonusRoom(true, false);
+        foreach (var p in bare.Plan) bare.Mount(p, RoughBoxes.Get("nb1g18"), 0.5);
+        Check(bare.Route(bare.Box("R1"), bare.Box("R2"), null, out string noWay) == null && noWay.Contains("bore"), "no holes bored: no way through, and it says why");
+
+        // ---- the fan and light ----
+        var jf = RoughJob(Levels.Scenario.RoughFan);
+        RoughFan(jf.Rough);
+        var rf = Inspector.Inspect(jf, CodeEdition.NEC2026);
+        Check(rf.Passed, "fan and light: 14/2 home run into the 2-gang switch box, 14/3 over the joists to a fan box, pass" +
+            (rf.Passed ? "" : ": " + string.Join(" | ", rf.Violations.Select(v => v.Message))));
+        var fanLeg = jf.Rough.Pulls.First(p => !p.HomeRun);
+        Check(fanLeg.Holes.Any(h => h.Member.IsPlate) && fanLeg.Path.Any(g => g.A.Y > jf.Rough.CeilingY + 0.1), "the 14/3 goes up through the top plate and over the joists");
+        Check(jf.Rough.Pulls.First(p => p.HomeRun).Path.Max(g => g.A.Y) > 1.85, "the home run comes into the top of the can");
+        var (need, have, _) = jf.Rough.Fill(jf.Rough.Box("S1"));
+        Check(Math.Abs(need - 22) < 0.01 && have == 32, "switch box fill: 5 conductors + grounds + two yokes + clamps = 11 x 2.0 = 22 cu in");
+
+        var jf2 = RoughJob(Levels.Scenario.RoughFan);
+        RoughFan(jf2.Rough, legCable: "nm14-2");
+        Check(Fails(jf2, "rough-three-wire"), "14/2 up to the fan: no separate switched hots for the fan and light");
+        var jf3 = RoughJob(Levels.Scenario.RoughFan);
+        RoughFan(jf3.Rough, fanBox: "nbround");
+        Check(Fails(jf3, "rough-fan-box"), "a plain round box can't hold a fan (314.27(C))");
+        var jf4 = RoughJob(Levels.Scenario.RoughFan);
+        RoughFan(jf4.Rough, switchBox: "nb1g18");
+        Check(Fails(jf4, "rough-gangs") && Fails(jf4, "rough-fill"), "two switches in a 1-gang box: wrong box, and overfilled");
+        var jf5 = RoughJob(Levels.Scenario.RoughFan);
+        RoughFan(jf5.Rough);
+        var fl = jf5.Rough.Pulls.First(p => !p.HomeRun);
+        foreach (var st in fl.Staples.Where(v => v > 0.4 && v < fl.Length - 0.4).ToList()) jf5.Rough.PullStaple(fl, st);
+        Check(Fails(jf5, "rough-support"), "the 14/3 across the attic without staples: more than 4-1/2 ft unsupported");
+
+        // ---- the whole room and the truck ----
+        var jr = RoughJob(Levels.Scenario.RoughRoom);
+        RoughReceptacles(jr.Rough); RoughFan(jr.Rough);
+        var rr = Inspector.Inspect(jr, CodeEdition.NEC2026);
+        Check(rr.Passed && jr.Rough.Circuits.Count == 2, "whole room: two circuits, both pass" + (rr.Passed ? "" : ": " + string.Join(" | ", rr.Violations.Select(v => v.Message))));
+        var t = PanelGame.Core.Truck.Starter();
+        int boxesBefore = t.Count("nb1g18"), feetBefore = t.Count("nm12-2"), staplesBefore = t.Count("staples");
+        var used = t.UseJobMaterials(jr);
+        Check(t.Count("nb1g18") == boxesBefore - 6 && t.Count("nm12-2") < feetBefore && t.Count("staples") < staplesBefore && t.Count("nbfan") == 1,
+            "payday takes the boxes, the cable, the staples and the fan box off the truck");
+        Check(jr.MaterialCost > 30 && jr.MaterialCost < 200, $"rough-in materials cost about what they should (${jr.MaterialCost})");
+        var old = new Profile(); var text = old.Serialize().Replace("roughkit=1", "roughkit=0");
+        var back = Profile.Deserialize(text);
+        Check(back.Truck.Count("nbfan") == old.Truck.Count("nbfan") + 2 && Profile.Deserialize(back.Serialize()).Truck.Count("nbfan") == back.Truck.Count("nbfan"),
+            "an older save gets the rough-in kit once");
+        Check(Levels.Scrambled(CodeEdition.NEC2023, 11, Levels.Scenario.RoughRoom).Title.StartsWith("Rough-in"), "rough-in work orders are titled as such");
+
+        // a king stud and its jack are nailed together: one hole goes through both
+        var sd = RoughSites.BonusRoom(true, false);
+        var east = sd.Wall("E");
+        var king = east.Studs.First(m => m.Kind == MemberKind.King);
+        var jack = east.Studs.First(m => m.Kind == MemberKind.Jack && System.Math.Abs(m.A - king.A) < Framing.Thick + 0.001);
+        Check(east.StackAt(king, 0.8).Count == 2 && east.StackAt(king, 2.3).Count == 1, "the king and jack are doubled up below the header, the king alone above it");
+        var kh = sd.Drill(king, 0.8, 0.75, "3/4 in spade bit");
+        Check(kh != null && kh.SpaceA != null && kh.SpaceB != null && kh.SpaceA != kh.SpaceB, "boring a king stud beside its jack goes through both, bay to bay");
+        Check(sd.WhyCantDrill(jack, 0.8, 0.75) != null && sd.WhyCantDrill(jack, 0.8, 0.75).Contains("doubled"), "and the jack behind it already has that hole");
+    }
 
     static void DeviceJobs()
     {
@@ -918,6 +1132,7 @@ static class Program
         Electricity();
         Truck();
         DeviceJobs();
+        RoughIn();
 
         // ---- career ----
         var p = new Profile();

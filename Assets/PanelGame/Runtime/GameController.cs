@@ -125,7 +125,7 @@ namespace PanelGame
             key.shadowBias = 0.002f;
             key.shadowNormalBias = 0.02f;
             key.shadowStrength = 0.75f;
-            key.cullingMask = ~HouseLayers;   // the house rooms have their own ceiling lights
+            key.cullingMask = ~(HouseLayers | AdditionMask);   // the house rooms and the bonus room have their own lights
 
             var fill = new GameObject("Fill light").AddComponent<Light>();
             fill.type = LightType.Point;
@@ -133,7 +133,7 @@ namespace PanelGame
             fill.intensity = 0.6f;
             fill.color = new Color(0.85f, 0.9f, 1f);
             fill.transform.position = new Vector3(-0.4f, -0.2f, -0.8f);
-            fill.cullingMask = ~HouseLayers;
+            fill.cullingMask = ~(HouseLayers | AdditionMask);
 
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
             RenderSettings.ambientSkyColor = new Color(0.55f, 0.55f, 0.58f);
@@ -149,7 +149,7 @@ namespace PanelGame
                 jobAvoid = job?.Scenario;
                 jobSeed = System.Environment.TickCount ^ (profile.JobsDone * 7919);
                 // whatever was left on the table goes back on the truck
-                tableBreakers.Clear(); tableCables.Clear(); tableBags.Clear(); tableDevices.Clear();
+                tableBreakers.Clear(); tableCables.Clear(); tableBags.Clear(); tableDevices.Clear(); tableBoxes.Clear();
             }
             if (boxView) { boxView = false; walkMode = true; cam.fieldOfView = fpFov; }   // the last job's box is gone
             removedOld = null;
@@ -168,6 +168,8 @@ namespace PanelGame
             ResetLevers();
             Say(job.IsRepair
                 ? $"Service call. The owner says: {job.Complaint} The house is live. Your meter, pen and screwdrivers are on your belt."
+                : job.IsRoughJob
+                ? "Rough-in: the new bonus room behind the garage is framed, and its doorway is cut in the panel wall, left of the panel. Bring Romex, boxes, staples and nail plates in from your van (T beside it). Your drill and hammer are on your belt."
                 : job.IsDeviceJob
                 ? (job.Box.Place == BoxPlace.Disconnect
                     ? "Device work: the water heater's junction box is on the garage wall, left of the panel. Bring the disconnect in from your van (T beside it): it goes in a bucket by the water heater. Kill the circuit at the panel before you open anything."
@@ -179,6 +181,7 @@ namespace PanelGame
             root = new GameObject("Panel").transform;
             job.CableRun = false;   // the Romex is still on the table
             BuildRoom();
+            BuildAddition();        // a rough-in job: the framed bonus room behind the garage (RoughWork.cs)
             ResetPlayer();
             SetUpBoxSite();         // a device job: open up its box in the house (before the bucket goes beside it)
             BuildWorkspace();
@@ -287,12 +290,17 @@ namespace PanelGame
         void BuildRoom()
         {
             M.Make();
-            // garage wall: drywall with the panel recessed between two studs
-            var wall = Box("Drywall", new Vector3(0, FloorY + 1.375f, 0.062f), new Vector3(6f, 2.75f, 0.012f), M.Drywall);
-            wall.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            NoCollider(wall);
-            foreach (float x in new[] { -0.215f, 0.215f })
-                NoCollider(Box("Stud", new Vector3(x, FloorY + 1.375f, 0.11f), new Vector3(0.038f, 2.75f, 0.089f), M.Stud));
+            // garage wall: drywall with the panel recessed between two studs. On a rough-in job a doorway is cut in it for
+            // the bonus room, and the wall's framing is built with the addition (RoughWork.cs)
+            if (job.IsRoughJob) BuildGarageWallWithDoor();
+            else
+            {
+                var wall = Box("Drywall", new Vector3(0, FloorY + 1.375f, 0.062f), new Vector3(6f, 2.75f, 0.012f), M.Drywall);
+                wall.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                NoCollider(wall);
+                foreach (float x in new[] { -0.215f, 0.215f })
+                    NoCollider(Box("Stud", new Vector3(x, FloorY + 1.375f, 0.11f), new Vector3(0.038f, 2.75f, 0.089f), M.Stud));
+            }
             // drywall cut-out edge around the panel
             NoCollider(Box("Trim shadow", new Vector3(0, 0, 0.056f), new Vector3(0.43f, 0.83f, 0.002f), PanelArt.Mat(new Color(0.3f, 0.29f, 0.27f))));
         }
@@ -758,8 +766,8 @@ namespace PanelGame
             else if (job.Split) BuildApplianceReceptacle();
             else if (job.Device == "dishwasher") BuildDishwasherBox();
             else BuildLamp();
-            if (!job.IsRepair && job.Box == null) return;
-            // a service call or a device job has no new circuit, so there's nothing on the wall beside the panel
+            if (!job.IsRepair && job.Box == null && !job.IsRoughJob) return;
+            // a service call, a device job or a rough-in has no new circuit to power, so there's nothing on the wall beside the panel
             for (int i = children; i < root.childCount; i++) root.GetChild(i).gameObject.SetActive(false);
             worldLabels.RemoveRange(labels, worldLabels.Count - labels);
         }
@@ -1084,6 +1092,7 @@ namespace PanelGame
         {
             if (button == 1)
             {
+                if (Site != null && held == null && RoughRightClick()) return;
                 if (held != null) DropHeld();
                 else if (heldItem != null) PutBack();
                 return;
@@ -1104,6 +1113,8 @@ namespace PanelGame
             if (held == null && target as string == "main") { FlipMain(); return; }
             if (held == null && target is LeverRef lr) { FlipLever(lr.Slot); return; }
             // test instruments only touch: they read whatever you click and never change anything
+            // the bonus room on a rough-in job (RoughWork.cs)
+            if (Site != null && RoughClick(target, kind)) return;
             if (kind == HeldKind.Meter) { MeterClick(target); return; }
             if (kind == HeldKind.Pen) { PenClick(target); return; }
             if (kind == HeldKind.Clamp) { ClampClick(target); return; }
@@ -1321,7 +1332,7 @@ namespace PanelGame
             foreach (var h in hits)
             {
                 var c = h.collider.GetComponent<Clickable>();
-                if (c == null && ((1 << h.collider.gameObject.layer) & HouseLayers) != 0) return null;   // a wall is in the way
+                if (c == null && ((1 << h.collider.gameObject.layer) & (HouseLayers | AdditionMask)) != 0) return null;   // a wall is in the way
                 if (c == null || !h.collider.gameObject.activeInHierarchy) continue;
                 if (held != null && c.Target == held) continue; // the held end follows the mouse; look past it
                 lastHit = h.point;   // where a meter probe lands
@@ -1358,7 +1369,8 @@ namespace PanelGame
             approved = lastReport.Passed;
             firstTry = lastReport.Passed && inspectionCalls == 1;
             string xpNote = lastReport.Passed ? AwardInspectionXp() : "";
-            string next = job.IsDeviceJob ? (CanFinish ? " Press F (or Finish job) to get paid." : " Next: " + DeviceBlocker())
+            string next = job.IsRoughJob ? (CanFinish ? " Ready for drywall. Press F (or Finish job) to get paid." : " Next: " + RoughBlocker())
+                : job.IsDeviceJob ? (CanFinish ? " Press F (or Finish job) to get paid." : " Next: " + DeviceBlocker())
                 : CanFinish ? " The day already ran fine: press Finish job and get paid."
                 : powered && NewCircuitOn ? " Flip your breaker off and on to run the day again, then finish the job."
                 : " Turn the main and your breaker on to run the day, then finish the job to get paid.";
@@ -1495,6 +1507,7 @@ namespace PanelGame
 
         string TooltipFor(Clickable c)
         {
+            if (Site != null && RoughTooltip(c.Target) is string rough) return rough;
             if (c.Target is ReceptacleRef rr) return ReceptacleTooltip(rr);
             if (c.Target as string == "charger")
                 return $"Wall charger, current switch at {job.ChargerSetting} A (the owner asked for {job.ChargerRequested} A): click to change";
@@ -1523,7 +1536,8 @@ namespace PanelGame
                 WorldLabel(mainHandle.position + new Vector3(0f, 0.024f, -0.02f), powered ? "MAIN ON" : "MAIN OFF", mainLabel, 110);
             }
             // holding the Romex or a connector: point out where it goes in
-            if (heldItem != null && (heldItem.Kind == HeldKind.Cable || heldItem.Kind == HeldKind.Connector))
+            DrawRoughLabels();
+            if (Site == null && heldItem != null && (heldItem.Kind == HeldKind.Cable || heldItem.Kind == HeldKind.Connector))
             {
                 string hint = heldItem.Kind == HeldKind.Connector
                     ? (job.Cable.ConnectorInstalled ? "Knockout (connector already in)" : "KNOCKOUT: click to install connector")
@@ -1549,6 +1563,7 @@ namespace PanelGame
             bool inHouse = walkMode ? !InGarage : boxView && boxRoom != null;
             if (inHouse && world.z > -4.1f) return;    // garage labels don't show through the house walls
             if (!inHouse && world.z < -4.1f) return;   // nor the house's (the box, your bucket) through the garage wall
+            if (HiddenByAdditionWall(world)) return;   // the bonus room's labels stay on their side of the garage wall
             var sp = cam.WorldToScreenPoint(world);
             if (sp.z < 0 || !cam.pixelRect.Contains(new Vector2(sp.x, sp.y))) return;
             var r = new Rect(sp.x - width / 2, Screen.height - sp.y - 11, width, 22);
@@ -1607,6 +1622,7 @@ namespace PanelGame
             if (GUILayout.Button("Tool belt")) ViewBag();
             if (GUILayout.Button("Van")) ViewVan();
             if (job.IsDeviceJob && GUILayout.Button("Box")) ViewBox();
+            if (job.IsRoughJob && GUILayout.Button("Room")) ViewAddition();
             GUILayout.EndHorizontal();
             if (GUILayout.Button("Truck stock, supply house and upgrades (T)")) OpenTruck(TruckTab.Stock);
             GUILayout.BeginHorizontal();
@@ -1616,7 +1632,8 @@ namespace PanelGame
 
             // the box you're working in (on a service call, once you've found it and opened it up)
             if (job.Box != null && (job.IsDeviceJob || !job.Box.PlateOn)) DrawBoxPanel();
-            if (job.IsDeviceJob)
+            if (job.IsRoughJob) DrawRoughPanel();
+            else if (job.IsDeviceJob)
             {
                 GUILayout.Space(6);
                 GUILayout.Label($"Materials off your truck: ${job.MaterialCost}", wrap);
@@ -1677,6 +1694,7 @@ namespace PanelGame
             bool ran = lastPower != null && lastPower.Satisfied;
             GUILayout.Label("<b>To get paid</b>", wrap);
             if (job.IsRepair) DrawRepairChecklist();
+            else if (job.IsRoughJob) DrawRoughChecklist();
             else if (job.IsDeviceJob) DrawDeviceChecklist();
             else
             {
@@ -1706,6 +1724,7 @@ namespace PanelGame
             GUILayout.EndScrollView();
 
             GUILayout.FlexibleSpace();
+            if (job.IsRoughJob) { GUILayout.Label($"<b>How to play</b>   ({GameVersion.Title})\n" + RoughHowTo, small); GUILayout.EndArea(); return; }
             if (job.Box != null && (job.IsDeviceJob || !job.Box.PlateOn)) { GUILayout.Label($"<b>How to play</b>   ({GameVersion.Title})\n" + BoxHowTo, small); GUILayout.EndArea(); return; }
             GUILayout.Label($"<b>How to play</b>   ({GameVersion.Title})\n" +
                 "The panel starts live. You can work hot, but slips and live terminals zap you (energy and pay). Click the main breaker's lever to turn it off, and back on when you're done. Click your breaker's lever to turn it on; a tripped lever resets by clicking it to OFF, then ON.\n" +

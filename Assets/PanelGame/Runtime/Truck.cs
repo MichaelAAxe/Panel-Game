@@ -119,7 +119,8 @@ namespace PanelGame
             var t = profile.Truck;
             if (job.IsRepair) GUILayout.Label("Service call: you troubleshoot with what's on your belt. The truck's stock is here for your next install.", small);
             else if (lastPayout != null) GUILayout.Label("This job is done. Restock at the supply house, and load the table at your next work order.", small);
-            else if (NearVan) GUILayout.Label(job.IsDeviceJob ? "You're at the van. Put what this job needs in your bucket (it goes by the box), then head back inside."
+            else if (NearVan) GUILayout.Label(job.IsRoughJob ? "You're at the van. Carry in what the rough-in needs: it goes on the bonus room floor, just inside the new doorway."
+                                            : job.IsDeviceJob ? "You're at the van. Put what this job needs in your bucket (it goes by the box), then head back inside."
                                                             : "You're at the van. Put what this job needs on the table, then head back inside.", good);
             else GUILayout.Label(walkMode
                 ? "To carry things in, walk out the open garage door on the left to your van in the driveway (or use Look at: Van). You can send things back to the truck from anywhere."
@@ -127,7 +128,31 @@ namespace PanelGame
 
             // what's on the table (or in your bucket by the box) now
             GUILayout.Space(4);
-            if (job.IsDeviceJob)
+            if (job.IsRoughJob)
+            {
+                var s = job.Rough;
+                GUILayout.Label($"<b>In the bonus room</b>     {tableCables.Count}/{TableCableRoom} coils, {tableBoxes.Count}/{TableBoxRoom} stacks of boxes, {tableBags.Count}/{TableBagRoom} cartons", wrap);
+                if (tableCables.Count + tableBoxes.Count + tableBags.Count == 0) GUILayout.Label("Nothing yet.", small);
+                foreach (var id in tableCables.ToList())
+                {
+                    string cid = id;
+                    var def = Catalog.Cable(id);
+                    TableRow($"{def.Name}  ({CoilLeft(def)} ft left on the coil)", s.Pulls.Any(p => p.Cable.Id == id) ? "Pulled in the walls" : null, () => ReturnToTruck(tableCables, cid, def.Short));
+                }
+                foreach (var id in tableBoxes.ToList())
+                {
+                    string bid = id;
+                    var def = RoughBoxes.Get(id);
+                    TableRow($"Stack of {def.Name}  ({BoxesLeft(def)} left)", s.Boxes.Any(b => b.Def == def) ? "Nailed up" : null, () => ReturnToTruck(tableBoxes, bid, def.Short));
+                }
+                foreach (var id in tableBags.ToList())
+                {
+                    string gid = id;
+                    bool used = id == "staples" ? s.StaplesUsed > 0 : id == "nailplate" ? s.PlatesUsed > 0 : id == "wirenut" && s.WireNutsUsed > 0;
+                    TableRow(BagName(id), used ? "In use" : null, () => ReturnToTruck(tableBags, gid, BagName(gid)));
+                }
+            }
+            else if (job.IsDeviceJob)
             {
                 GUILayout.Label($"<b>In your bucket</b> by the box     {tableDevices.Count}/{TableDeviceRoom} devices and plates, {tableBags.Count}/{TableBagRoom} boxes of connectors", wrap);
                 if (tableDevices.Count + tableBags.Count == 0) GUILayout.Label("Nothing yet.", small);
@@ -152,6 +177,8 @@ namespace PanelGame
             }
             string installed = job.NewBreakerSlot?.Breaker.Id;
             bool shownInstalled = false;
+            if (!job.IsRoughJob)
+            {
             foreach (var id in tableBreakers.ToList())
             {
                 bool inPanel = id == installed && !shownInstalled;
@@ -171,6 +198,7 @@ namespace PanelGame
                 string name = SupplyHouse.Get(id)?.Name ?? id;
                 TableRow(id == "wirenut" ? "Box of wire nuts" : id == "lever" ? "Box of lever connectors" : $"Bag of {name}s", null, () => ReturnToTruck(tableBags, gid, name));
             }
+            }
 
             // what's on the shelves
             GUILayout.Space(10);
@@ -186,7 +214,7 @@ namespace PanelGame
                     : d.Kind == StockKind.Device || d.Kind == StockKind.Plate ? tableDevices.Count(x => x == d.Id) : 0;
                 GUILayout.BeginHorizontal(GUI.skin.box);
                 string extra = onTable > 0 ? (job.IsDeviceJob ? $"  ({onTable} in your bucket)" : $"  ({onTable} on the table)") : "";
-                if (d.IsCable && !job.IsRepair && !job.IsDeviceJob && lastPayout == null && n < job.CableFeet) extra += $"  Short: this run takes {job.CableFeet} ft";
+                if (d.IsCable && !job.IsRepair && !job.IsDeviceJob && !job.IsRoughJob && lastPayout == null && n < job.CableFeet) extra += $"  Short: this run takes {job.CableFeet} ft";
                 GUILayout.Label($"<b>{d.Name}</b>   {d.Amount(n)}{extra}", small, GUILayout.Width(470));
                 GUILayout.FlexibleSpace();
                 if (t.Has("bins") && t.Low(d.Id)) GUILayout.Label("Running low", warn, GUILayout.Width(95));
@@ -195,7 +223,7 @@ namespace PanelGame
                 else
                 {
                     var def = d;
-                    if (GUILayout.Button(job.IsDeviceJob ? "Put in bucket" : "Put on table", GUILayout.Width(170))) Later(() => PutOnTable(def));
+                    if (GUILayout.Button(job.IsRoughJob ? "Carry it in" : job.IsDeviceJob ? "Put in bucket" : "Put on table", GUILayout.Width(170))) Later(() => PutOnTable(def));
                 }
                 GUILayout.EndHorizontal();
             }
@@ -218,16 +246,19 @@ namespace PanelGame
             if (lastPayout != null) return "This job's done";
             var t = profile.Truck;
             bool boxJob = job.IsDeviceJob;   // the materials go in a bucket by the box, not on the garage table
+            bool rough = job.IsRoughJob;     // they go on the bonus room floor
+            string here = rough ? "In the bonus room" : boxJob ? "In your bucket" : "On the table";
             switch (d.Kind)
             {
                 case StockKind.Breaker:
-                    if (boxJob) return "Not for this job";
+                    if (boxJob || rough) return "Not for this job";
                     if (t.Count(d.Id) - tableBreakers.Count(x => x == d.Id) <= 0) return "All on the table";
                     if (tableBreakers.Count >= TableBreakerRoom) return "No room for more breakers";
                     break;
                 case StockKind.Cable:
                     if (boxJob) return "Not for this job";
-                    if (tableCables.Contains(d.Id)) return "On the table";
+                    if (rough && Catalog.Cable(d.Id)?.Kind != CableKind.NM) return "Rough-in is NM";
+                    if (tableCables.Contains(d.Id)) return here;
                     if (tableCables.Count >= TableCableRoom) return "No room for another coil";
                     break;
                 case StockKind.Coming:
@@ -238,8 +269,19 @@ namespace PanelGame
                     if (t.Count(d.Id) - tableDevices.Count(x => x == d.Id) <= 0) return "All in your bucket";
                     if (tableDevices.Count >= TableDeviceRoom) return "Your bucket is full";
                     break;
+                case StockKind.Box:
+                    if (!rough) return "For rough-in work";
+                    if (tableBoxes.Contains(d.Id)) return here;
+                    if (tableBoxes.Count >= TableBoxRoom) return "No room for another stack";
+                    break;
+                case StockKind.Staples:
+                case StockKind.NailPlate:
+                    if (!rough) return "For rough-in work";
+                    if (tableBags.Contains(d.Id)) return here;
+                    if (tableBags.Count >= TableBagRoom) return "No room for another carton";
+                    break;
                 case StockKind.Connector:
-                    if (boxJob) return "Not for this job";
+                    if (boxJob || rough) return "Not for this job";
                     if (tableBags.Contains(d.Id)) return "On the table";
                     if (tableBags.Count >= TableBagRoom) return "No room for another bag";
                     break;
@@ -249,8 +291,8 @@ namespace PanelGame
                     if (tableBags.Count >= TableBagRoom) return "Your bucket is full";
                     break;
                 default:
-                    if (tableBags.Contains(d.Id)) return boxJob ? "In your bucket" : "On the table";
-                    if (tableBags.Count >= TableBagRoom) return boxJob ? "Your bucket is full" : "No room for another bag";
+                    if (tableBags.Contains(d.Id)) return here;
+                    if (tableBags.Count >= TableBagRoom) return boxJob ? "Your bucket is full" : rough ? "No room for another carton" : "No room for another bag";
                     break;
             }
             if (!NearVan) return "Walk out to the van";
@@ -263,10 +305,13 @@ namespace PanelGame
             if (d.Kind == StockKind.Breaker) tableBreakers.Add(d.Id);
             else if (d.Kind == StockKind.Cable) tableCables.Add(d.Id);
             else if (d.Kind == StockKind.Device || d.Kind == StockKind.Plate) tableDevices.Add(d.Id);
+            else if (d.Kind == StockKind.Box) tableBoxes.Add(d.Id);
             else tableBags.Add(d.Id);
             profile.Fatigue.Minutes += 1;   // a trip in and out
             BuildTableItems();
-            Say(d.Kind == StockKind.Cable
+            RebuildRough();
+            Say(job.IsRoughJob ? $"You carried the {d.Name} into the bonus room and set it on the floor inside the doorway."
+                : d.Kind == StockKind.Cable
                 ? $"You carried the {d.Name} in and set it on the table: {profile.Truck.Count(d.Id)} ft on the coil."
                 : job.IsDeviceJob ? $"You put the {d.Name} in your bucket. It's by the box" + (job.Box.Place == BoxPlace.Disconnect ? ", under the water heater's junction box." : $" in the {RoomName(job.Box.Room)}.")
                 : $"You carried the {d.Name} in and set it on the table.");
@@ -276,6 +321,7 @@ namespace PanelGame
         {
             if (!list.Remove(id)) return;
             BuildTableItems();
+            RebuildRough();
             Say($"The {name} went back on the truck.");
         }
 
@@ -536,7 +582,7 @@ namespace PanelGame
             dome.intensity = 1.1f;
             dome.color = new Color(1f, 0.95f, 0.86f);
             dome.shadows = LightShadows.None;
-            dome.cullingMask = ~HouseLayers;
+            dome.cullingMask = ~(HouseLayers | AdditionMask);
 
             // ---- inside: shelving, bins, the reel rack, and the stock ----
             var slots = new List<(Vector3 at, float room)>();
@@ -730,7 +776,7 @@ namespace PanelGame
         }
 
         /// <summary>Lap siding on an outside wall: the box from (x0, z0) to (x1, z1), y0 to y1 above the floor.</summary>
-        void SidingBox(string name, float x0, float z0, float x1, float z1, float y0, float y1) =>
+        GameObject SidingBox(string name, float x0, float z0, float x1, float z1, float y0, float y1) =>
             Yd(name, new Vector3((x0 + x1) / 2f, FloorY + (y0 + y1) / 2f, (z0 + z1) / 2f), new Vector3(x1 - x0, y1 - y0, z1 - z0),
                SidingMat(Mathf.Max(x1 - x0, z1 - z0), y1 - y0, FloorY + y0));
 
@@ -853,7 +899,7 @@ namespace PanelGame
             SidingBox("Garage siding", -3.3f - t, FrontZ, -3.3f, d0, 0f, garageTop);
             SidingBox("Garage siding", -3.3f - t, d1, -3.3f, 0.3f + t, 0f, garageTop);
             SidingBox("Garage siding", -3.3f - t, d0, -3.3f, d1, DoorH, garageTop);
-            SidingBox("Garage siding", -3.3f, 0.3f, 3.3f, 0.3f + t, 0f, garageTop);
+            garageBackSiding = SidingBox("Garage siding", -3.3f, 0.3f, 3.3f, 0.3f + t, 0f, garageTop);   // comes off for the bonus room addition
             float tx = -3.3f - t - 0.01f;
             foreach (float z in new[] { d0 - 0.05f, d1 + 0.05f })
                 Yd("Door trim", new Vector3(tx, FloorY + DoorH / 2f, z), new Vector3(0.02f, DoorH, 0.1f), trim);
@@ -907,16 +953,31 @@ namespace PanelGame
             var fascia = HMat("fascia", new Color(0.95f, 0.95f, 0.93f), 0f, 0.45f);
             Yd("Fascia", new Vector3((HX0 - 0.3f - 3.3f) / 2f, HouseCeilY + 0.05f, HZ1 + 0.3f), new Vector3(-3.3f - HX0 + 0.3f, 0.16f, 0.03f), fascia);
 
-            float gEave = CeilingY + 0.12f, gRidge = CeilingY + 1.32f, gz0 = FrontZ - 0.05f, gz1 = 0.6f, gzm = (gz0 + gz1) / 2f;
-            float gSlope = new Vector2(3.35f, gRidge - gEave).magnitude;
-            foreach (float side in new[] { -1f, 1f })
-                RoofSlab("Garage shingles", new Vector3(side * 3.35f, gEave, gzm), new Vector3(0f, gRidge, gzm), gz1 - gz0, -0.3f, gSlope, 0f, 0.03f,
-                         TiledMat(shingleColor, Shingles, (gz1 - gz0) / 0.84f, (gSlope + 0.3f) / 0.84f, 0.25f));
-            Yd("Ridge cap", new Vector3(0f, gRidge + 0.045f, gzm), new Vector3(0.3f, 0.05f, gz1 - gz0), ridgeMat);
-            Yd("Fascia", new Vector3(-3.62f, gEave - 0.12f, gzm), new Vector3(0.03f, 0.16f, gz1 - gz0), fascia);
+            float gEave = CeilingY + 0.12f, gRidge = CeilingY + 1.32f;
+            // the garage roof overhangs its back wall; with the bonus room addition built against that wall (rough-in jobs)
+            // it stops at the wall instead (RoughWork.cs switches between the two)
+            garageRoofNormal = GarageRoof(0.6f, gEave, gRidge, shingleColor, ridgeMat, fascia);
+            garageRoofShort = GarageRoof(0.1f, gEave, gRidge, shingleColor, ridgeMat, fascia);
+            foreach (var go in garageRoofShort) go.SetActive(false);
             float gy = FloorY + garageTop;
             foreach (float z in new[] { 0.3f + t, FrontZ })
-                Tri("Garage gable", new Vector3(-3.3f, gy, z), new Vector3(3.3f, gy, z), new Vector3(0f, gRidge - 0.02f, z), sidingTri);
+            {
+                var gable = Tri("Garage gable", new Vector3(-3.3f, gy, z), new Vector3(3.3f, gy, z), new Vector3(0f, gRidge - 0.02f, z), sidingTri);
+                if (z > 0f) garageBackGable = gable;
+            }
+        }
+
+        List<GameObject> GarageRoof(float gz1, float gEave, float gRidge, Color shingleColor, Material ridgeMat, Material fascia)
+        {
+            var parts = new List<GameObject>();
+            float gz0 = FrontZ - 0.05f, gzm = (gz0 + gz1) / 2f;
+            float gSlope = new Vector2(3.35f, gRidge - gEave).magnitude;
+            foreach (float side in new[] { -1f, 1f })
+                parts.Add(RoofSlab("Garage shingles", new Vector3(side * 3.35f, gEave, gzm), new Vector3(0f, gRidge, gzm), gz1 - gz0, -0.3f, gSlope, 0f, 0.03f,
+                         TiledMat(shingleColor, Shingles, (gz1 - gz0) / 0.84f, (gSlope + 0.3f) / 0.84f, 0.25f)));
+            parts.Add(Yd("Ridge cap", new Vector3(0f, gRidge + 0.045f, gzm), new Vector3(0.3f, 0.05f, gz1 - gz0), ridgeMat));
+            parts.Add(Yd("Fascia", new Vector3(-3.62f, gEave - 0.12f, gzm), new Vector3(0.03f, 0.16f, gz1 - gz0), fascia));
+            return parts;
         }
 
         // ---- procedural textures: lap siding and asphalt shingles (grayscale, tinted by the material) ----
