@@ -58,7 +58,7 @@ Some work orders are a rough-in: the new bonus room behind the garage is framed 
 - The orange outlines are the builder's marks. Take a box from a stack and click its mark; R sets how far the box sticks out past the studs (match the drywall).
 - Drill: click a stud to bore it, Shift-click another stud on the same wall to bore the whole row. Bore a top plate to get up into the attic. R changes the bit.
 - Coil in hand: click the box (or the panel's can) the cable starts from, any holes you want it to go through, then where it ends.
-- Hammer: staple a cable, nail a plate over a hole that's too close to the face, pry a box off. The staple gun is faster and never crushes a jacket.
+- Hammer: staple a cable (click the staple 3 times to set it; a 5th hit crushes the jacket), nail a plate over a hole that's too close to the face, pry a box off. The staple gun is faster and never crushes a jacket.
 - Empty hand on a box: make it up. Then call the inspector for the rough inspection.
 
 ## The house

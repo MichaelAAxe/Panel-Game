@@ -2,6 +2,10 @@
 
 Each tested build gets a version number. It shows in the game (bottom right while walking, and at the top of "How to play"), and the commit on GitHub starts with it.
 
+## v0.5.2: hammering staples (Dec 17, 2026)
+
+- Stapling with the hammer now takes hits instead of a random chance: the first click starts a staple, the third sets it, the fourth is snug, and the fifth crushes the jacket. Hover a staple to see its hit count. A started staple (1 or 2 hits) stands proud of the cable, doesn't hold it, and gets written up at the rough inspection. The staple gun still sets a staple in one shot and never crushes.
+
 ## v0.5.1: labels (Dec 17, 2026)
 
 - Your bucket on a device job now has a "Your bucket" label over it, so it's easy to find by the box.

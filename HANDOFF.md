@@ -3,11 +3,12 @@
 A note for whoever picks this project up next (a new collaborator, or a new Claude project). Read this, then
 [README.md](README.md) for how to play and [CHANGELOG.md](CHANGELOG.md) for what each build added.
 
-Last updated with v0.5.1 (Dec 17, 2026).
+Last updated with v0.5.2 (Dec 17, 2026).
 
 ## Status
 
-- Latest build: **v0.5.1**, a small fix on v0.5: every label in the world is blue except the breakers' amps
+- Latest build: **v0.5.2**: hammer staples take 3 hits to set and the 5th crushes the jacket (person's rule).
+- v0.5.1: a small fix on v0.5: every label in the world is blue except the breakers' amps
   (white) and MAIN ON/OFF (red/green), and the bucket on device jobs has a "Your bucket" label (the person couldn't
   find it while testing). The person has started testing in Unity: expect reports.
 - v0.5: **rough-in** (a framed bonus room addition behind the garage: bore studs, nail up boxes,
@@ -22,7 +23,7 @@ Last updated with v0.5.1 (Dec 17, 2026).
 
 ## Checks before each build
 
-1. Core checks (no Unity needed): `dotnet run --project "CoreTests~"` with the .NET 8 SDK. 254 checks at v0.5, and
+1. Core checks (no Unity needed): `dotnet run --project "CoreTests~"` with the .NET 8 SDK. 260 checks at v0.5.2, and
    the last line must read "All checks passed."
 2. Unity compile check without Unity: a throwaway `netstandard2.1` class library (LangVersion 9.0) that includes
    `Assets/PanelGame/**/*.cs` and references the NuGet package `UnityEngine.Modules` 2021.3.33. `dotnet build` on it

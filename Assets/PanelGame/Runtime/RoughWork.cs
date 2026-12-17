@@ -613,11 +613,13 @@ namespace PanelGame
                 j.layer = AdditionLayer;
                 NoCollider(j);
             }
-            foreach (double x in p.Staples)
+            foreach (double x in p.Staples.Concat(p.Loose))
             {
                 var (pt, dir) = PointOn(p, x);
                 bool crushed = p.Crushed.Any(c => System.Math.Abs(c - x) < 1e-6);
-                var st = AddPart("Staple", pt, new Vector3(dia + 0.012f, 0.004f, 0.007f), crushed ? M.Red : RM.Plate, roughLive);
+                bool loose = p.HitsOn(x) < RoughSite.HitsToSet;
+                // a started staple stands proud of the cable; a set one sits on it
+                var st = AddPart("Staple", pt, new Vector3(dia + 0.012f, loose ? 0.012f : 0.004f, 0.007f), crushed ? M.Red : RM.Plate, roughLive);
                 st.transform.localRotation = Quaternion.LookRotation(dir, Mathf.Abs(dir.y) > 0.9f ? Vector3.forward : Vector3.up);
             }
             // a home run's tail goes on into the can, coiled up for trim-out
@@ -1140,26 +1142,41 @@ namespace PanelGame
                 string no = s.WhyCantStaple(p, at);
                 if (no != null) { Say(no); return; }
                 if (!tableBags.Contains("staples")) { Say("Bring a box of cable staples in from your van first."); return; }
-                if (s.StaplesUsed + 1 > profile.Truck.Count("staples")) { Say("You're out of staples."); return; }
-                if (!Work(WorkAction.Staple)) return;
-                bool crush = kind == HeldKind.Hammer && Random.value < CrushChance();
-                s.Staple(p, at, crush);
+                var existing = kind == HeldKind.Hammer ? s.StapleNear(p, at) : null;
+                if (existing != null) at = existing.Value;
                 double toStart = at, toEnd = p.Length - at;
                 var near = toStart <= toEnd ? p.Start : p.End;
-                double dist = System.Math.Min(toStart, toEnd);
-                Say(crush ? "Whack. That staple went in too hard and flattened the jacket. A crushed cable is damaged (334.30): right-click it with an empty hand to pull it out, and run a new one."
-                          : $"Stapled, {Framing.FeetIn(dist)} from {EndName(near)}. Longest unsupported stretch on this cable: {Framing.FeetIn(s.LongestGap(p))}.");
+                string where = $"{Framing.FeetIn(System.Math.Min(toStart, toEnd))} from {EndName(near)}";
+                if (kind == HeldKind.Hammer)
+                {
+                    // three hits set a staple, the fifth flattens the jacket
+                    if (existing != null && p.HitsOn(at) >= RoughSite.HitsToCrush) { Say("That staple's already crushed the jacket. Right-click the cable twice with an empty hand to pull it out and run a new one."); return; }
+                    if (existing == null)
+                    {
+                        string no2 = s.WhyCantStaple(p, at);
+                        if (no2 != null) { Say(no2); return; }
+                        if (s.StaplesUsed + 1 > profile.Truck.Count("staples")) { Say("You're out of staples."); return; }
+                        if (!Work(WorkAction.Staple)) return;
+                    }
+                    int h = s.Hit(p, at);
+                    Say(h switch
+                    {
+                        1 => $"Tap. Staple started {where}. Two more hits to set it.",
+                        2 => "Whack. One more hit sets it.",
+                        3 => $"Whack. Staple set, {where}. Longest unsupported stretch on this cable: {Framing.FeetIn(s.LongestGap(p))}. Stop there: two more hits crush the jacket.",
+                        4 => "Whack. That's snug against the jacket now. One more and you'll flatten it.",
+                        _ => "WHACK. Too hard: the staple flattened the jacket. A crushed cable is damaged (334.30): right-click it twice with an empty hand to pull it out, and run a new one.",
+                    });
+                    return;
+                }
+                if (s.StaplesUsed + 1 > profile.Truck.Count("staples")) { Say("You're out of staples."); return; }
+                if (!Work(WorkAction.Staple)) return;
+                s.Staple(p, at, false);
+                Say($"Stapled, {where}. Longest unsupported stretch on this cable: {Framing.FeetIn(s.LongestGap(p))}.");
                 return;
             }
             if (kind == HeldKind.Cable && pullFrom != null) { Say("Click a box, the panel or a hole: not another cable."); return; }
             Say(CableInfo(p));
-        }
-
-        double CrushChance()
-        {
-            double e = profile.Fatigue.Energy;
-            double c = e > 60 ? 0.015 : e > 30 ? 0.05 : 0.12;
-            return System.Math.Max(0.005, c - 0.005 * profile.Level(Skill.Workmanship));
         }
 
         /// <summary>A right click on a rough-in job. False: the usual (put back what's in your hand).</summary>
@@ -1237,8 +1254,15 @@ namespace PanelGame
                     string info = CableInfo(cs.Pull);
                     if (kind == HeldKind.Stapler || kind == HeldKind.Hammer)
                     {
-                        string no = s.WhyCantStaple(cs.Pull, SAt(cs, lastHit));
-                        return no == null ? "Click to staple it here" : no;
+                        double at = SAt(cs, lastHit);
+                        var st = kind == HeldKind.Hammer ? s.StapleNear(cs.Pull, at) : null;
+                        if (st != null)
+                        {
+                            int h = cs.Pull.HitsOn(st.Value);
+                            return h >= RoughSite.HitsToCrush ? "Crushed staple: the jacket is flattened" : h >= RoughSite.HitsToSet ? $"Staple set ({h} hits). {RoughSite.HitsToCrush - h} more crushes the jacket" : $"Staple started ({h} hit{(h > 1 ? "s" : "")}): {RoughSite.HitsToSet - h} more to set it";
+                        }
+                        string no = s.WhyCantStaple(cs.Pull, at);
+                        return no == null ? (kind == HeldKind.Hammer ? "Click to start a staple here (3 hits sets it, 5 crushes the jacket)" : "Click to staple it here") : no;
                     }
                     return info + (kind == HeldKind.None ? " (right-click twice to pull it out)" : "");
                 }
@@ -1349,7 +1373,7 @@ namespace PanelGame
             "Box: take one from a stack and click its mark. R sets its depth gauge: the front edge has to come out flush with the drywall the work order names.\n" +
             "Drill (1 on the belt): click a stud to bore it where you point; Shift-click another stud on the same wall to bore the whole row. Doubled studs get bored together. Bore a top plate to go up into the attic. R changes the bit; mind how close the hole comes to the face (nail plates) and how big it is (40% of a bearing stud, 60% of the others).\n" +
             "Pulling: take a coil, click the box (or the panel's can) where the cable starts, click holes to steer it if you want, then click where it ends. It runs the shortest way through holes you've bored, and over the joists in the attic.\n" +
-            "Hammer: click a cable for a staple (hit it too hard and you crush the jacket), a hole for a nail plate, a box to pry it off. The staple gun never crushes. Staple within 12 in of a box (8 in at a 1-gang box with no clamps) and every 4-1/2 ft.\n" +
+            "Hammer: click a cable to start a staple, then keep clicking it: 3 hits sets it, a 5th crushes the jacket, a hole for a nail plate, a box to pry it off. The staple gun never crushes. Staple within 12 in of a box (8 in at a 1-gang box with no clamps) and every 4-1/2 ft.\n" +
             "Empty hand: click a box to make it up. Right-click a cable twice to pull it back out (scrap).\n" +
             "Then call the inspector (I). Rough-in ends at the rough inspection: the trim-out comes later.";
 
@@ -1360,7 +1384,7 @@ namespace PanelGame
             var sb = new System.Text.StringBuilder("|rough|");
             foreach (var h in s.Holes) sb.Append(h.Id).Append(h.DiaIn).Append(h.NailPlate ? "P" : "").Append(';');
             foreach (var b in s.Boxes) sb.Append(b.Id).Append(b.Def.Id).Append(b.SetOutIn).Append(b.MadeUp ? "M" : "").Append(';');
-            foreach (var p in s.Pulls) sb.Append(p.Id).Append(p.Staples.Count).Append('/').Append(p.Crushed.Count).Append(';');
+            foreach (var p in s.Pulls) sb.Append(p.Id).Append(p.Staples.Count).Append('/').Append(p.Loose.Count).Append('/').Append(p.Crushed.Count).Append('/').Append(p.Hits.Values.Sum()).Append(';');
             return sb.ToString();
         }
 

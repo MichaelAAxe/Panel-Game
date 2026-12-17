@@ -663,6 +663,20 @@ static class Program
         Check(Fails(j, "rough-damage"), "a staple that crushed the jacket: the cable has to be replaced");
         p1.Crushed.Clear();
 
+        // the hammer: 3 hits set a staple, the 5th crushes the jacket
+        var pHit = r.Pulls.First(p => !p.HomeRun);
+        double spot = Enumerable.Range(1, 400).Select(i => i * 0.01).First(x => x < pHit.Length && r.WhyCantStaple(pHit, x) == null);
+        int used0 = r.StaplesUsed;
+        Check(r.Hit(pHit, spot) == 1 && pHit.Loose.Count == 1 && r.StaplesUsed == used0 + 1, "first hammer hit starts a staple (one staple used)");
+        Check(Fails(j, "rough-staples-set"), "a staple that's only started: written up");
+        r.Hit(pHit, spot + 0.01);
+        Check(r.Hit(pHit, spot) == 3 && pHit.Loose.Count == 0 && pHit.Staples.Contains(spot) && pHit.Crushed.Count == 0 && r.StaplesUsed == used0 + 1, "third hit sets it, no damage, still one staple");
+        Check(r.Hit(pHit, spot) == 4 && pHit.Crushed.Count == 0, "fourth hit: snug, still no damage");
+        Check(r.Hit(pHit, spot) == 5 && pHit.Crushed.Count == 1 && Fails(j, "rough-damage"), "fifth hit crushes the jacket");
+        pHit.Crushed.Clear();
+        r.PullStaple(pHit, spot);
+        Check(Clean(j), "pull that staple: clean again");
+
         var box1 = r.Box("R1");
         box1.SetOutIn = 0;
         Check(Fails(j, "rough-flush"), "a box nailed flush with the studs ends up 1/2 in behind the drywall (314.20)");

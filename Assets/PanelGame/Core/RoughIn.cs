@@ -327,6 +327,11 @@ namespace PanelGame.Core
         public readonly List<double> Staples = new List<double>();
         /// <summary>Staples a hammer drove too hard: the jacket is crushed there.</summary>
         public readonly List<double> Crushed = new List<double>();
+        /// <summary>Staples started with the hammer but not driven home yet (fewer than 3 hits): they don't hold the cable.</summary>
+        public readonly List<double> Loose = new List<double>();
+        /// <summary>Hammer hits on each staple (set or loose), keyed by its spot along the cable.</summary>
+        public readonly Dictionary<double, int> Hits = new Dictionary<double, int>();
+        public int HitsOn(double s) => Hits.TryGetValue(s, out int h) ? h : 0;
         public readonly List<Seg> Path = new List<Seg>();
         public double Length => Path.Count == 0 ? 0 : Path[Path.Count - 1].S1;
         public object Start => Anchors[0];
@@ -854,7 +859,7 @@ namespace PanelGame.Core
         {
             if (!Pulls.Remove(p)) return;
             ScrapFeet[p.Cable.Id] = (ScrapFeet.TryGetValue(p.Cable.Id, out int f) ? f : 0) + p.Feet;
-            StaplesWasted += p.Staples.Count;
+            StaplesWasted += p.Staples.Count + p.Loose.Count;
             foreach (var b in p.Boxes) b.MadeUp = false;
         }
 
@@ -867,21 +872,60 @@ namespace PanelGame.Core
             if (s < 0.03 || s > p.Length - 0.03) return "That's in the box.";
             var g = SegAt(p, s);
             if (g == null || !g.Along) return "There's nothing to staple it to there: it's crossing the bay between holes, and the holes hold it.";
-            if (p.Staples.Any(x => Math.Abs(x - s) < 0.05)) return "There's already a staple there.";
+            if (p.Staples.Concat(p.Loose).Any(x => Math.Abs(x - s) < 0.05)) return "There's already a staple there.";
             return null;
         }
 
+        /// <summary>Hits it takes with a hammer to drive a staple home, and the hit that crushes the jacket.</summary>
+        public const int HitsToSet = 3, HitsToCrush = 5;
+
+        /// <summary>A staple driven home in one go (the staple gun), or crushed outright.</summary>
         public void Staple(Pull p, double s, bool crushed)
         {
             if (WhyCantStaple(p, s) != null) return;
             p.Staples.Add(s);
+            p.Hits[s] = crushed ? HitsToCrush : HitsToSet;
             if (crushed) p.Crushed.Add(s);
+        }
+
+        /// <summary>The staple near s, set or loose, or null.</summary>
+        public double? StapleNear(Pull p, double s)
+        {
+            foreach (var x in p.Staples.Concat(p.Loose)) if (Math.Abs(x - s) < 0.05) return x;
+            return null;
+        }
+
+        /// <summary>One hammer hit at s: starts a staple there, or drives the one that's there. Hit 3 sets it,
+        /// hit 5 crushes the jacket. Returns the staple's hit count after this hit (0: couldn't).</summary>
+        public int Hit(Pull p, double s)
+        {
+            var near = StapleNear(p, s);
+            if (near == null)
+            {
+                if (WhyCantStaple(p, s) != null) return 0;
+                p.Loose.Add(s); p.Hits[s] = 1;
+                return 1;
+            }
+            double x = near.Value;
+            int h = p.HitsOn(x);
+            if (h >= HitsToCrush) return h;   // already flattened
+            h++; p.Hits[x] = h;
+            if (h >= HitsToSet && p.Loose.Remove(x)) p.Staples.Add(x);
+            if (h >= HitsToCrush) p.Crushed.Add(x);
+            return h;
         }
 
         public void PullStaple(Pull p, double s)
         {
             int i = p.Staples.FindIndex(x => Math.Abs(x - s) < 0.05);
-            if (i < 0) return;
+            if (i < 0)
+            {
+                int j = p.Loose.FindIndex(x => Math.Abs(x - s) < 0.05);
+                if (j < 0) return;
+                p.Hits.Remove(p.Loose[j]); p.Loose.RemoveAt(j); StaplesWasted++;
+                return;
+            }
+            p.Hits.Remove(p.Staples[i]);
             p.Staples.RemoveAt(i);
             StaplesWasted++;
             // a crushed jacket stays crushed: the cable has to be replaced
@@ -969,7 +1013,7 @@ namespace PanelGame.Core
             return d;
         }
 
-        public int StaplesUsed => Pulls.Sum(p => p.Staples.Count) + StaplesWasted;
+        public int StaplesUsed => Pulls.Sum(p => p.Staples.Count + p.Loose.Count) + StaplesWasted;
         public int WireNutsUsed => Boxes.Count(b => b.MadeUp && b.GroundSpliced);
 
         public double MaterialCost
@@ -1057,6 +1101,10 @@ namespace PanelGame.Core
             R("rough-damage", "Cable not damaged", "334.30",
                 s => s.Pulls.Where(p => p.Crushed.Count > 0)
                     .Select(p => $"A staple driven too hard crushed the jacket on the cable from {Ends(s, p)}. A damaged cable gets replaced: pull it out and run a new one.")),
+
+            R("rough-staples-set", "Staples driven home", "334.30",
+                s => s.Pulls.Where(p => p.Loose.Count > 0)
+                    .Select(p => $"{p.Loose.Count} staple(s) on the cable from {Ends(s, p)} are only started and don't hold it: hit each one until it's set (3 hits), or pull it.")),
 
             R("rough-made-up", "Boxes made up: jackets in the box, grounds spliced", "250.148",
                 s => s.Boxes.Where(b => s.CablesIn(b) > 0 && !b.MadeUp)
