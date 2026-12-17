@@ -1,6 +1,8 @@
-# Panel wiring game: prototype
+# Panel wiring game: prototype (v0.2)
 
-Add a 15 A bedroom circuit to an existing 200 A panel, pass the inspector, then flip the breakers on and watch a day in the room.
+An electrician game built on the US NEC and real US materials. Add new circuits to a lived-in house's 200 A panel and pass the inspector, or take service calls where something in the house is really wrong and track it down with your meter. Electricity is simulated for real: current goes out on the hot and comes back on the neutral (or, when something's wrong, the ground), so every meter reading is the real one.
+
+See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
 
 ## Open it in Unity
 
@@ -22,6 +24,7 @@ You're standing in the owner's garage in first person, facing the panel. Your to
 | Scroll | Lean in (zoom) on small terminals |
 | Tab | Free the mouse to use the menus on the sides; Tab again to walk |
 | V | Switch to the inspect camera (right-drag to orbit, scroll to zoom) and back |
+| M | Switch the multimeter between volts and ohms (while you hold it) |
 | I | Call the inspector |
 | B | Pop a Buzz pouch |
 | C | Career screen |
@@ -30,15 +33,15 @@ You're standing in the owner's garage in first person, facing the panel. Your to
 
 If the mouse doesn't turn your view, open Edit > Project Settings > Player > Active Input Handling and pick "Both".
 
-You start at the panel. Your materials are on the folding table to the right, and your screwdrivers are in the tool bag on the floor to the left. Use the Look at buttons (Panel, Table, Tool bag), or right-drag to look around and scroll to zoom.
+You start at the panel. Your materials are on the folding table to the right, and your tools are on your belt. Use the Look at buttons (Panel, Table, Tool belt), or right-drag to look around and scroll to zoom.
 
-- Click anything on the table or in the bag to pick it up. Right-click puts it back.
+- Click anything on the table or your belt to pick it up. Right-click puts it back.
 - Breaker in hand: click an empty space to snap it on the bus. With an empty hand, click your breaker to take it back out.
 - Romex connector in hand: click the knockout at the top right.
 - Romex coil in hand: click the knockout to pull the cable in (14/2 or 12/2).
 - Empty hand: click a wire end, then a terminal to land it. Right-click lets go.
 - Screwdriver in hand: click a terminal to tighten it. A plain screwdriver only snugs it; the torque screwdriver is what passes NEC 110.14(D). Breaker screws take the #2 square or a flat blade; bar screws are slotted. Loose screws glow orange and torqued screws get a green torque-seal mark.
-- The panel starts live. Click the main breaker's lever (top of the panel) to turn it OFF before you work. You can't touch anything inside while it's on.
+- The panel starts live. Click the main breaker's lever (top of the panel) to turn it OFF before you work. You can work it hot, but slips and live terminals zap you.
 - Every breaker lever works by hand. New breakers go in OFF. When you're done, turn the main ON and your breaker ON to run the day. A tripped breaker sits in the middle: click it once to push it to OFF (reset), then again for ON.
 - Type a name in the panel directory box and call the inspector.
 - Switch the code era between the 2026 NEC and the 2023 NEC at the top left.
@@ -54,7 +57,30 @@ The garage is attached to a furnished single-story rancher. The doorway at the b
 - A flashlight comes on in the attic and crawl space.
 - "Look at panel" and "Look at table" walk you straight back to the garage. The inspect view (V) only works in the garage.
 
-There are no work orders in the house yet: that's the next phase (device swaps, then fans, then in-wall work). See the design doc's build phases.
+Every receptacle in the house and garage is fed by a real breaker in that job's panel, and every room's lights run on a real circuit: they dim on a bad neutral, get too bright on a lost service neutral, and go dark with the main off (your flashlight comes on in a dark room). Service calls send you into the house to test them.
+
+Device work (swapping receptacles and switches), fans and in-wall work come in later builds.
+
+## Meters and real electricity
+
+- Voltage pen: hold it to a wire, a terminal or a receptacle. It beeps on anything live, and it tells you when a neutral or ground is live and shouldn't be.
+- Multimeter: everyone starts with a basic one (reads to the nearest volt); the Ohmline from the tool tree reads tenths and beeps for continuity. Click a receptacle for all three readings (hot to neutral, hot to ground, neutral to ground), or click one point for the red probe and another for the black. Probes go on breaker terminals, bus stabs, bar screws, the existing house wires in the gutter, the main lugs, the incoming feeder conductors, the main neutral lug and the can. M switches to ohms (only on dead circuits).
+- Volts across one connection (a wire and its own screw) means current is fighting through a bad connection. Tight connections read about 0 V.
+- Clamp meter (tool tree): click a conductor to read its amps. Around a whole cable it should read zero; current on a feeder ground means the neutral is bonded where it shouldn't be.
+- Apprentices (and anyone with Troubleshooting 2) see what a reading means under the meter.
+
+## Service calls
+
+About a third of the work orders are service calls in a lived-in house. The owner tells you what's wrong; you find it, fix it, and turn everything back on. There's no inspector and no materials.
+
+- Dim lights in a room (a loose neutral): about 40 V neutral to ground at the receptacles while the heater runs.
+- Flickering power (a loose hot at the breaker terminal): low hot to neutral with nothing on the neutral.
+- Lights brighten and dim around the house (a loose service or feeder neutral at the main neutral lug): one leg reads low and the other high.
+- Toaster weak, mixer smoking (a lost shared neutral on a multi-wire kitchen circuit): the two counters end up in series across 240 V.
+- A tingle from a metal lamp or computer (an open ground with a leaky appliance): the frame reads line voltage.
+- Dead outlets, no breaker tripped (a tripped GFCI): find the GFCI receptacle (its RESET button is popped out) and press it with an empty hand.
+
+Tighten the bad connection with a screwdriver (turn its breaker off first, or wear insulated drivers). Finding the problem with your meter before you fix it pays a bonus.
 
 ## Work orders
 
@@ -68,20 +94,25 @@ Every job is a random work order on a freshly scrambled panel: different existin
 
 ## Career, tools and fatigue
 
-- Each job pays $400 minus your materials, plus bonuses for passing the first inspection, a safe day and finishing fast. The work order rotates between a bedroom, a garage (GFCI) and a family room.
-- To get paid: pass inspection, turn the main and your breaker on and run the day safely, then press "Finish job and get paid".
+- Each install pays its fee minus your materials, plus bonuses for passing the first inspection, a safe day and finishing fast. Service calls pay a call fee plus a bonus for finding the problem with your meter.
+- To get paid on an install: pass inspection, turn the main and your breaker on and run the day safely, then press "Finish job and get paid". On a service call: fix the problem and turn the main and every breaker back on.
 - Every job and promotion gives a skill point. Open Career (top left) to spend points on 7 skills, buy tools from the tool tree, or go for the next rank (Apprentice, Journeyman, Master, Contractor). Journeyman and Master need a 3-question code quiz.
-- Tools come from made-up brands styled on real lines. Bought screwdrivers, the clamp meter and the multimeter show up in the tool bag. Some tools are for later levels.
+- Tools come from made-up brands styled on real lines. Bought screwdrivers, the clamp meter and the multimeter show up on your tool belt. Some tools are for later levels.
 - The panel starts live. You can work it hot, but a slip near the bus or touching a breaker terminal that is ON zaps you: -30 energy and $40 off your pay. Insulated screwdrivers protect you on screw work. Passing inspection gives XP right away (100 on the first call, 50 after red tags).
-- The voltage pen tells you if the panel is live. The multimeter checks your circuit with the main off. The clamp meter adds peak amps to the power test.
+- The voltage pen, multimeter and clamp meter read the real wiring (see Meters above). The clamp meter also adds your circuit's amps to the power test.
 - Energy drains as you work. Below 60% you start fumbling. A Buzz caffeine pouch, a water break or lunch refills it. Each pouch gives less than the last, and 3 or more in a day make fine work jittery. A tin of 15 costs $6.
 - Your career saves automatically (PlayerPrefs). Career > Rank has a reset button.
 
 Try doing it wrong on purpose: a 20 A breaker on 14 AWG wire, a standard breaker in a bedroom, the off-brand breaker, a neutral on a hole that is already used, hot and neutral swapped, a screw left loose.
 
+## Working on it together
+
+- The code lives in the private GitHub repo. Each tested build is one commit whose message starts with its version (v0.2, v0.3...), with an entry in CHANGELOG.md.
+- Unity makes a `.meta` file for every asset and a `ProjectSettings/` folder the first time it opens the project. Whoever opens it first should commit those, so both of you get the same asset IDs. `Library/` and `Temp/` stay out of git.
+
 ## Code layout
 
-- `Assets/PanelGame/Core/`: plain C# with no Unity code. Circuit model, NEC rules tagged by code edition, inspector and power simulation.
+- `Assets/PanelGame/Core/`: plain C# with no Unity code. Circuit model, NEC rules tagged by code edition, inspector, power simulation, and the electrical network solver (`Electric.cs`: nodal analysis of the utility transformer, service, panel and every house circuit).
 - `Assets/PanelGame/Runtime/`: Unity side. Builds the panel from simple shapes, handles clicks and draws the UI (IMGUI for now).
 - `CoreTests~/`: checks for the rules and simulation, run outside Unity with `dotnet run --project "CoreTests~"` (.NET 8). Unity ignores folders ending in `~`.
 

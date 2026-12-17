@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using PanelGame.Core;
 using UnityEngine;
+using Grid = PanelGame.Core.Grid;   // not UnityEngine.Grid
 
 namespace PanelGame
 {
@@ -100,13 +101,8 @@ namespace PanelGame
         const int ZapCost = 40;
         bool Insulated => profile.Has("kestrel-insulated");
 
-        /// <summary>A breaker terminal is live when the panel is on and that breaker's lever is ON.</summary>
-        bool IsLiveLug(Terminal t)
-        {
-            if (!powered || t.Kind != TerminalKind.BreakerLug) return false;
-            var s = job.Panel.SlotOf(t);
-            return s?.Breaker != null && StateOf(s) == LeverState.On;
-        }
+        /// <summary>A breaker terminal is live when the solved wiring puts voltage on it (main and that breaker ON).</summary>
+        bool IsLiveLug(Terminal t) => t.Kind == TerminalKind.BreakerLug && System.Math.Abs(Power.V(Grid.LugNode(t))) > 40;
 
         void Zap(string what)
         {
@@ -166,11 +162,13 @@ namespace PanelGame
             lastPayout = null;
         }
 
-        bool CanFinish => lastPayout == null && approved && powered && NewCircuitOn && lastPower != null && lastPower.Satisfied;
+        bool CanFinish => job.IsRepair ? lastPayout == null && RepairBlocker() == null
+            : lastPayout == null && approved && powered && NewCircuitOn && lastPower != null && lastPower.Satisfied;
 
         /// <summary>The next thing to do before you can finish and get paid, or null when you can finish now.</summary>
         string FinishBlocker()
         {
+            if (job.IsRepair) return RepairBlocker();
             if (lastPayout != null) return "You've been paid for this job. Pick the next work order.";
             if (job.NewBreakerSlot == null) return "Install your new breaker in the panel.";
             if (!job.CableRun) return "Pull your cable into the panel and land the wires.";
@@ -199,7 +197,8 @@ namespace PanelGame
 
         void FinishJob()
         {
-            lastPayout = profile.CompleteJob(job, firstTry, lastPower, profile.Fatigue.Minutes);
+            lastPayout = job.IsRepair ? profile.CompleteRepair(job, diagnosed, zaps == 0, profile.Fatigue.Minutes)
+                                      : profile.CompleteJob(job, firstTry, lastPower, profile.Fatigue.Minutes);
             if (zaps > 0)
             {
                 lastPayout.Lines.Add(($"Zapped working live x{zaps} (first aid, lost time)", -ZapCost * zaps));
@@ -209,21 +208,6 @@ namespace PanelGame
                 ? $"You qualify for {profile.NextRank}! Open Career > Rank."
                 : profile.NextRank.HasValue ? $"Next rank, {profile.NextRank}: {profile.RankRequirement()}." : "You are at the top rank.";
             SaveProfile();
-        }
-
-        // ================= meters =================
-
-        string MeterReading()
-        {
-            if (!job.CableRun) return "Meter: nothing to test yet. Pull your cable in first.";
-            var sim = Simulator.Energize(job);
-            var problems = sim.Events.Where(e => e.Severity == EventSeverity.Danger || e.Severity == EventSeverity.Warning || (e.Severity == EventSeverity.Info && !e.Text.StartsWith("The owner"))).ToList();
-            var firstLoad = sim.Events.FirstOrDefault(e => e.Severity == EventSeverity.Good);
-            if (problems.Count == 0 && firstLoad != null && !sim.WireOverheated)
-                return "Meter: continuity checks out. Hot to neutral reads the load, no short to ground, ground path is good.";
-            if (profile.Level(Skill.Troubleshooting) >= 2)
-                return "Meter (detailed): " + (problems.Count > 0 ? problems[0].Text : "the wire is too small for this breaker.");
-            return "Meter: the readings look wrong. Check your hot, neutral and ground terminations. (Troubleshooting 2 explains readings.)";
         }
 
         // ================= career window =================
@@ -269,7 +253,7 @@ namespace PanelGame
 
         void ToolsTab()
         {
-            GUILayout.Label("Brands are made up, each styled on a real tool line. New tools go straight into your tool bag.", small);
+            GUILayout.Label("Brands are made up, each styled on a real tool line. New tools go straight onto your tool belt.", small);
             foreach (var kv in ToolTree.BrandStyles) GUILayout.Label($"<b>{kv.Key}</b>: {kv.Value}", small);
             GUILayout.Space(6);
             foreach (ToolBranch b in System.Enum.GetValues(typeof(ToolBranch)))
@@ -291,7 +275,7 @@ namespace PanelGame
                         profile.Buy(t);
                         SaveProfile();
                         RebuildToolBag();
-                        Say($"Bought the {t.Name}." + (t.ActiveInLevel1 ? " It's in your tool bag." : " You'll use it in later levels."));
+                        Say($"Bought the {t.Name}." + (t.ActiveInLevel1 ? " It's on your tool belt." : " You'll use it in later levels."));
                     }
                     GUILayout.EndVertical();
                 }
@@ -366,7 +350,8 @@ namespace PanelGame
             GUI.Box(rect, "");
             GUI.Box(rect, "");
             GUILayout.BeginArea(new Rect(rect.x + 16, rect.y + 12, rect.width - 32, rect.height - 24));
-            GUILayout.Label("<b>Job complete: payday</b>", title);
+            GUILayout.Label(job.IsRepair ? "<b>Call complete: payday</b>" : "<b>Job complete: payday</b>", title);
+            if (job.IsRepair && !string.IsNullOrEmpty(job.FaultFix)) GUILayout.Label("What was wrong: " + job.FaultFix, small);
             foreach (var (what, dollars) in lastPayout.Lines)
             {
                 GUILayout.BeginHorizontal();

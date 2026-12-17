@@ -56,9 +56,9 @@ namespace PanelGame.Core
             T("wirewell-auto-stripper", "Wirewell automatic stripper", "Wirewell", ToolBranch.WirePrep, 2, 45, "Landing a wire costs less fatigue and time.", true),
             T("wirewell-tracer", "Wirewell circuit tracer", "Wirewell", ToolBranch.WirePrep, 3, 120, "Finds unlabeled breakers in old houses (later levels).", false, Skill.Troubleshooting, 2),
 
-            T("ironside-pen", "Ironside non-contact voltage pen", "Ironside", ToolBranch.Testing, 1, 0, "Test before touch: tells you if the panel is live.", true),
-            T("ohmline-multimeter", "Ohmline digital multimeter", "Ohmline", ToolBranch.Testing, 2, 150, "Check your circuit before you turn the power on. Troubleshooting 2 gives a detailed reading.", true),
-            T("ohmline-clamp", "Ohmline clamp meter", "Ohmline", ToolBranch.Testing, 3, 260, "Shows the real amps on your circuit during the power test.", true, Skill.Troubleshooting, 2),
+            T("ironside-pen", "Ironside voltage pen and basic multimeter", "Ironside", ToolBranch.Testing, 1, 0, "The pen beeps near anything live. The basic meter reads volts and ohms to the nearest volt.", true),
+            T("ohmline-multimeter", "Ohmline digital multimeter", "Ohmline", ToolBranch.Testing, 2, 150, "Reads to a tenth of a volt and beeps for continuity, so small voltage drops across a bad connection show up.", true),
+            T("ohmline-clamp", "Ohmline clamp meter", "Ohmline", ToolBranch.Testing, 3, 260, "Clamp it around any conductor to read the amps on it, and see your circuit's amps in the power test.", true, Skill.Troubleshooting, 2),
 
             T("ironside-drill", "Ironside corded drill", "Ironside", ToolBranch.PowerTools, 1, 0, "Drilling and mounting (later levels).", false),
             T("torvik-drill-impact", "Torvik cordless drill and impact driver", "Torvik", ToolBranch.PowerTools, 2, 220, "Faster drilling and mounting (later levels).", false),
@@ -307,6 +307,28 @@ namespace PanelGame.Core
             return pay;
         }
 
+        /// <summary>Pay for a service call: the call fee, a bonus for tracking the problem down with your meter instead of
+        /// guessing, and the usual tips. No materials and no inspector.</summary>
+        public JobPayout CompleteRepair(Job job, bool diagnosed, bool noZaps, int minutes)
+        {
+            var pay = new JobPayout();
+            pay.Lines.Add(("Service call fee from the homeowner", job.Fee));
+            if (diagnosed) pay.Lines.Add(("Found it with your meter (no guessing)", 40));
+            if (minutes <= 45) pay.Lines.Add(("Fixed in under 45 minutes", 25));
+            int tip = 10 * Level(Skill.CustomerRelations) + 5 * Level(Skill.Troubleshooting);
+            if (tip > 0) pay.Lines.Add(("Tip from a happy homeowner", tip));
+
+            pay.Xp = 100 + (diagnosed ? 50 : 0) + (noZaps ? 25 : 0);
+            pay.SkillPoints = 1;
+
+            Money += pay.Total;
+            Xp += pay.Xp;
+            SkillPoints += pay.SkillPoints;
+            JobsDone++;
+            Fatigue.NewDay();
+            return pay;
+        }
+
         public static string SkillName(Skill s) => s switch
         {
             Skill.CodeKnowledge => "Code knowledge",
@@ -323,7 +345,7 @@ namespace PanelGame.Core
             Skill.CodeKnowledge => "Level 2: self-check your work against the code before calling the inspector.",
             Skill.Workmanship => "Fewer fumbles, bigger tips for neat work.",
             Skill.Speed => "Each task takes 8% less time per level.",
-            Skill.Troubleshooting => "Level 2: detailed multimeter readings. Unlocks the clamp meter.",
+            Skill.Troubleshooting => "Level 2: your meter tells you what a reading means (apprentices get this free). Unlocks the clamp meter.",
             Skill.Safety => "Stamina: work drains 8% less energy per level.",
             Skill.Estimating => "5% off materials per level.",
             _ => "Bigger tips from homeowners.",

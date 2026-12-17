@@ -2,6 +2,7 @@
 // The main starts ON (the house is live); turn it off before working in the panel.
 // A tripped breaker sits in the middle and resets by pushing it to OFF, then back ON.
 using System.Collections.Generic;
+using System.Linq;
 using PanelGame.Core;
 using UnityEngine;
 
@@ -62,6 +63,7 @@ namespace PanelGame
                 Say("Main breaker OFF. The bus and branch circuits are dead, safe to work. " + ServiceSideNote);
             }
             RefreshVisuals();
+            CheckRepairAfterPower();
         }
 
         void FlipLever(BreakerSlot s)
@@ -90,12 +92,13 @@ namespace PanelGame
                     break;
             }
             RefreshVisuals();
+            CheckRepairAfterPower();
         }
 
         /// <summary>The panel is live and the new circuit is on: run the owner's day on it.</summary>
         void RunDay()
         {
-            lastPower = Simulator.Energize(job);
+            lastPower = Simulator.Energize(job, LiveState());
             powerPrint = JobFingerprint(false);
             if (lastPower.BreakerTripped && !lastPower.ResetAfterOverload)
             {
@@ -144,6 +147,13 @@ namespace PanelGame
         {
             GUILayout.Label("<b>Breakers</b>  (click a lever in the panel to flip it)", wrap);
             GUILayout.Label(powered ? "Main: ON. The panel is live." : "Main: OFF. Safe to work.", powered ? danger : good);
+            if (job.IsRepair)
+            {
+                var off = job.Panel.Slots.Where(x => x.Breaker != null && x.PrimaryPole == null && StateOf(x) != LeverState.On).ToList();
+                GUILayout.Label(off.Count == 0 ? "House breakers: all ON." : "OFF or tripped: " + string.Join(", ", off.Select(x => $"\"{x.ExistingLabel}\" ({x.Index})")),
+                    off.Count == 0 ? small : warn);
+                return;
+            }
             var s = job.NewBreakerSlot;
             if (s == null) GUILayout.Label("Your breaker: not installed", small);
             else

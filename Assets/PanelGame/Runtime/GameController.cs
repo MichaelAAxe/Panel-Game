@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using PanelGame.Core;
 using UnityEngine;
+using Grid = PanelGame.Core.Grid;   // not UnityEngine.Grid
 
 namespace PanelGame
 {
@@ -155,9 +156,13 @@ namespace PanelGame
             job = Levels.Scrambled(edition, jobSeed, null, jobAvoid);   // a different work order and panel each time
             held = null; lastReport = null; lastPower = null;
             powered = true;   // you walk up to a live panel: turn the main off before you work
+            power = null; MarkPowerDirty();
+            ResetMeters(); diagnosed = false; repairDone = false;
             ResetJobState();
             ResetLevers();
-            Say("The house is live. You can work it hot, but a slip near the bus will zap you: turning the main breaker OFF is safest. Materials are on the table to the right, tools in the bag on the left.");
+            Say(job.IsRepair
+                ? $"Service call. The owner says: {job.Complaint} The house is live. Your meter, pen and screwdrivers are on your belt."
+                : "The house is live. You can work it hot, but a slip near the bus will zap you: turning the main breaker OFF is safest. Materials are on the table to the right, tools on your belt.");
             profile.Fatigue.NewDay();
             root = new GameObject("Panel").transform;
             job.CableRun = false;   // the Romex is still on the table
@@ -291,7 +296,13 @@ namespace PanelGame
             {
                 (new Vector3(-0.2f, 0, -0.05f), new Vector3(0.014f, 0.806f, 0.004f)), (new Vector3(0.2f, 0, -0.05f), new Vector3(0.014f, 0.806f, 0.004f)),
                 (new Vector3(0, 0.4f, -0.05f), new Vector3(0.414f, 0.014f, 0.004f)), (new Vector3(0, -0.4f, -0.05f), new Vector3(0.414f, 0.014f, 0.004f)),
-            }) NoCollider(Box("Flange", pos, size, M.Enclosure));
+            })
+            {
+                var flange = Box("Flange", pos, size, M.Enclosure);
+                // touch a probe to the bare metal of the can on either side (top and bottom stay clear of the knockout)
+                if (Mathf.Abs(pos.x) > 0.1f) MakeClickable(flange, new ProbePoint { Node = Grid.Can, Name = "can (bare metal)" }, "Panel enclosure (the can)");
+                else NoCollider(flange);
+            }
 
             // concentric knockouts: stamped rings in the back corners and the top and bottom walls
             var koMat = PanelArt.Mat(PanelGray * 0.88f, 0.15f, 0.4f, true, 2f);
@@ -318,14 +329,27 @@ namespace PanelGame
             NoCollider(Box("Neutral tape", new Vector3(0.0f, 0.415f, 0.006f), new Vector3(0.019f, 0.012f, 0.019f), M.White));
             foreach (float lx in new[] { -0.025f, 0.025f })
             {
-                NoCollider(Box("Main lug", new Vector3(lx, 0.34f, -0.004f), new Vector3(0.026f, 0.022f, 0.032f), M.Plastic));
+                string leg = lx < 0 ? "L1" : "L2";
+                var mainLug = Box("Main lug", new Vector3(lx, 0.34f, -0.004f), new Vector3(0.026f, 0.022f, 0.032f), M.Plastic);
+                MakeClickable(mainLug, new ProbePoint { Node = lx < 0 ? Grid.LineL1 : Grid.LineL2, Name = $"main lug {leg}" },
+                    $"Main breaker lug {leg} (line side: live even with the main off)");
                 NoCollider(Disk("Main lug screw", new Vector3(lx, 0.34f, -0.021f), 0.01f, 0.003f, alu));
+                // the incoming hot itself, for a clamp or a probe
+                WireTarget(new Vector3(lx, 0.36f, -0.005f), new Vector3(lx, 0.45f, -0.005f), 0.017f,
+                    new ProbePoint { Node = lx < 0 ? Grid.LineL1 : Grid.LineL2, Tag = "feeder:" + leg, Name = $"incoming {leg} conductor" }, $"Incoming {leg} conductor");
             }
-            NoCollider(Box("Neutral lug", new Vector3(NeutralBarX, 0.272f, -0.004f), new Vector3(0.026f, 0.022f, 0.026f), alu));
+            var neutralLug = Box("Neutral lug", new Vector3(NeutralBarX, 0.272f, -0.004f), new Vector3(0.026f, 0.022f, 0.026f), alu);
+            MakeClickable(neutralLug, p.MainNeutralLug, "Main neutral lug (the incoming neutral lands here)");
+            var feederN = new ProbePoint { Node = Grid.FeederNeutral, Tag = "feeder:N", Name = "incoming neutral conductor" };
+            WireTarget(new Vector3(0f, 0.38f, 0.012f), new Vector3(0f, 0.45f, 0.012f), 0.017f, feederN, "Incoming neutral conductor");
+            WireTarget(new Vector3(0.008f, 0.372f, 0.012f), new Vector3(NeutralBarX, 0.372f, 0.012f), 0.017f, feederN, "Incoming neutral conductor");
+            WireTarget(new Vector3(NeutralBarX, 0.29f, 0.012f), new Vector3(NeutralBarX, 0.364f, 0.012f), 0.017f, feederN, "Incoming neutral conductor");
 
             // service or feeder ground lands on the lug at the top of the separate ground bar (left side of the can)
             serviceGroundMat = PanelArt.Mat(Copper, 1f, 0.6f);
             StaticTube(new[] { new Vector3(GroundBarX, 0.45f, 0.0f), new Vector3(GroundBarX, 0.36f, 0.0f) }, 0.0032f, serviceGroundMat);
+            WireTarget(new Vector3(GroundBarX, 0.362f, 0f), new Vector3(GroundBarX, 0.45f, 0f), 0.008f,
+                new ProbePoint { Node = Grid.FeederGround, Tag = "feeder:G", Name = "incoming ground conductor" }, "Incoming ground conductor");
             NoCollider(Box("Ground lug", new Vector3(GroundBarX, 0.35f, -0.004f), new Vector3(0.022f, 0.02f, 0.024f), alu));
 
             // main breaker: two-pole, across the top of the bus, handle out to the left
@@ -387,6 +411,17 @@ namespace PanelGame
                     // the second pole of an existing 240 V circuit carries the red conductor
                     StaticTube(new[] { entry - new Vector3(Mathf.Sign(entry.x) * 0.009f, 0, 0), entry, new Vector3(lane, y, -0.022f), new Vector3(lane, -0.43f, -0.022f) },
                         slot.Breaker != null && slot.Breaker.TwoPole ? 0.002f : 0.0016f, slot.PrimaryPole != null ? M.Red : M.Black);
+                    int k = p.Circuits.FindIndex(c => c.Slot == slot || (c.TwoPole && c.Slot.SecondPole == slot));
+                    if (k >= 0)
+                    {
+                        string which = p.Circuits[k].Slot == slot ? "H" : "H2";
+                        var w = new ExistingWire { Circuit = k, Which = which, At = slot.Lug, Name = $"\"{p.Circuits[k].Label}\" {(which == "H2" ? "red hot" : "hot")}" };
+                        string tip = $"Existing {(which == "H2" ? "red hot" : "hot")} for \"{p.Circuits[k].Label}\"";
+                        float sgn = left ? -1f : 1f;
+                        // two stretches you can click: between the breaker and the neutral bar, and out in the gutter past it
+                        WireTarget(entry, new Vector3(sgn * 0.117f, y, -0.022f), 0.0035f, w, tip);
+                        WireTarget(new Vector3(sgn * 0.133f, y, -0.022f), new Vector3(lane, y, -0.022f), 0.0035f, w, tip);
+                    }
                 }
             }
 
@@ -495,9 +530,22 @@ namespace PanelGame
                 torqueMarks[t] = TorqueMark(pos, null);
                 if (t.PreexistingConductors > 0)
                 {
-                    float lane = existingLane + side * i * 0.0004f;
-                    var entry = wireEntry[t];
-                    StaticTube(new[] { entry - new Vector3(side * 0.009f, 0, 0), entry, new Vector3(lane, pos.y, 0.002f), new Vector3(lane, -0.43f, 0.002f) }, neutral ? 0.0016f : 0.0011f, existingWire);
+                    var circuits = job.Panel.Circuits;
+                    var on = Enumerable.Range(0, circuits.Count).Where(k => neutral ? circuits[k].Neutral == t : circuits[k].Ground == t).ToList();
+                    int n = Mathf.Max(1, t.PreexistingConductors);
+                    for (int j = 0; j < n; j++)
+                    {
+                        // two or three grounds under one screw sit side by side in the hole
+                        float dy = (j - (n - 1) / 2f) * 0.0024f;
+                        float lane = existingLane + side * (i * 0.0004f + j * 0.0007f);
+                        var entry = wireEntry[t] + new Vector3(0, dy, 0);
+                        StaticTube(new[] { entry - new Vector3(side * 0.009f, 0, 0), entry, new Vector3(lane, entry.y, 0.002f), new Vector3(lane, -0.43f, 0.002f) }, neutral ? 0.0016f : 0.0011f, existingWire);
+                        if (j >= on.Count) continue;
+                        var c = circuits[on[j]];
+                        string what = neutral ? "neutral" : "ground";
+                        WireTarget(entry, new Vector3(lane, entry.y, 0.002f), n > 1 ? 0.0022f : 0.0035f,
+                            new ExistingWire { Circuit = on[j], Which = neutral ? "N" : "G", At = t, Name = $"\"{c.Label}\" {what}" }, $"Existing {what} for \"{c.Label}\"");
+                    }
                 }
             }
         }
@@ -659,16 +707,21 @@ namespace PanelGame
         /// or a white wall-mounted EV charger. lampMat is the part that glows and lampLight the light it gives off.</summary>
         void BuildLoadDevice()
         {
+            int children = root.childCount, labels = worldLabels.Count;
             if (job.Kind == CircuitKind.EvCharger) BuildCharger();
             else if (job.Kind == CircuitKind.Heat240) BuildBaseboard();
             else BuildLamp();
+            if (!job.IsRepair) return;
+            // a service call has no new circuit, so there's nothing on the wall beside the panel
+            for (int i = children; i < root.childCount; i++) root.GetChild(i).gameObject.SetActive(false);
+            worldLabels.RemoveRange(labels, worldLabels.Count - labels);
         }
 
         void BuildLamp()
         {
             // stand-in for the room: a porcelain lamp holder and bulb beside the panel that lights when the circuit works
             var baseGo = Disk("Lamp holder", new Vector3(0.33f, 0.25f, 0.04f), 0.07f, 0.03f, PanelArt.Mat(new Color(0.95f, 0.94f, 0.9f), 0f, 0.8f));
-            NoCollider(baseGo);
+            MakeClickable(baseGo, "device", $"{job.Room} light (put your meter on it)");
             var bulb = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             bulb.name = "Room bulb";
             bulb.transform.SetParent(root, false);
@@ -699,7 +752,7 @@ namespace PanelGame
             var g = new GameObject("Baseboard heater").transform;
             g.SetParent(root, false);
             g.localPosition = new Vector3(0.47f, -0.3f, 0.026f);
-            NoCollider(Box("Housing", Vector3.zero, new Vector3(0.36f, 0.16f, 0.06f), enamel, g));
+            MakeClickable(Box("Housing", Vector3.zero, new Vector3(0.36f, 0.16f, 0.06f), enamel, g), "device", $"{job.Room} baseboard heaters (put your meter on them)");
             NoCollider(Box("End cap L", new Vector3(-0.185f, 0, -0.002f), new Vector3(0.012f, 0.165f, 0.066f), enamel, g));
             NoCollider(Box("End cap R", new Vector3(0.185f, 0, -0.002f), new Vector3(0.012f, 0.165f, 0.066f), enamel, g));
             NoCollider(Box("Air slot", new Vector3(0, 0.072f, -0.031f), new Vector3(0.33f, 0.008f, 0.002f), M.SlotDark, g));
@@ -772,6 +825,8 @@ namespace PanelGame
             UpdateWalk();
             UpdateHouse();
             UpdateCameraRect();
+            UpdatePower();
+            UpdateFlashlight();
 
             if (held != null)
             {
@@ -860,6 +915,7 @@ namespace PanelGame
 
         void RefreshVisuals()
         {
+            MarkPowerDirty();   // anything that changed the panel changes what's live
             foreach (var kv in breakerGroups)
             {
                 var slot = kv.Key;
@@ -918,45 +974,40 @@ namespace PanelGame
             if (hit == null) { if (held != null) DropHeld(); return; }
             var target = hit.Target;
 
-            // the table and tool bag are always reachable, even with the power on
+            // the table and tool belt are always reachable, even with the power on
             if (target is Pickup p) { PickUp(p); return; }
             if (target is HouseUse use) { use.Do(); return; }
+
+            var kind = heldItem?.Kind ?? HeldKind.None;
+            // levers work any time you aren't holding a wire, even with a tool or meter in your other hand, live or not:
+            // that's what the dead front is for
+            if (held == null && target as string == "main") { FlipMain(); return; }
+            if (held == null && target is LeverRef lr) { FlipLever(lr.Slot); return; }
+            // test instruments only touch: they read whatever you click and never change anything
+            if (kind == HeldKind.Meter) { MeterClick(target); return; }
+            if (kind == HeldKind.Pen) { PenClick(target); return; }
+            if (kind == HeldKind.Clamp) { ClampClick(target); return; }
+
+            if (target is ReceptacleRef rr)
+            {
+                if (held == null && kind == HeldKind.None) PressGfci(rr);
+                else Say("That's a receptacle. Test it with your meter or voltage pen, or use an empty hand on a GFCI's buttons.");
+                return;
+            }
             if (target as string == "charger")
             {
                 int i = System.Array.IndexOf(Job.ChargerSettings, job.ChargerSetting);
                 SetCharger(Job.ChargerSettings[(i + 1) % Job.ChargerSettings.Length]);
                 return;
             }
-            if (target as string == "clamp")
-            {
-                Say(profile.Has("ohmline-clamp") ? "The clamp meter rides along: the power test will show your circuit's real amps." : "Clamp meter.");
-                return;
-            }
-
-            var kind = heldItem?.Kind ?? HeldKind.None;
-            if (kind == HeldKind.Pen)
-            {
-                Work(WorkAction.Test);
-                bool live = powered && !(target is BreakerSlot sl && sl.Breaker == null);
-                Say(live ? "The voltage pen beeps and flashes red: LIVE. You can work it hot, but one slip will zap you. Turning the main off is safest."
-                         : "The voltage pen stays quiet: dead. Test before touch, every time. " + ServiceSideNote);
-                return;
-            }
-            if (kind == HeldKind.Meter)
-            {
-                if (powered) { Say("Use the multimeter's continuity and resistance checks with the main breaker OFF."); return; }
-                Work(WorkAction.Test);
-                Say(MeterReading());
-                return;
-            }
-            // levers work any time with a free hand, live or not: that's what the dead front is for
-            if (held == null && target as string == "main") { FlipMain(); return; }
-            if (held == null && target is LeverRef lr) { FlipLever(lr.Slot); return; }
+            if (target as string == "device") { Say($"The {job.Device} your new circuit feeds. Put your meter on it to see what it's getting."); return; }
             // working live is allowed, but slips and live terminals can zap you (see Work and Zap)
 
             // a click on a landed wire end acts on its terminal when you hold a screwdriver or another wire
             if (target is Conductor landed && landed.LandedOn != null && (held != null || kind == HeldKind.Driver))
                 target = landed.LandedOn;
+            // with a screwdriver, a click on one of the house's existing wires works the screw that holds it
+            if (target is ExistingWire ew && kind == HeldKind.Driver) target = ew.At;
 
             if (target as string == "bond")
             {
@@ -972,17 +1023,23 @@ namespace PanelGame
             switch (kind)
             {
                 case HeldKind.Driver:
-                    if (target is Terminal tt && tt.Landed.Count > 0)
+                    if (target is Terminal tt && (tt.Landed.Count > 0 || tt.PreexistingConductors > 0))
                     {
                         if (!DriverFits(heldItem.Driver, tt, out var why)) { Say(why); break; }
                         if (IsLiveLug(tt) && !Insulated) { Zap("Your screwdriver touched a live breaker terminal."); break; }
-                        if (!Work(heldItem.Driver == DriverKind.Torque ? WorkAction.Torque : WorkAction.Snug)) break;
-                        if (heldItem.Driver == DriverKind.Torque) { tt.Torqued = true; Say($"Torqued terminal {tt.Id} to the value on the label."); }
-                        else { tt.Snug = true; Say($"Snugged terminal {tt.Id} by hand. Code wants it torqued to the label value with a torque tool."); }
+                        bool torque = heldItem.Driver == DriverKind.Torque;
+                        if (!Work(torque ? WorkAction.Torque : WorkAction.Snug)) break;
+                        bool existing = tt.Landed.Count == 0, wasLoose = !tt.Tight;
+                        if (torque) tt.Torqued = true; else tt.Snug = true;
+                        string tn = TerminalName(tt);
+                        if (existing && wasLoose) Say(LooseFound(tt, torque));
+                        else if (existing) Say($"The {tn} was already tight" + (torque ? ": you re-torqued it to the label value." : "."));
+                        else if (torque) Say($"Torqued the {tn} to the value on the label.");
+                        else Say($"Snugged the {tn} by hand. Code wants it torqued to the label value with a torque tool.");
                     }
                     else if (target as string == "knockout" && job.Cable.ConnectorInstalled)
                         Say("The connector's clamp screws are tight on the cable.");
-                    else Say("Click a terminal with one of your wires on it.");
+                    else Say("Click a terminal screw with a wire on it (or the wire itself) to tighten it.");
                     break;
 
                 case HeldKind.Connector:
@@ -1054,12 +1111,17 @@ namespace PanelGame
             }
             ClearIfChanged();
             RefreshVisuals();
+            CheckRepairAfterPower();
         }
 
         void HandClick(object target)
         {
             if (held == null)
             {
+                if (target is ExistingWire w0) { Say($"The house's {w0.Name}, on the {TerminalName(w0.At)}. Test it with your meter or clamp, or tighten its screw with a screwdriver."); return; }
+                if (target is ProbePoint pp0) { Say($"The {pp0.Name}. Test it with your meter, pen or clamp."); return; }
+                if (target is Terminal t0 && t0.Landed.Count == 0 && t0.PreexistingConductors > 0)
+                { Say($"The {TerminalName(t0)}: the house's wiring is landed here. Tighten it with a screwdriver, or test it with your meter."); return; }
                 if (target is Conductor c) { job.Unland(c); held = c; Say($"Holding the {Describe(c)}. Click a terminal to land it, right-click to let go."); return; }
                 if (target is Terminal t && t.Landed.Count > 0) { held = t.Landed[0]; job.Unland(held); Say($"Holding the {Describe(held)}."); return; }
                 if (target is BreakerSlot s0 && s0.Breaker != null && !s0.Primary.Preexisting)
@@ -1076,8 +1138,10 @@ namespace PanelGame
                 if (target as string == "knockout") Say(job.CableRun ? "Pick up a screwdriver to work on the connector." : "Bring a coil of Romex from the table to pull the cable in.");
                 return;
             }
+            if (target is ExistingWire || target is ProbePoint) { Say("Land your wire on a terminal screw: a breaker, the neutral bar or the ground bar."); return; }
             if (target is Terminal term)
             {
+                if (term == job.Panel.MainNeutralLug) { Say("That's the main neutral lug for the incoming neutral. It isn't listed for branch-circuit wires: land your neutral on the neutral bar."); return; }
                 if (IsLiveLug(term)) { Zap("You pushed a bare copper end into a breaker that's ON. It arced in your hand."); return; }
                 if (!Work(WorkAction.LandWire)) return;
                 job.Land(held, term);
@@ -1105,6 +1169,7 @@ namespace PanelGame
                 if (c == null && ((1 << h.collider.gameObject.layer) & HouseLayers) != 0) return null;   // a wall is in the way
                 if (c == null || !h.collider.gameObject.activeInHierarchy) continue;
                 if (held != null && c.Target == held) continue; // the held end follows the mouse; look past it
+                lastHit = h.point;   // where a meter probe lands
                 return c;
             }
             return null;
@@ -1129,6 +1194,7 @@ namespace PanelGame
 
         void CallInspector()
         {
+            if (job.IsRepair) { Say("This is a service call: there's no new work for the inspector to sign off. Find the problem, fix it, and finish the call (F)."); return; }
             held = null;
             lastReport = Inspector.Inspect(job, edition);
             lastReportIsSelfCheck = false;
@@ -1233,6 +1299,7 @@ namespace PanelGame
                 RightPanel(new Rect(vw - RightPanelW, 0, RightPanelW, 900));
             }
             else DrawWalkHud(vw);
+            if (!windowOpen) DrawMeterReadout(vw);
             if (careerOpen) DrawCareerWindow(vw);
             else if (lastPayout != null) DrawPayday(vw);
 
@@ -1269,6 +1336,7 @@ namespace PanelGame
 
         string TooltipFor(Clickable c)
         {
+            if (c.Target is ReceptacleRef rr) return ReceptacleTooltip(rr);
             if (c.Target as string == "charger")
                 return $"Wall charger, current switch at {job.ChargerSetting} A (the owner asked for {job.ChargerRequested} A): click to change";
             if (!string.IsNullOrEmpty(c.Tooltip) && !(c.Target is Terminal)) return c.Tooltip;
@@ -1337,7 +1405,12 @@ namespace PanelGame
             DrawCareerHud();
             GUILayout.Space(4);
             GUILayout.Label(job.Title, title);
-            GUILayout.Label("Work order: " + job.WorkOrder, small);
+            if (job.IsRepair)
+            {
+                GUILayout.Label("<b>The owner says:</b> " + job.Complaint, wrap);
+                GUILayout.Label($"Service call fee: ${job.Fee}. Track it down with your meter (bonus), fix it, put every breaker back on, and finish the call.", small);
+            }
+            else GUILayout.Label("Work order: " + job.WorkOrder, small);
             if (job.Kind == CircuitKind.EvCharger)
             {
                 GUILayout.Label($"<b>Charger current setting</b> (switch inside the charger): {job.ChargerSetting} A", wrap);
@@ -1350,10 +1423,11 @@ namespace PanelGame
                 : "2026 NEC: the house now has an outdoor emergency service disconnect, which feeds this panel. That makes it a feeder panel: neutrals and grounds stay separate here.", small);
 
             GUILayout.Space(6);
-            GUILayout.Label("<b>Code era</b>", wrap);
+            GUILayout.Label("<b>Code era</b>" + (job.IsRepair ? " (set for this call; it changes on the next work order)" : ""), wrap);
             int era = GUILayout.Toolbar(edition == CodeEdition.NEC2026 ? 0 : 1, new[] { "2026 NEC", "2023 NEC" });
             var newEd = era == 0 ? CodeEdition.NEC2026 : CodeEdition.NEC2023;
-            if (newEd != edition) { edition = newEd; Levels.ApplyEdition(job, edition); ClearResults(); RefreshVisuals(); Say($"Code era changed to the {Inspector.EditionName(edition)}. Call the inspector again, then run the day."); }
+            if (newEd != edition && job.IsRepair) { edition = newEd; Say($"Code era set to the {Inspector.EditionName(edition)} for your next work order."); }
+            else if (newEd != edition) { edition = newEd; Levels.ApplyEdition(job, edition); ClearResults(); RefreshVisuals(); Say($"Code era changed to the {Inspector.EditionName(edition)}. Call the inspector again, then run the day."); }
 
             GUILayout.Space(6);
             GUILayout.Label("<b>In your hand</b>", wrap);
@@ -1372,29 +1446,32 @@ namespace PanelGame
             if (walkMode && CanLockLook && GUILayout.Button("Back to walking (Tab)")) { cursorFree = false; GUIUtility.keyboardControl = 0; }
             GUILayout.EndHorizontal();
 
-            GUILayout.Space(6);
-            GUILayout.Label("<b>Panel directory</b> for your new breaker", wrap);
-            var label = GUILayout.TextField(job.DirectoryLabel, 30);
-            if (label != job.DirectoryLabel) { job.DirectoryLabel = label; ClearIfChanged(); }
-            GUILayout.Label("Press Enter when you're done typing.", small);
+            if (!job.IsRepair)
+            {
+                GUILayout.Space(6);
+                GUILayout.Label("<b>Panel directory</b> for your new breaker", wrap);
+                var label = GUILayout.TextField(job.DirectoryLabel, 30);
+                if (label != job.DirectoryLabel) { job.DirectoryLabel = label; ClearIfChanged(); }
+                GUILayout.Label("Press Enter when you're done typing.", small);
 
-            GUILayout.Space(6);
-            GUILayout.Label($"Materials: ${job.MaterialCost}", wrap);
-            GUILayout.Space(8);
-            if (GUILayout.Button(inspectionCalls == 0 ? "Call the inspector" : $"Call the inspector (call #{inspectionCalls + 1})", GUILayout.Height(34))) CallInspector();
-            if (profile.Level(Skill.CodeKnowledge) >= 2 && GUILayout.Button("Self-check against the code book")) SelfCheck();
+                GUILayout.Space(6);
+                GUILayout.Label($"Materials: ${job.MaterialCost}", wrap);
+                GUILayout.Space(8);
+                if (GUILayout.Button(inspectionCalls == 0 ? "Call the inspector" : $"Call the inspector (call #{inspectionCalls + 1})", GUILayout.Height(34))) CallInspector();
+                if (profile.Level(Skill.CodeKnowledge) >= 2 && GUILayout.Button("Self-check against the code book")) SelfCheck();
+            }
             GUILayout.Space(4);
             DrawLeverStatus();
             if (CanFinish)
             {
                 var old = GUI.color; GUI.color = new Color(0.55f, 1f, 0.55f);
-                if (GUILayout.Button("Finish job and get paid", GUILayout.Height(38))) FinishJob();
+                if (GUILayout.Button(job.IsRepair ? "Finish the call and get paid" : "Finish job and get paid", GUILayout.Height(38))) FinishJob();
                 GUI.color = old;
             }
             else
             {
                 GUI.enabled = false;
-                GUILayout.Button("Finish job and get paid", GUILayout.Height(38));
+                GUILayout.Button(job.IsRepair ? "Finish the call and get paid" : "Finish job and get paid", GUILayout.Height(38));
                 GUI.enabled = true;
                 GUILayout.Label("Next: " + FinishBlocker(), warn);
             }
@@ -1415,9 +1492,13 @@ namespace PanelGame
             // what's left before you can get paid
             bool ran = lastPower != null && lastPower.Satisfied;
             GUILayout.Label("<b>To get paid</b>", wrap);
-            GUILayout.Label((approved ? "[x] " : "[  ] ") + "Inspector signed off", approved ? good : small);
-            GUILayout.Label((powered && NewCircuitOn ? "[x] " : "[  ] ") + "Main ON and your breaker ON", powered && NewCircuitOn ? good : small);
-            GUILayout.Label((ran ? "[x] " : "[  ] ") + (job.Kind == CircuitKind.EvCharger ? "Overnight charge ran as ordered" : "The day ran safely"), ran ? good : small);
+            if (job.IsRepair) DrawRepairChecklist();
+            else
+            {
+                GUILayout.Label((approved ? "[x] " : "[  ] ") + "Inspector signed off", approved ? good : small);
+                GUILayout.Label((powered && NewCircuitOn ? "[x] " : "[  ] ") + "Main ON and your breaker ON", powered && NewCircuitOn ? good : small);
+                GUILayout.Label((ran ? "[x] " : "[  ] ") + (job.Kind == CircuitKind.EvCharger ? "Overnight charge ran as ordered" : "The day ran safely"), ran ? good : small);
+            }
             GUILayout.Space(6);
             logScroll = GUILayout.BeginScrollView(logScroll, GUILayout.Height(560));
             if (lastReport != null)
@@ -1440,14 +1521,15 @@ namespace PanelGame
             GUILayout.EndScrollView();
 
             GUILayout.FlexibleSpace();
-            GUILayout.Label("<b>How to play</b>\n" +
+            GUILayout.Label($"<b>How to play</b>   ({GameVersion.Title})\n" +
                 "The panel starts live. You can work hot, but slips and live terminals zap you (energy and pay). Click the main breaker's lever to turn it off, and back on when you're done. Click your breaker's lever to turn it on; a tripped lever resets by clicking it to OFF, then ON.\n" +
-                "Your materials are on the table and your screwdrivers are in the tool bag. Click something to pick it up; right-click puts it back.\n" +
+                "Your materials are on the table and your tools are on your belt. Click something to pick it up; right-click puts it back.\n" +
                 "Breaker: click an empty space. A 2-pole breaker (240 V) takes that space and the one below it. Cable coil or connector: click the knockout at the top right. MC cable needs an MC connector.\n" +
                 "240 V jobs use the white wire as a second hot: grab the tape from beside the tool bag and click the white wire to mark it.\n" +
                 "Empty hand: click a wire end, then a terminal to land it. Click your breaker to take it out.\n" +
                 "Screwdriver: click a terminal to tighten it. Only the torque screwdriver meets 110.14(D); loose screws glow orange, torqued ones get a green torque-seal mark.\n" +
-                "Pen: test before touch. Multimeter (power off): check your circuit.\n" +
+                "Pen: beeps near anything live. Multimeter: click a point for the red probe and another for the black, or click a receptacle for all three readings; M switches volts and ohms (ohms with the power off). Clamp meter: click a conductor.\n" +
+                "Service calls: test receptacles in the room the owner names, then work back to the panel. Volts across one connection (a wire and its own screw) means a bad connection: tighten it. Empty hand on a GFCI presses TEST or RESET.\n" +
                 "Energy drains as you work; low energy means fumbles. Buzz pouches, water and lunch refill it. More than 2 pouches a day makes fine work jittery.\n" +
                 "Walking: WASD move, Shift run, mouse look, left click or E to use, right click or Q to put back, 1-7 grab a tool from your belt (or look down and click it), Tab frees the mouse for these menus, V switches to the inspect camera (right-drag orbit, scroll zoom). Scroll while walking to lean in.", small);
             GUILayout.EndArea();

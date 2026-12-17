@@ -125,87 +125,240 @@ namespace PanelGame.Core
         }
             // ================= scrambled work orders =================
 
-        public enum Scenario { Bedroom, Garage, FamilyRoom, Kitchen, Bathroom, Laundry, Basement, Baseboard, EvCharger }
+        public enum Scenario
+        {
+            Bedroom, Garage, FamilyRoom, Kitchen, Bathroom, Laundry, Basement, Baseboard, EvCharger,
+            // service calls: something in the house is wrong; find it with your meter and fix it
+            LooseNeutral, LooseHot, ServiceNeutral, SharedNeutral, OpenGround, TrippedGfci,
+        }
         public static readonly Scenario[] AllScenarios = (Scenario[])Enum.GetValues(typeof(Scenario));
-
-        static readonly string[] Existing120 =
-        {
-            "Kitchen counter 1", "Kitchen counter 2", "Bathroom", "Laundry", "Living room", "Hall + stairs",
-            "Primary bedroom", "Bedroom 2", "Refrigerator", "Dishwasher", "Disposal", "Microwave", "Garage",
-            "Basement lights", "Furnace", "Dining room", "Smoke alarms", "Porch + exterior",
-        };
-        static readonly (string label, string breaker)[] Existing240 =
-        {
-            ("Dryer", "vl30-2"), ("Range", "vl40-2"), ("Water heater", "vl30-2"), ("A/C condenser", "vl30-2"),
-        };
+        public static readonly Scenario[] RepairScenarios =
+            { Scenario.LooseNeutral, Scenario.LooseHot, Scenario.ServiceNeutral, Scenario.SharedNeutral, Scenario.OpenGround, Scenario.TrippedGfci };
+        public static readonly Scenario[] InstallScenarios = AllScenarios.Where(x => !RepairScenarios.Contains(x)).ToArray();
+        public static bool IsRepair(Scenario s) => RepairScenarios.Contains(s);
+        /// <summary>How often a new work order is a service call instead of an install.</summary>
+        public const double RepairChance = 0.35;
 
         static void Shuffle<T>(IList<T> list, Random rng)
         {
             for (int i = list.Count - 1; i > 0; i--) { int k = rng.Next(i + 1); (list[i], list[k]) = (list[k], list[i]); }
         }
 
-        /// <summary>An existing 200 A panel with a different mix of circuits each time: 120 V circuits and a couple of
-        /// existing 2-pole 240 V circuits, filled from the top with a few gaps, and used holes on the bars.</summary>
-        public static Panel ScrambledPanel(Random rng)
+        /// <summary>One existing circuit to put in the panel, before it has a breaker space.</summary>
+        sealed class Unit
         {
+            public string Label;
+            public CircuitUse Use = CircuitUse.General;
+            public string Breaker;
+            public int Awg;
+            public readonly List<string> Rooms = new List<string>(), Lights = new List<string>();
+            public readonly List<CircuitLoad> Loads = new List<CircuitLoad>();
+            public bool Gfci;
+            public int Spaces => Catalog.Breaker(Breaker).Poles;
+            public bool HasNeutral => Use != CircuitUse.Fixed240;
+        }
+
+        /// <summary>The circuits a house like this would have: one per room (two small-appliance circuits in the kitchen),
+        /// a few appliance circuits and one or two 240 V loads. Small rooms share a circuit when the panel runs short.</summary>
+        static List<Unit> PlanUnits(HousePlan plan, Random rng, bool sharedKitchen)
+        {
+            var req = new List<Unit>();
+            var opt = new List<Unit>();
+            var big = new List<Unit>();
+            var must = new List<Unit>();
+            Unit U(string label, string brk, int awg, CircuitUse use = CircuitUse.General)
+            {
+                var u = new Unit { Label = label, Breaker = brk, Awg = awg, Use = use };
+                return u;
+            }
+            string kitchen = plan.OfUse(RoomUse.Kitchen).Select(r => r.Name).FirstOrDefault();
+            var hall = plan.OfUse(RoomUse.Hall).FirstOrDefault();
+            foreach (var r in plan.Rooms)
+            {
+                Unit u;
+                switch (r.Use)
+                {
+                    case RoomUse.Bedroom: case RoomUse.Living: case RoomUse.Family: case RoomUse.Office:
+                        u = U(r.Name, "vl15", 14); u.Rooms.Add(r.Name); u.Lights.Add(r.Name); req.Add(u);
+                        break;
+                    case RoomUse.Dining:
+                        // dining room receptacles are small-appliance circuits too; the kitchen lights often ride along
+                        u = U(r.Name, "vl20", 12); u.Rooms.Add(r.Name); u.Lights.Add(r.Name);
+                        if (kitchen != null) u.Lights.Add(kitchen);
+                        req.Add(u);
+                        break;
+                    case RoomUse.Kitchen:
+                        if (sharedKitchen)
+                        {
+                            u = U("Kitchen counters", "vl20-2", 12, CircuitUse.Shared); u.Rooms.Add(r.Name); u.Gfci = true; req.Add(u);
+                        }
+                        else
+                            for (int i = 1; i <= 2; i++) { u = U($"Kitchen counter {i}", "vl20", 12); u.Rooms.Add(r.Name); u.Gfci = true; req.Add(u); }
+                        u = U("Refrigerator", "vl20", 12, CircuitUse.Appliance); u.Loads.Add(new CircuitLoad { Name = "refrigerator", Watts = 150 }); opt.Add(u);
+                        opt.Add(U("Dishwasher", "vl20", 12, CircuitUse.Appliance));
+                        opt.Add(U("Disposal", "vl15", 14, CircuitUse.Appliance));
+                        u = U("Microwave", "vl20", 12, CircuitUse.Appliance); opt.Add(u);
+                        big.Add(U("Range", "vl40-2", 8, CircuitUse.Range));
+                        break;
+                    case RoomUse.Bath:
+                        u = U(r.Name, "vl20", 12); u.Rooms.Add(r.Name); u.Lights.Add(r.Name); u.Gfci = true; req.Add(u);
+                        break;
+                    case RoomUse.Laundry:
+                        u = U("Laundry", "vl20", 12); u.Rooms.Add(r.Name); u.Gfci = true; req.Add(u);
+                        // the house has a 4-wire dryer receptacle, so the dryer circuit is always there
+                        u = U("Dryer", "vl30-2", 10, CircuitUse.Dryer); u.Rooms.Add(r.Name); must.Add(u);
+                        break;
+                    case RoomUse.Utility:
+                        u = U("Furnace", "vl15", 14, CircuitUse.Appliance); u.Loads.Add(new CircuitLoad { Name = "furnace blower", Watts = 450 }); opt.Insert(0, u);
+                        big.Add(U("Water heater", "vl30-2", 10, CircuitUse.Fixed240));
+                        break;
+                    case RoomUse.Hall:
+                        u = U(r.Name + " + smoke alarms", "vl15", 14); u.Rooms.Add(r.Name); u.Lights.Add(r.Name); req.Add(u);
+                        break;
+                    case RoomUse.Garage:
+                        u = U("Garage", "vl20", 12); u.Rooms.Add(r.Name); u.Lights.Add(r.Name); u.Gfci = true; req.Add(u);
+                        break;
+                    case RoomUse.Basement:
+                        u = U(r.Name, "vl20", 12); u.Rooms.Add(r.Name); u.Lights.Add(r.Name); u.Gfci = !plan.BasementFinished; req.Add(u);
+                        break;
+                }
+            }
+            // laundry and utility lights ride on the hall circuit (the laundry receptacle circuit can't feed lights),
+            // and so do the utility room's receptacles
+            var hallUnit = req.FirstOrDefault(x => hall != null && x.Rooms.Contains(hall.Name)) ?? req.FirstOrDefault(x => x.Use == CircuitUse.General && x.Lights.Count > 0);
+            foreach (var r in plan.Rooms.Where(r => r.Use == RoomUse.Laundry || r.Use == RoomUse.Utility || (r.Use == RoomUse.Kitchen && !req.Any(x => x.Lights.Contains(r.Name)))))
+                hallUnit?.Lights.Add(r.Name);
+            foreach (var r in plan.OfUse(RoomUse.Utility)) hallUnit?.Rooms.Add(r.Name);
+            opt.Add(U("Porch + exterior", "vl15", 14));
+            var ac = U("A/C condenser", "vl30-2", 10, CircuitUse.Fixed240); big.Add(ac);
+
+            // a big house shares circuits between small rooms before the panel runs out of spaces
+            while (req.Sum(x => x.Spaces) > 15)
+            {
+                var pair = req.Where(x => x.Use == CircuitUse.General && x.Breaker == "vl15" && !x.Label.Contains("smoke")).OrderBy(x => x.Rooms.Count).Take(2).ToList();
+                if (pair.Count < 2) break;
+                pair[0].Label += " + " + pair[1].Label;
+                pair[0].Rooms.AddRange(pair[1].Rooms);
+                pair[0].Lights.AddRange(pair[1].Lights);
+                req.Remove(pair[1]);
+            }
+
+            var units = new List<Unit>(req);
+            int room = 21 - units.Sum(x => x.Spaces);
+            foreach (var m in must) { units.Add(m); room -= m.Spaces; }
+            Shuffle(big, rng);
+            int bigCount = room >= 6 ? rng.Next(must.Count > 0 ? 0 : 1, 3) : must.Count > 0 ? 0 : 1;
+            foreach (var b in big.Take(bigCount)) { units.Add(b); room -= 2; }
+            var optional = opt.Take(1).ToList();                                     // the furnace (or fridge) is always there
+            var rest = opt.Skip(1).ToList(); Shuffle(rest, rng);
+            optional.AddRange(rest.Take(rng.Next(2, 5)));
+            foreach (var o in optional) if (room-- > 0) units.Add(o);
+            return units;
+        }
+
+        /// <summary>Things running in a lived-in house: a lamp here, the TV, the fridge, the furnace blower.</summary>
+        static void StandingLoads(Unit u, Random rng)
+        {
+            if (u.Loads.Count > 0) return;
+            switch (u.Use)
+            {
+                case CircuitUse.General:
+                    if (u.Label.StartsWith("Living") || u.Label.StartsWith("Family")) u.Loads.Add(new CircuitLoad { Name = "TV and lamps", Watts = 220 });
+                    else if (u.Label.StartsWith("Office")) u.Loads.Add(new CircuitLoad { Name = "computer", Watts = 250 });
+                    else if (rng.NextDouble() < 0.45) u.Loads.Add(new CircuitLoad { Name = "lamps", Watts = 60 * rng.Next(1, 3) });
+                    break;
+                case CircuitUse.Fixed240:
+                    if (u.Label == "Water heater" && rng.NextDouble() < 0.5) u.Loads.Add(new CircuitLoad { Name = "water heater elements", A = "H", B = "H2", Watts = 4500 });
+                    break;
+                case CircuitUse.Dryer:
+                    if (rng.NextDouble() < 0.2)
+                    {
+                        u.Loads.Add(new CircuitLoad { Name = "dryer heat", A = "H", B = "H2", Watts = 5000 });
+                        u.Loads.Add(new CircuitLoad { Name = "dryer drum motor", Watts = 300 });
+                    }
+                    break;
+            }
+        }
+
+        /// <summary>An existing 200 A panel for the house: its circuits in a different order each time, filled from the top
+        /// with a few gaps, each with its neutral and ground on the bars (a couple of grounds share a screw, as listed).</summary>
+        public static Panel ScrambledPanel(Random rng, HousePlan plan = null, bool sharedKitchen = false)
+        {
+            plan = plan ?? Houses.Rancher();
             var panel = new Panel { BrandFamily = Catalog.PanelBrand, MainAmps = 200 };
             for (int i = 0; i < SlotCount; i++)
                 panel.Slots.Add(new BreakerSlot { Index = i + 1, Lug = new Terminal { Id = $"B{i + 1}", Kind = TerminalKind.BreakerLug } });
 
-            var units = new List<(string label, BreakerDef def)>();
-            var names = Existing120.ToList(); Shuffle(names, rng);
-            foreach (var n in names.Take(rng.Next(8, 13)))
-            {
-                bool twenty = n.StartsWith("Kitchen") || n == "Bathroom" || n == "Laundry" || n == "Dishwasher" || n == "Disposal" || n == "Microwave" || n == "Garage";
-                units.Add((n, Catalog.Breaker(twenty ? "vl20" : "vl15")));
-            }
-            var big = Existing240.ToList(); Shuffle(big, rng);
-            foreach (var (label, id) in big.Take(rng.Next(1, 3))) units.Add((label, Catalog.Breaker(id)));
+            var units = PlanUnits(plan, rng, sharedKitchen);
+            foreach (var u in units) StandingLoads(u, rng);
             Shuffle(units, rng);
+            // 2-pole breakers go in somewhere in the top half, so there are always two rows free in a column for them
+            var twoPoles = units.Where(u => u.Spaces == 2).ToList();
+            units = units.Where(u => u.Spaces == 1).ToList();
+            foreach (var u in twoPoles) units.Insert(rng.Next(Math.Max(1, units.Count / 2)), u);
 
             const int maxRow = 11; // keep the bottom rows open on both sides
+            int gaps = maxRow * 2 - units.Sum(u => u.Spaces);
             var rowPtr = new int[2];
-            int neutrals = 0;
-            foreach (var (label, def) in units)
+            var placed = new List<HouseCircuit>();
+            foreach (var u in units)
             {
+                var def = Catalog.Breaker(u.Breaker);
                 int col = rowPtr[0] == rowPtr[1] ? rng.Next(2) : rowPtr[0] < rowPtr[1] ? 0 : 1;
-                if (rng.NextDouble() < 0.15) rowPtr[col]++;                 // a spare space left by the last electrician
+                if (gaps > 0 && rng.NextDouble() < 0.15) { rowPtr[col]++; gaps--; }    // a spare space left by the last electrician
                 if (rowPtr[col] + def.Poles > maxRow) { col = 1 - col; if (rowPtr[col] + def.Poles > maxRow) continue; }
                 var top = panel.Slots[rowPtr[col] * 2 + col];
-                top.Preexisting = true; top.ExistingLabel = label; top.Breaker = def;
+                top.Preexisting = true; top.ExistingLabel = u.Label; top.Breaker = def;
                 top.Lug.PreexistingConductors = 1; top.Lug.Torqued = true;
                 if (def.TwoPole)
                 {
                     var below = panel.SlotBelow(top);
                     Panel.Pair(top, below, def);
-                    below.Preexisting = true; below.ExistingLabel = label;
+                    below.Preexisting = true; below.ExistingLabel = u.Label;
                     below.Lug.PreexistingConductors = 1; below.Lug.Torqued = true;
-                    if (label == "Dryer" || label == "Range") neutrals++;   // 120/240 V appliances bring a neutral
                 }
-                else neutrals++;
                 rowPtr[col] += def.Poles;
+                var c = new HouseCircuit { Label = u.Label, Use = u.Use, Slot = top, Awg = u.Awg, Meters = 8 + rng.Next(18), Gfci = u.Gfci };
+                c.Rooms.AddRange(u.Rooms); c.LightRooms.AddRange(u.Lights); c.Loads.AddRange(u.Loads);
+                placed.Add(c);
             }
 
+            // neutrals: one per hole, in the order the circuits went in, spread over both bars, leaving room at the bottom
             for (int i = 0; i < NeutralTerminals; i++)
                 panel.NeutralBar.Add(new Terminal { Id = $"N{i + 1}", Kind = TerminalKind.NeutralBar, Torqued = true });
+            var withNeutral = placed.Where(c => c.Use != CircuitUse.Fixed240).ToList();
+            const int perBar = 10;   // the bottom two holes of each bar stay open
+            int spare = 2 * perBar - withNeutral.Count;
             var nPtr = new int[2];
-            for (int n = 0; n < neutrals; n++)
+            foreach (var c in withNeutral)
             {
                 int bar = nPtr[0] == nPtr[1] ? rng.Next(2) : nPtr[0] < nPtr[1] ? 0 : 1;
-                if (rng.NextDouble() < 0.2) nPtr[bar]++;
-                if (nPtr[bar] >= 10) bar = 1 - bar;
-                if (nPtr[bar] >= 10) break;
-                panel.NeutralBar[bar * 12 + nPtr[bar]].PreexistingConductors = 1;
+                if (spare > 0 && rng.NextDouble() < 0.2) { nPtr[bar]++; spare--; }
+                if (nPtr[bar] >= perBar) bar = 1 - bar;
+                if (nPtr[bar] >= 12) break;
+                var t = panel.NeutralBar[bar * 12 + nPtr[bar]];
+                t.PreexistingConductors = 1;
+                c.Neutral = t;
                 nPtr[bar]++;
             }
+
+            // grounds: the ground bar takes two or three under a screw (as listed), leaving the bottom holes open
             for (int i = 0; i < GroundTerminals; i++)
                 panel.GroundBar.Add(new Terminal { Id = $"G{i + 1}", Kind = TerminalKind.GroundBar, Torqued = true });
-            int grounds = rng.Next(3, 7), g = 0;
-            for (int i = 0; i < GroundTerminals - 2 && g < grounds; i++)
+            int perHole = Math.Max(1, (int)Math.Ceiling(placed.Count / 7.0));
+            int g = 0, left = placed.Count;
+            var order = placed.ToList(); Shuffle(order, rng);
+            foreach (var c in order)
             {
-                if (rng.NextDouble() < 0.2) continue;
-                panel.GroundBar[i].PreexistingConductors = 1; g++;
+                var t = panel.GroundBar[g];
+                bool full = t.PreexistingConductors >= perHole;
+                bool skip = t.PreexistingConductors > 0 && rng.NextDouble() < 0.25 && (6 - g) * perHole >= left;
+                if ((full || skip) && g < GroundTerminals - 3) { g++; t = panel.GroundBar[g]; }
+                t.PreexistingConductors++;
+                c.Ground = t;
+                left--;
             }
+            panel.Circuits.AddRange(placed);
             return panel;
         }
 
@@ -213,9 +366,24 @@ namespace PanelGame.Core
         public static Job Scrambled(CodeEdition edition, int seed, Scenario? only = null, string avoid = null)
         {
             var rng = new Random(seed);
-            var pool = AllScenarios.Where(x => x.ToString() != avoid).ToList();
-            var sc = only ?? pool[rng.Next(pool.Count)];
-            var job = new Job { Panel = ScrambledPanel(rng), Scenario = sc.ToString() };
+            Scenario sc;
+            if (only.HasValue) sc = only.Value;
+            else
+            {
+                var pool = (rng.NextDouble() < RepairChance ? RepairScenarios : InstallScenarios).Where(x => x.ToString() != avoid).ToList();
+                sc = pool[rng.Next(pool.Count)];
+            }
+            var plan = Houses.Get(Houses.Ids[rng.Next(Houses.Ids.Length)]);
+            // kitchens are often wired as one shared-neutral (multi-wire) circuit on a 2-pole breaker
+            bool shared = sc == Scenario.SharedNeutral || (!IsRepair(sc) && rng.NextDouble() < 0.25);
+            var job = new Job { Panel = ScrambledPanel(rng, plan, shared), Scenario = sc.ToString(), HouseId = plan.Id };
+            if (IsRepair(sc))
+            {
+                SetUpServiceCall(job, sc, rng, edition, plan);
+                job.Title = "Service call: " + job.Title;
+                ApplyEdition(job, edition);
+                return job;
+            }
             var phases = new List<List<Load>>();
             void Day(params (string name, int watts)[] loads)
             {
@@ -302,6 +470,141 @@ namespace PanelGame.Core
             job.ChangeCable(Catalog.Cable(job.TableCables[0]));
             ApplyEdition(job, edition);
             return job;
+        }
+
+        // ================= service calls =================
+
+        static (string name, int watts) Appliance(RoomUse use) => use switch
+        {
+            RoomUse.Kitchen => ("toaster", 1100),
+            RoomUse.Bath => ("hair dryer", 1500),
+            RoomUse.Laundry => ("iron", 1200),
+            RoomUse.Garage => ("shop heater", 1500),
+            _ => ("space heater", 1500),
+        };
+
+        /// <summary>Sets up a troubleshooting call: a real fault in the house, what the owner says, and the loads that
+        /// make it show. The fix is always in reach: a terminal to tighten or a button to press.</summary>
+        static void SetUpServiceCall(Job job, Scenario sc, Random rng, CodeEdition edition, HousePlan plan)
+        {
+            var p = job.Panel;
+            job.IsRepair = true;
+            job.Kind = CircuitKind.Branch120;
+            job.Device = "";
+            job.CableRun = false;
+            job.ChangeCable(Catalog.Cable("nm14-2"));
+            p.BondingScrewInstalled = edition == CodeEdition.NEC2023;   // a lived-in house: bonded only where it's the service
+            job.Fee = 225;
+            RoomUse UseOf(string room) => plan.Rooms.FirstOrDefault(r => r.Name == room)?.Use ?? RoomUse.Living;
+            HouseCircuit Pick(Func<HouseCircuit, bool> ok)
+            {
+                var list = p.Circuits.Where(ok).ToList();
+                return list.Count == 0 ? null : list[rng.Next(list.Count)];
+            }
+            string The(string room) => "the " + (room.Contains("'") ? room : room.ToLowerInvariant());
+            HouseCircuit c;
+            Terminal t;
+            switch (sc)
+            {
+                case Scenario.LooseNeutral:
+                case Scenario.LooseHot:
+                {
+                    c = Pick(x => x.Use == CircuitUse.General && x.Rooms.Count > 0 && x.Neutral != null && !x.Gfci)
+                        ?? Pick(x => x.Use == CircuitUse.General && x.Rooms.Count > 0 && x.Neutral != null);
+                    string room = c.Rooms[0];
+                    var (app, w) = Appliance(UseOf(room));
+                    c.Loads.Add(new CircuitLoad { Name = app, Watts = w });
+                    bool neutral = sc == Scenario.LooseNeutral;
+                    t = neutral ? c.Neutral : c.Slot.Lug;
+                    t.Torqued = false; t.Snug = false;
+                    t.LooseOhms = neutral ? 3.5 + rng.NextDouble() * 2 : 2.5 + rng.NextDouble() * 1.5;
+                    job.FaultTerminal = t; job.FaultCircuit = c;
+                    job.Room = room;
+                    bool lights = c.LightRooms.Contains(room);
+                    job.Title = (neutral ? "dim lights in " : "flickering power in ") + The(room);
+                    job.Complaint = (lights ? $"The lights in {The(room)} go dim whenever the {app} runs, and the {app} barely works."
+                                            : $"The {app} in {The(room)} barely works, and lamps plugged in there go dim when it runs.")
+                                  + (neutral ? "" : " The breaker for that room feels warm.");
+                    job.WorkOrder = job.Complaint + $" They left the {app} running so you can see it. Find the problem and fix it.";
+                    job.FaultFix = neutral ? $"The neutral for \"{c.Label}\" was loose under its screw on the neutral bar ({t.Id})."
+                                           : $"The hot was loose under the \"{c.Label}\" breaker's terminal screw.";
+                    break;
+                }
+                case Scenario.ServiceNeutral:
+                {
+                    // heavy loads on one leg, light on the other: a bad neutral lets the voltage slide toward the light side
+                    var aSide = p.Circuits.Where(x => x.Use == CircuitUse.General && x.Rooms.Count > 0 && Panel.LegA(x.Slot) && !x.SharedNeutral).ToList();
+                    Shuffle(aSide, rng);
+                    foreach (var x in aSide.Take(2)) { var (app, w) = Appliance(UseOf(x.Rooms[0])); x.Loads.Add(new CircuitLoad { Name = app, Watts = w }); }
+                    double Leg(bool a) => p.Circuits.Where(x => Panel.LegA(x.Slot) == a).SelectMany(x => x.Loads).Where(l => l.RatedVolts == 120 && l.A == "H").Sum(l => l.Watts);
+                    var more = aSide.Skip(2).GetEnumerator();
+                    while (Leg(true) - Leg(false) < 2400 && more.MoveNext())
+                        more.Current.Loads.Add(new CircuitLoad { Name = "space heater", Watts = 1500 });
+                    t = p.MainNeutralLug;
+                    t.Torqued = false; t.Snug = false;
+                    t.LooseOhms = 0.9 + rng.NextDouble() * 0.6;
+                    job.FaultTerminal = t;
+                    var bright = p.Circuits.FirstOrDefault(x => x.Rooms.Count > 0 && !Panel.LegA(x.Slot) && x.Use == CircuitUse.General);
+                    job.Room = bright?.Rooms[0] ?? "house";
+                    string what = edition == CodeEdition.NEC2026 ? "feeder" : "service";
+                    job.Title = "lights brighten and dim around the house";
+                    job.Complaint = $"Lights get brighter in some rooms and dimmer in others whenever the heaters kick on. The TV in {The(job.Room)} died last week.";
+                    job.WorkOrder = job.Complaint + " The heaters are running now. Find the problem and fix it.";
+                    job.FaultFix = $"The incoming {what} neutral was loose in the panel's main neutral lug, so the neutral bar floated toward the heavily loaded leg.";
+                    job.Fee = 325;
+                    break;
+                }
+                case Scenario.SharedNeutral:
+                {
+                    c = p.Circuits.First(x => x.SharedNeutral);
+                    c.Loads.Add(new CircuitLoad { Name = "toaster", Watts = 1100 });
+                    c.Loads.Add(new CircuitLoad { Name = "stand mixer", A = "H2", B = "N", Watts = 300 });
+                    t = c.Neutral;
+                    t.Torqued = false; t.Snug = false;
+                    t.LooseOhms = 25 + rng.NextDouble() * 35;
+                    job.FaultTerminal = t; job.FaultCircuit = c;
+                    job.Room = c.Rooms[0];
+                    job.Title = "toaster weak, mixer smoking in " + The(job.Room);
+                    job.Complaint = "The toaster on one counter barely browns, and the stand mixer on the other counter raced and started to smoke. Both counters are on the same 2-pole breaker.";
+                    job.WorkOrder = job.Complaint + " They're both plugged in and on. Find the problem and fix it.";
+                    job.FaultFix = $"The shared neutral of the kitchen's multi-wire circuit was burned loose on the neutral bar ({t.Id}). With the neutral gone, the two counters were in series across 240 V.";
+                    job.Fee = 275;
+                    break;
+                }
+                case Scenario.OpenGround:
+                {
+                    c = Pick(x => x.Use == CircuitUse.General && x.Rooms.Count > 0 && !x.Gfci && x.Ground != null);
+                    string room = c.Rooms[0];
+                    bool office = UseOf(room) == RoomUse.Office;
+                    string app = office ? "desktop computer" : "metal floor lamp";
+                    c.Loads.Add(new CircuitLoad { Name = app, Watts = office ? 250 : 100 });
+                    c.LeakOhms = 30000; c.LeakName = app;
+                    t = c.Ground;
+                    t.Torqued = false; t.Snug = false;
+                    t.LooseOhms = 1e7;   // the ground slipped out from under the screw: open
+                    job.FaultTerminal = t; job.FaultCircuit = c;
+                    job.Room = room;
+                    job.Title = $"tingle from the {app} in {The(room)}";
+                    job.Complaint = $"The owner gets a tingle from the {app}'s metal {(office ? "case" : "pole")} in {The(room)}.";
+                    job.WorkOrder = job.Complaint + " Find the problem and fix it.";
+                    job.FaultFix = $"The ground for \"{c.Label}\" had slipped out from under its screw on the ground bar ({t.Id}), and the {app} leaks a little current to its frame. With the ground back, that current has a path home instead of through the owner. Tell them to get the {app} looked at.";
+                    job.Fee = 250;
+                    break;
+                }
+                default: // TrippedGfci
+                {
+                    c = Pick(x => x.Gfci && x.Rooms.Count > 0);
+                    c.GfciTripped = true;
+                    job.FaultCircuit = c;
+                    job.Room = c.Rooms[0];
+                    job.Title = "dead outlets in " + The(job.Room);
+                    job.Complaint = $"The outlets in {The(job.Room)} stopped working. The owner checked the panel and no breaker is tripped.";
+                    job.WorkOrder = job.Complaint + " Find out why and get them working.";
+                    job.FaultFix = $"A GFCI receptacle in {The(job.Room)} had tripped. Pressing RESET brought the outlets back. Show the owner where it is and how to reset it.";
+                    job.Fee = 95;
+                    break;
+                }
+            }
         }
     }
 }

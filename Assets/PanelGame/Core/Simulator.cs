@@ -36,13 +36,22 @@ namespace PanelGame.Core
 
     public static class Simulator
     {
-        public static EnergizeResult Energize(Job job)
+        /// <param name="state">The real switch positions. When given, each step of the day also reports what a meter
+        /// at the device and a clamp on the hot would read, solved from the real wiring.</param>
+        public static EnergizeResult Energize(Job job, PowerState state = null)
         {
             var r = new EnergizeResult();
             var panel = job.Panel;
+            measureState = state;
             if (!panel.IsServiceEquipment && panel.BondingScrewInstalled)
             {
-                r.Add(EventSeverity.Danger, "The bonding screw is still in, but this panel is fed from the outdoor disconnect. Neutral current now flows on the feeder ground and the metal can (objectionable current). Shock hazard!");
+                string amps = "";
+                if (state != null)
+                {
+                    var g = Grid.Build(job, new PowerState { MainOn = true, BreakerOn = state.BreakerOn });
+                    amps = $" A clamp on the feeder ground reads {g.Clamp("feeder:G"):0.0} A that belongs on the neutral.";
+                }
+                r.Add(EventSeverity.Danger, "The bonding screw is still in, but this panel is fed from the outdoor disconnect. Neutral current now flows on the feeder ground and the metal can (objectionable current)." + amps + " Shock hazard!");
                 r.ShockHazard = true;
             }
             if (panel.IsServiceEquipment && !panel.BondingScrewInstalled)
@@ -56,6 +65,19 @@ namespace PanelGame.Core
         }
 
         static readonly TerminalKind[] Bars = { TerminalKind.NeutralBar, TerminalKind.GroundBar };
+
+        [System.ThreadStatic] static PowerState measureState;
+
+        /// <summary>What a meter at the device and a clamp on the hot read with this much load running.</summary>
+        static string Measure(Job job, double watts)
+        {
+            var st = measureState;
+            if (st == null) return "";
+            var g = Grid.Build(job, new PowerState { MainOn = true, BreakerOn = st.BreakerOn, NewLoadWatts = watts });
+            return job.Volts == 240
+                ? $" Meter across the {job.Device}'s two hots: {g.NewDeviceVolts:0} V. Clamp on a hot: {g.NewHotAmps:0.0} A."
+                : $" Meter at the {job.Device}: {g.NewDeviceVolts:0.0} V. Clamp on the hot: {g.NewHotAmps:0.0} A.";
+        }
 
         static EnergizeResult Energize120(Job job, EnergizeResult r)
         {
@@ -122,8 +144,15 @@ namespace PanelGame.Core
 
             if (cable.Neutral.LandedOn != null && cable.Neutral.LandedOn.Kind == TerminalKind.BreakerLug)
             {
-                r.Add(EventSeverity.Warning, "The neutral is on another circuit's breaker: dead short between two hots. Both breakers trip.");
-                r.BreakerTripped = true;
+                // the light now sits between two hots: same leg of the bus means no voltage, opposite legs mean 240 V
+                var other = job.Panel.SlotOf(cable.Neutral.LandedOn);
+                if (other != null && Panel.LegA(other) == Panel.LegA(slot))
+                    r.Add(EventSeverity.Info, "Your white is on another circuit's breaker on the same leg of the bus, so both ends of the light sit at the same voltage. Nothing turns on.");
+                else
+                {
+                    r.Add(EventSeverity.Danger, "Your white is on another circuit's breaker on the other leg of the bus, so the 120 V light gets 240 V. The bulb flashes and pops. Fire risk!");
+                    r.FireHazard = true;
+                }
                 return r;
             }
 
@@ -182,7 +211,7 @@ namespace PanelGame.Core
                     return r;
                 }
 
-                r.Add(EventSeverity.Good, $"{what}: {amps:0.0} A on a {b.Amps} A breaker. All good.");
+                r.Add(EventSeverity.Good, $"{what}: {amps:0.0} A on a {b.Amps} A breaker. All good." + Measure(job, phase.Sum(l => l.Watts)));
             }
             return r;
         }
@@ -288,9 +317,9 @@ namespace PanelGame.Core
                 }
                 if (amps * 1.25 > ampacity + 0.01)
                     r.Add(EventSeverity.Warning, $"{what}: {amps:0.0} A for hours keeps {cable.Def.Short} warm. It holds, but the wire is undersized for a continuous load.");
-                r.Add(EventSeverity.Good, ev
+                r.Add(EventSeverity.Good, (ev
                     ? $"{what} overnight: {amps * 240 / 1000:0.0} kW on a {b.Amps} A 2-pole breaker. The charger's light glows green."
-                    : $"{what}: {amps:0.0} A on a {b.Amps} A 2-pole breaker. The room warms up.");
+                    : $"{what}: {amps:0.0} A on a {b.Amps} A 2-pole breaker. The room warms up.") + Measure(job, phase.Sum(l => l.Watts)));
             }
 
             if (ev && job.ChargerRequested > 0 && job.ChargerSetting < job.ChargerRequested)

@@ -76,7 +76,7 @@ namespace PanelGame
 
         void LayOutRancher()
         {
-            rooms.Clear(); openings.Clear();
+            rooms.Clear(); openings.Clear(); outletCounts.Clear();
             void R(string name, float x0, float z0, float x1, float z1, Color paint, string noOutlets = "", bool decora = false)
             {
                 var r = new Room { Name = name, X0 = x0, Z0 = z0, X1 = x1, Z1 = z1, Index = rooms.Count, Layer = FirstHouseLayer + rooms.Count, NoOutlets = noOutlets, Decora = decora };
@@ -327,6 +327,18 @@ namespace PanelGame
 
         enum OutletStyle { Duplex, Decora, Gfci, Dryer }
 
+        readonly Dictionary<string, int> outletCounts = new Dictionary<string, int>();
+
+        /// <summary>The next receptacle of its kind in a room. Which breaker feeds it is worked out from each job's panel
+        /// (Feed in Electricity.cs), so the same receptacle can be on a different circuit next job.</summary>
+        ReceptacleRef NextReceptacle(string room, OutletStyle style)
+        {
+            string key = room + "|" + (style == OutletStyle.Dryer ? "dryer" : style == OutletStyle.Gfci ? "gfci" : "plain");
+            outletCounts.TryGetValue(key, out int i);
+            outletCounts[key] = i + 1;
+            return new ReceptacleRef { Room = room, Index = i, Gfci = style == OutletStyle.Gfci, Dryer = style == OutletStyle.Dryer };
+        }
+
         void Outlet(Room r, Side s, float along, float y, OutletStyle style, float standOff = 0f)
         {
             var white = HMat("device white", new Color(0.95f, 0.95f, 0.93f), 0f, 0.55f);
@@ -334,13 +346,16 @@ namespace PanelGame
             float inset = WallT + 0.003f + standOff;
             if (style == OutletStyle.Dryer)
             {
-                HB(r, "Dryer outlet plate", WP(r, s, along, FloorY + y, inset), WS(s, 0.115f, 0.115f, 0.006f), white);
+                var dplate = HB(r, "Dryer outlet plate", WP(r, s, along, FloorY + y, inset), WS(s, 0.115f, 0.115f, 0.006f), white, true);
+                MakeClickable(dplate, NextReceptacle(r.Name, style), "Dryer receptacle");
                 HC(r, "Dryer outlet face", WP(r, s, along, FloorY + y, inset + 0.004f), 0.07f, 0.006f, white, s == Side.N || s == Side.S ? new Vector3(90, 0, 0) : new Vector3(0, 0, 90));
                 foreach (var (dx, dy) in new[] { (-0.016f, 0.008f), (0.016f, 0.008f), (0f, -0.016f), (0f, 0.024f) })
                     HB(r, "Slot", WP(r, s, along + dx, FloorY + y + dy, inset + 0.008f), WS(s, 0.004f, 0.011f, 0.002f), slot);
                 return;
             }
-            HB(r, "Outlet plate", WP(r, s, along, FloorY + y, inset), WS(s, 0.07f, 0.115f, 0.006f), white);
+            // the plate keeps its collider: a meter, a pen or your hand can use the receptacle
+            var plate = HB(r, "Outlet plate", WP(r, s, along, FloorY + y, inset), WS(s, 0.07f, 0.115f, 0.006f), white, true);
+            MakeClickable(plate, NextReceptacle(r.Name, style), "Receptacle");
             if (style == OutletStyle.Duplex)
             {
                 foreach (float dy in new[] { -0.019f, 0.019f })
@@ -385,8 +400,7 @@ namespace PanelGame
         void SetRoomLights(Room r, bool on)
         {
             r.On = on;
-            foreach (var l in r.Lights) l.enabled = on;
-            foreach (var m in r.Glow) PanelArt.SetEmission(m, on ? m.color * 1.6f : Color.black);
+            ApplyRoomLight(r);   // how bright also depends on the voltage the room's circuit is getting (Electricity.cs)
         }
 
         /// <summary>A ceiling light: the Light itself (this room's layer only) plus a glowing fixture made by the caller.</summary>

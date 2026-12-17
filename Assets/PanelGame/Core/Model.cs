@@ -79,6 +79,13 @@ namespace PanelGame.Core
         /// <summary>Electrically tight: no arcing. Torqued or at least snugged down.</summary>
         public bool Tight => Torqued || Snug;
 
+        /// <summary>Contact resistance when the screw is not tight, in ohms. A freshly landed wire that was never tightened
+        /// is about 0.8; a burned, loose old connection can be several ohms, and an open one is effectively infinite.</summary>
+        public double LooseOhms = 0.8;
+
+        /// <summary>Resistance of the connection under this screw, in ohms.</summary>
+        public double ContactOhms => Torqued ? 0.0005 : Snug ? 0.002 : LooseOhms;
+
         public int ConductorCount => Landed.Count + PreexistingConductors;
     }
 
@@ -136,6 +143,48 @@ namespace PanelGame.Core
         public BreakerSlot Primary => PrimaryPole ?? this;
     }
 
+    /// <summary>Something running on an existing house circuit. A and B are the circuit's conductors at the far end:
+    /// "H" hot, "H2" second hot, "N" neutral. Across H and H2 it is a 240 V load; otherwise 120 V.</summary>
+    public sealed class CircuitLoad
+    {
+        public string Name;
+        public string A = "H", B = "N";
+        public int Watts;
+        public int RatedVolts => (A == "H" && B == "H2") || (A == "H2" && B == "H") ? 240 : 120;
+        public double Ohms => (double)RatedVolts * RatedVolts / Watts;
+    }
+
+    /// <summary>What an existing circuit feeds: general receptacles and lights, one appliance, a shared-neutral
+    /// (multi-wire) receptacle circuit, a 120/240 V dryer or range, or a 240 V-only load like a water heater.</summary>
+    public enum CircuitUse { General, Appliance, Shared, Dryer, Range, Fixed240 }
+
+    /// <summary>An existing circuit in the house: its breaker, where its neutral and ground land, the rooms it feeds and
+    /// what's running on it right now.</summary>
+    public sealed class HouseCircuit
+    {
+        public string Label;                              // the panel directory label
+        public CircuitUse Use = CircuitUse.General;
+        public readonly List<string> Rooms = new List<string>();       // rooms whose receptacles it feeds
+        public readonly List<string> LightRooms = new List<string>();  // rooms whose lights it feeds
+        public BreakerSlot Slot;                          // the breaker (upper pole of a 2-pole)
+        public Terminal Neutral;                          // null on a 240 V-only circuit (water heater, A/C)
+        public Terminal Ground;
+        public int Awg = 14;
+        public double Meters = 15;                        // one-way length of the run
+        public double LeakOhms;                           // an appliance leaking from hot to its metal case (0 = none)
+        public string LeakName;
+        public readonly List<CircuitLoad> Loads = new List<CircuitLoad>();
+        /// <summary>A GFCI receptacle at the start of the circuit protects the rest of it (kitchen counters, baths,
+        /// laundry, garage). When it trips, everything past it goes dead until someone presses RESET.</summary>
+        public bool Gfci;
+        public bool GfciTripped;
+
+        public bool TwoPole => Slot?.SecondPole != null;
+        /// <summary>A multi-wire branch circuit: two hots on opposite legs sharing one neutral.</summary>
+        public bool SharedNeutral => Use == CircuitUse.Shared;
+        public string Room => Rooms.Count > 0 ? Rooms[0] : LightRooms.Count > 0 ? LightRooms[0] : null;
+    }
+
     public sealed class Panel
     {
         public string BrandFamily;
@@ -148,6 +197,15 @@ namespace PanelGame.Core
         public readonly List<BreakerSlot> Slots = new List<BreakerSlot>();
         public readonly List<Terminal> NeutralBar = new List<Terminal>();
         public readonly List<Terminal> GroundBar = new List<Terminal>();
+        /// <summary>The big lug where the incoming service or feeder neutral lands on the neutral bar.</summary>
+        public readonly Terminal MainNeutralLug = new Terminal { Id = "NL", Kind = TerminalKind.NeutralBar, PreexistingConductors = 1, Torqued = true };
+        /// <summary>The house's existing circuits (empty on the old fixed Level 1 panel).</summary>
+        public readonly List<HouseCircuit> Circuits = new List<HouseCircuit>();
+
+        public HouseCircuit CircuitOn(BreakerSlot s) => Circuits.FirstOrDefault(c => c.Slot == s.Primary);
+
+        /// <summary>Which leg of the bus a space's stab is on: rows alternate, so a 2-pole breaker gets both legs.</summary>
+        public static bool LegA(BreakerSlot s) => ((s.Index - 1) / 2) % 2 == 0;
 
         public IEnumerable<Terminal> AllTerminals =>
             Slots.Select(s => s.Lug).Concat(NeutralBar).Concat(GroundBar);
@@ -200,6 +258,14 @@ namespace PanelGame.Core
         public Cable Cable;
         public string DirectoryLabel = "";
         public bool CableRun = true;      // the new cable has been pulled into the panel (the 3D game starts with it on the bench)
+        public double RunMeters = 15;     // one-way length of the new circuit's run
+        // ---- service calls (troubleshooting) ----
+        public bool IsRepair;             // a troubleshooting call: no new circuit, find and fix what's wrong
+        public string Complaint = "";     // what the owner says, in their words
+        public Terminal FaultTerminal;    // the bad connection (for tests and the end-of-job report)
+        public HouseCircuit FaultCircuit; // the circuit that shows the symptoms
+        public string FaultFix = "";      // what the fix was, for the payday screen
+        public string HouseId = "rancher";
         public readonly List<List<Load>> DayPhases = new List<List<Load>>(); // cumulative loads through a simulated day
 
         public BreakerSlot NewBreakerSlot =>

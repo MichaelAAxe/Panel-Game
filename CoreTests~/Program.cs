@@ -66,6 +66,132 @@ static class Program
         }
     }
 
+    static bool Near(double v, double want, double tol) => Math.Abs(v - want) <= tol;
+
+    static Grid On(Job j, double newWatts = 0) => Grid.Build(j, new PowerState { NewLoadWatts = newWatts });
+
+    /// Real electricity: the solver, meter readings and the service calls.
+    static void Electricity()
+    {
+        // a healthy house
+        var j = Solve(Levels.Scenario.Bedroom, 3);
+        var g = On(j, 60);
+        Check(Near(g.Volts(Grid.BusA, Grid.BusB), 240, 4) && Near(g.Volts(Grid.BusA, Grid.NeutralBar), 120, 3), "bus reads 240 V leg to leg and 120 V leg to neutral");
+        Check(Near(g.NewDeviceVolts, 119, 2.5) && Near(g.NewHotAmps, 0.5, 0.05), "new 60 W light gets about 119 V and draws half an amp");
+        Check(g.Clamp("wire:C:hot", "wire:C:neutral") < 0.001, "clamp around the whole new cable reads zero: all current comes back on the neutral");
+        Check(g.Volts(Grid.NeutralBar, Grid.GroundBar) < 1.5, "neutral to ground in the panel reads almost nothing");
+        bool rooms = true;
+        for (int k = 0; k < j.Panel.Circuits.Count; k++)
+        {
+            var c = j.Panel.Circuits[k];
+            if (c.Use != CircuitUse.General || c.Rooms.Count == 0) continue;
+            var (hn, hg, ng) = g.Receptacle(k);
+            if (!Diagnose.Normal(hn) || ng > 3 || Math.Abs(hn - hg) > 3) { rooms = false; Console.WriteLine($"   {c.Label}: {hn:0.0} {hg:0.0} {ng:0.0}"); }
+        }
+        Check(rooms, "every room's receptacles read normal in a healthy house");
+        Check(g.Tripped.Count == 0 && Repairs.Problems(j, g).Count == 0, "a healthy house has no problems and trips nothing");
+        var off = Grid.Build(j, new PowerState { MainOn = false, NewLoadWatts = 60 });
+        Check(off.Volts(Grid.BusA, Grid.NeutralBar) < 1 && Near(off.Volts(Grid.LineL1, Grid.NeutralBar), 120, 3), "main off: the bus is dead but the line lugs above the main are still live");
+        var lightOff = Grid.Build(j, new PowerState { MainOn = false, BreakerOn = s => s != j.NewBreakerSlot, NewLoadWatts = 60 });
+        Check(Near(lightOff.Ohms(Grid.NewEnd(j.Cable.Hot), Grid.NeutralBar), 240, 2), "ohms, power off: your hot to the neutral bar reads the 60 W bulb, about 240 ohms");
+        j.Unland(j.Cable.Ground);
+        var floating = Grid.Build(j, new PowerState { MainOn = false, NewLoadWatts = 60 });
+        Check(double.IsInfinity(floating.Ohms(Grid.NewEnd(j.Cable.Ground), Grid.GroundBar)), "ohms: an unlanded ground reads open (OL)");
+        var sim = Simulator.Energize(Solve(Levels.Scenario.Bedroom, 3), new PowerState());
+        Check(sim.Events.Any(e => e.Text.Contains("Meter at the light")), "the power test reports real meter and clamp readings");
+        var bonded = Solve(Levels.Scenario.Bedroom, 3); bonded.Panel.BondingScrewInstalled = true;
+        var gb = On(bonded);
+        Check(gb.Clamp("feeder:G") > 0.2 && Simulator.Energize(bonded, new PowerState()).Events.Any(e => e.Text.Contains("feeder ground reads")), "2026: bond screw left in puts neutral current on the feeder ground, and the clamp sees it");
+
+        // swapped hot and neutral: the light works, but its shell is live
+        var rev = Solve(Levels.Scenario.Bedroom, 3);
+        rev.Land(rev.Cable.Neutral, rev.NewBreakerSlot.Lug); rev.Land(rev.Cable.Hot, rev.Panel.NeutralBar.First(t => t.ConductorCount == 0));
+        foreach (var c in rev.Cable.Conductors) c.LandedOn.Torqued = true;
+        var gr = On(rev, 60);
+        Check(Near(gr.NewDeviceVolts, 119, 3) && Near(gr.Volts(Grid.NewFar("neutral"), Grid.NewFar("ground")), 119, 3), "reversed polarity: the light works and the white reads 120 V to ground");
+        // open neutral with the light on: no voltage hot to neutral, line voltage neutral to ground
+        var openN = Solve(Levels.Scenario.Bedroom, 3); openN.Unland(openN.Cable.Neutral);
+        var go = On(openN, 60);
+        Check(go.NewDeviceVolts < 1 && go.Volts(Grid.NewFar("neutral"), Grid.NewFar("ground")) > 115, "open neutral: 0 V hot to neutral, 120 V neutral to ground");
+
+        // ---- service calls: broken at the start, fixed by the fix ----
+        foreach (var sc in Levels.RepairScenarios)
+        foreach (var ed in new[] { CodeEdition.NEC2026, CodeEdition.NEC2023 })
+        {
+            bool ok = true;
+            for (int seed = 1; seed <= 30; seed++)
+            {
+                var r = Levels.Scrambled(ed, seed, sc);
+                var before = Repairs.Problems(r, On(r));
+                if (r.FaultTerminal != null) { r.FaultTerminal.Torqued = true; }
+                if (r.FaultCircuit != null) r.FaultCircuit.GfciTripped = false;
+                var after = Repairs.Problems(r, On(r));
+                if (!r.IsRepair || before.Count == 0 || after.Count > 0)
+                {
+                    ok = false;
+                    Console.WriteLine($"   {sc} {ed} seed {seed}: before [{string.Join(" | ", before)}] after [{string.Join(" | ", after)}]");
+                    break;
+                }
+            }
+            Check(ok, $"{sc} ({ed}): something is wrong at the start and the fix clears it, 30 scrambles");
+        }
+
+        var ln = Levels.Scrambled(CodeEdition.NEC2026, 4, Levels.Scenario.LooseNeutral);
+        int fk = ln.Panel.Circuits.IndexOf(ln.FaultCircuit);
+        var gl = On(ln);
+        var rec = gl.Receptacle(fk);
+        double across = gl.Volts(Grid.WireEnd(fk, "N"), Grid.NeutralBar);
+        Console.WriteLine($"   loose neutral: H-N {rec.hn:0.0}  H-G {rec.hg:0.0}  N-G {rec.ng:0.0}  across the neutral terminal {across:0.0} V");
+        Check(Near(rec.ng, 40, 12) && rec.hn < 95 && Near(across, rec.ng, 3), "loose neutral with a heater on: about 40 V neutral to ground, and the same across the bad terminal");
+        Check(Diagnose.Receptacle(rec.hn, rec.hg, rec.ng).Contains("neutral"), "the meter's hint points at the neutral");
+
+        var lh = Levels.Scrambled(CodeEdition.NEC2026, 4, Levels.Scenario.LooseHot);
+        int hk = lh.Panel.Circuits.IndexOf(lh.FaultCircuit);
+        var gh = On(lh);
+        var rh = gh.Receptacle(hk);
+        Check(rh.hg < 100 && rh.ng < 3 && gh.Volts(Grid.WireEnd(hk, "H"), Grid.LugNode(lh.FaultCircuit.Slot.Lug)) > 15, "loose hot: low hot to ground, nothing on the neutral, volts across the breaker terminal");
+
+        var sn = Levels.Scrambled(CodeEdition.NEC2026, 6, Levels.Scenario.ServiceNeutral);
+        var gs = On(sn);
+        double la = gs.Volts(Grid.BusA, Grid.NeutralBar), lb = gs.Volts(Grid.BusB, Grid.NeutralBar);
+        Console.WriteLine($"   loose feeder neutral: L1-N {la:0.0}  L2-N {lb:0.0}  L1-L2 {gs.Volts(Grid.BusA, Grid.BusB):0.0}");
+        Check(la < 112 && lb > 128 && Near(la + lb, gs.Volts(Grid.BusA, Grid.BusB), 0.5) && gs.Volts(Grid.BusA, Grid.BusB) > 230, "loose feeder neutral: the loaded leg sags and the other leg climbs, and the two still add up to the full 240 V across");
+
+        var mw = Levels.Scrambled(CodeEdition.NEC2026, 8, Levels.Scenario.SharedNeutral);
+        int mk = mw.Panel.Circuits.IndexOf(mw.FaultCircuit);
+        var gm = On(mw);
+        double toaster = gm.LoadVolts(mk, mw.FaultCircuit.Loads.First(l => l.Name == "toaster"));
+        double mixer = gm.LoadVolts(mk, mw.FaultCircuit.Loads.First(l => l.Name == "stand mixer"));
+        Console.WriteLine($"   shared neutral open: toaster {toaster:0} V, mixer {mixer:0} V");
+        Check(toaster < 90 && mixer > 150 && Near(toaster + mixer, 240, 6), "shared neutral gone: the toaster starves and the mixer gets cooked");
+
+        var og = Levels.Scrambled(CodeEdition.NEC2026, 9, Levels.Scenario.OpenGround);
+        int ok2 = og.Panel.Circuits.IndexOf(og.FaultCircuit);
+        var gg = On(og);
+        var ro = gg.Receptacle(ok2);
+        Check(ro.hg < 5 && ro.ng > 100 && Diagnose.Normal(ro.hn) && Math.Abs(gg.V(Grid.FarEnd(ok2, "G"))) > 100, "open ground with a leaky appliance: hot to ground 0, neutral to ground 120, the frame is live");
+
+        var gf = Levels.Scrambled(CodeEdition.NEC2026, 10, Levels.Scenario.TrippedGfci);
+        int gk = gf.Panel.Circuits.IndexOf(gf.FaultCircuit);
+        var rg2 = On(gf).Receptacle(gk);
+        bool lugLive = Near(On(gf).Volts(Grid.LugNode(gf.FaultCircuit.Slot.Lug), Grid.NeutralBar), 120, 4);
+        Check(rg2.hn < 1 && rg2.hg < 1 && lugLive, "tripped GFCI: the outlets read dead while the breaker terminal reads 120 V");
+
+        // every scrambled house: each room with receptacles has a circuit, every circuit has a neutral (if it needs one) and a ground
+        bool wired = true;
+        for (int sd = 1; sd <= 120; sd++)
+        {
+            var hj = Levels.Scrambled(CodeEdition.NEC2026, sd);
+            var plan = Houses.Get(hj.HouseId);
+            foreach (var room in plan.Rooms.Where(r => r.Use != RoomUse.Utility))
+                if (!hj.Panel.Circuits.Any(c => c.Rooms.Contains(room.Name))) { wired = false; Console.WriteLine($"   seed {sd}: no circuit for {room.Name}"); }
+            foreach (var c in hj.Panel.Circuits)
+                if (c.Ground == null || (c.Use != CircuitUse.Fixed240 && c.Neutral == null)) { wired = false; Console.WriteLine($"   seed {sd}: {c.Label} is missing a neutral or ground"); }
+            if (!wired) break;
+        }
+        Check(wired, "every room has a circuit, and every circuit lands its neutral and ground, 120 houses");
+    }
+
     static int Main()
     {
         var good = Correct();
@@ -154,7 +280,7 @@ static class Program
 
         // ---- scrambled work orders ----
         bool allPass = true;
-        foreach (var sc in Levels.AllScenarios)
+        foreach (var sc in Levels.InstallScenarios)
         foreach (var ed in new[] { CodeEdition.NEC2026, CodeEdition.NEC2023 })
         for (int seed = 1; seed <= 25; seed++)
         {
@@ -174,7 +300,7 @@ static class Program
             return pj.Panel.Slots.Any(x => x.Breaker == null && pj.Panel.SlotBelow(x)?.Breaker == null)
                 && pj.Panel.NeutralBar.Any(t => t.ConductorCount == 0) && pj.Panel.GroundBar.Any(t => t.ConductorCount == 0);
         }), "every scrambled panel has room for a 2-pole breaker, a neutral and a ground");
-        Check(Enumerable.Range(1, 60).Select(sd => Levels.Scrambled(CodeEdition.NEC2026, sd).Scenario).Distinct().Count() == Levels.AllScenarios.Length, "all scenarios show up");
+        Check(Enumerable.Range(1, 400).Select(sd => Levels.Scrambled(CodeEdition.NEC2026, sd).Scenario).Distinct().Count() == Levels.AllScenarios.Length, "all scenarios show up, service calls included");
         Check(Levels.Scrambled(CodeEdition.NEC2026, 5, null, "Kitchen").Scenario != "Kitchen", "never the same scenario twice in a row");
 
         Check(C("nm6-2").Ampacity == 55 && C("nm6-2").MaxBreakerAmps == 60 && C("mc6-2").Ampacity == 65, "6 AWG: NM 55 A (60 C), MC 65 A (75 C)");
@@ -222,6 +348,8 @@ static class Program
         var tw = Solve(Levels.Scenario.EvCharger, 7); var top = tw.NewBreakerSlot; var low = top.SecondPole;
         tw.RemoveBreaker(low);
         Check(top.Breaker == null && low.Breaker == null && tw.NewBreakerSlot == null, "removing either pole removes the whole 2-pole breaker");
+
+        Electricity();
 
         // ---- career ----
         var p = new Profile();

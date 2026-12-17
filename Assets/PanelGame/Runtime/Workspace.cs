@@ -7,7 +7,7 @@ using UnityEngine;
 
 namespace PanelGame
 {
-    public enum HeldKind { None, Breaker, Cable, Connector, Driver, Pen, Meter, Tape }
+    public enum HeldKind { None, Breaker, Cable, Connector, Driver, Pen, Meter, Tape, Clamp }
 
     public enum DriverKind { Flat14, Flat316, Square2, Phillips2, Torque }
 
@@ -135,6 +135,7 @@ namespace PanelGame
                 cx += 0.22f;
             }
 
+            if (job.IsRepair) return;   // a service call: you came to find a problem, not to install anything
             BuildConnectorBag(new Vector3(c.x + 0.34f, c.y, c.z + 0.02f), CableKind.NM);
             if (job.TableCables.Select(Catalog.Cable).Any(d => d.Kind == CableKind.MC))
                 BuildConnectorBag(new Vector3(c.x + 0.34f, c.y, c.z + 0.17f), CableKind.MC);
@@ -192,7 +193,7 @@ namespace PanelGame
         {
             if (toolBagItems != null)
             {
-                if (heldItem != null && (heldItem.Kind == HeldKind.Driver || heldItem.Kind == HeldKind.Pen || heldItem.Kind == HeldKind.Meter || heldItem.Kind == HeldKind.Tape)) heldItem = null;
+                if (heldItem != null && (heldItem.Kind == HeldKind.Driver || heldItem.Kind == HeldKind.Pen || heldItem.Kind == HeldKind.Meter || heldItem.Kind == HeldKind.Tape || heldItem.Kind == HeldKind.Clamp)) heldItem = null;
                 pickups.RemoveAll(p => p.Go != null && p.Go.transform.IsChildOf(toolBagItems));
                 Destroy(toolBagItems.gameObject);
             }
@@ -208,7 +209,8 @@ namespace PanelGame
             items.Add((DriverKind.Phillips2, $"{brand} #2 Phillips screwdriver", 0.1f, brand));
             if (profile.Has("ironside-torque")) items.Add((DriverKind.Torque, "Ironside torque screwdriver (in-lb, interchangeable bits)", 0.08f, "Ironside"));
 
-            int n = items.Count + (profile.Has("ironside-pen") ? 1 : 0) + (profile.Has("ohmline-multimeter") ? 1 : 0) + (profile.Has("ohmline-clamp") ? 1 : 0);
+            bool pen = profile.Has("ironside-pen"), fine = profile.Has("ohmline-multimeter"), clamp = profile.Has("ohmline-clamp");
+            int n = items.Count + (pen ? 1 : 0) + (pen || fine ? 1 : 0) + (clamp ? 1 : 0);
             n += 1; // the tape
             int i = 0;
             Vector3 Slot(int k)
@@ -225,26 +227,31 @@ namespace PanelGame
                 go.transform.localPosition = Slot(i++);
                 AddPickup(go, new Pickup { Kind = HeldKind.Driver, Driver = kind, Brand = br, Name = name, Label = DriverShort(kind), LabelOffset = new Vector3(0, 0.27f, 0) }, name);
             }
-            if (profile.Has("ironside-pen"))
+            if (pen)
             {
                 var go = BuildMeter("Voltage pen", new Vector3(0.016f, 0.15f, 0.016f), new Color(0.15f, 0.45f, 0.85f), new Color(0.95f, 0.95f, 0.95f));
                 go.transform.SetParent(toolBagItems, false);
                 go.transform.localPosition = Slot(i++);
-                AddPickup(go, new Pickup { Kind = HeldKind.Pen, Brand = "Ironside", Name = "Ironside non-contact voltage pen", Label = "Pen", LabelOffset = new Vector3(0, 0.2f, 0) }, "Ironside non-contact voltage pen: test before touch");
+                AddPickup(go, new Pickup { Kind = HeldKind.Pen, Brand = "Ironside", Name = "Ironside non-contact voltage pen", Label = "Pen", LabelOffset = new Vector3(0, 0.2f, 0) }, "Ironside non-contact voltage pen: beeps near anything live");
             }
-            if (profile.Has("ohmline-multimeter"))
+            if (pen || fine)
             {
-                var go = BuildMeter("Multimeter", new Vector3(0.075f, 0.16f, 0.04f), new Color(0.22f, 0.26f, 0.3f), new Color(0.1f, 0.65f, 0.65f));
+                // the Ohmline replaces the basic Ironside meter once you buy it
+                var go = fine ? BuildMeter("Multimeter", new Vector3(0.075f, 0.16f, 0.04f), new Color(0.22f, 0.26f, 0.3f), new Color(0.1f, 0.65f, 0.65f))
+                              : BuildMeter("Multimeter", new Vector3(0.07f, 0.15f, 0.04f), new Color(0.15f, 0.15f, 0.16f), new Color(0.95f, 0.6f, 0.1f));
                 go.transform.SetParent(toolBagItems, false);
                 go.transform.localPosition = Slot(i++);
-                AddPickup(go, new Pickup { Kind = HeldKind.Meter, Brand = "Ohmline", Name = "Ohmline digital multimeter", Label = "Meter", LabelOffset = new Vector3(0, 0.21f, 0) }, "Ohmline multimeter: check your circuit with the power off");
+                string name = fine ? "Ohmline digital multimeter" : "Ironside basic multimeter";
+                AddPickup(go, new Pickup { Kind = HeldKind.Meter, Brand = fine ? "Ohmline" : "Ironside", Name = name, Label = "Meter", LabelOffset = new Vector3(0, 0.21f, 0) },
+                    name + ": touch two points (or a receptacle) to read volts; M switches to ohms");
             }
-            if (profile.Has("ohmline-clamp"))
+            if (clamp)
             {
                 var go = BuildMeter("Clamp meter", new Vector3(0.06f, 0.2f, 0.035f), new Color(0.22f, 0.26f, 0.3f), new Color(0.1f, 0.65f, 0.65f));
                 go.transform.SetParent(toolBagItems, false);
                 go.transform.localPosition = Slot(i++);
-                MakeClickable(go, "clamp", "Ohmline clamp meter: shows your circuit's real amps during the power test (automatic)");
+                AddPickup(go, new Pickup { Kind = HeldKind.Clamp, Brand = "Ohmline", Name = "Ohmline clamp meter", Label = "Clamp", LabelOffset = new Vector3(0, 0.25f, 0) },
+                    "Ohmline clamp meter: close the jaws around one conductor to read its amps");
             }
 
             // a roll of black electrical tape on the floor beside the bag
@@ -361,12 +368,15 @@ namespace PanelGame
             held = null;
             heldItem = p;
             p.Go.SetActive(false);
-            Say($"Picked up: {p.Name}. Right-click puts it back.");
+            if (p.Kind == HeldKind.Meter || p.Kind == HeldKind.Clamp) ResetMeters();
+            Say($"Picked up: {p.Name}. " + (p.Kind == HeldKind.Meter ? "Click a point for the red probe, then another for the black, or click a receptacle. M switches volts and ohms. "
+                : p.Kind == HeldKind.Clamp ? "Click a conductor to close the jaws around it. " : p.Kind == HeldKind.Pen ? "Hold it to a wire, a terminal or a receptacle. " : "") + "Right-click puts it back.");
         }
 
         void PutBack()
         {
             if (heldItem == null) return;
+            if (heldItem.Kind == HeldKind.Meter || heldItem.Kind == HeldKind.Clamp) ResetMeters();
             heldItem.Go.SetActive(!heldItem.Consumed);
             Say($"Put back: {heldItem.Name}.");
             heldItem = null;

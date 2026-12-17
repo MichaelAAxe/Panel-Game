@@ -188,6 +188,13 @@ namespace PanelGame
                 case KeyCode.B: PopPouch(); break;
                 case KeyCode.C: careerOpen = !careerOpen; break;
                 case KeyCode.I: if (!WindowOpen) CallInspector(); break;
+                case KeyCode.M:
+                    if (heldItem?.Kind == HeldKind.Meter)
+                    {
+                        meterMode = meterMode == MeterMode.Volts ? MeterMode.Ohms : MeterMode.Volts;
+                        Say(meterMode == MeterMode.Volts ? "Meter switched to volts AC." : "Meter switched to ohms. Only measure ohms on a dead circuit: kill the power first.");
+                    }
+                    break;
                 case KeyCode.F:
                     if (CanFinish) FinishJob();
                     else if (!WindowOpen) Say("Not ready to finish yet. " + FinishBlocker());
@@ -257,9 +264,13 @@ namespace PanelGame
             GUILayout.BeginArea(new Rect(vw - 312, 10, 300, 34 + titleH + 3 * 22 + nextH), GUI.skin.box);
             bool ran = lastPower != null && lastPower.Satisfied;
             GUILayout.Label("<b>" + job.Title.Replace("Work order: ", "") + "</b>", small);
-            GUILayout.Label((approved ? "[x] " : "[  ] ") + "Inspector signed off", approved ? good : small);
-            GUILayout.Label((powered && NewCircuitOn ? "[x] " : "[  ] ") + "Main and your breaker ON", powered && NewCircuitOn ? good : small);
-            GUILayout.Label((ran ? "[x] " : "[  ] ") + "Power test ran right", ran ? good : small);
+            if (job.IsRepair) DrawRepairChecklist();
+            else
+            {
+                GUILayout.Label((approved ? "[x] " : "[  ] ") + "Inspector signed off", approved ? good : small);
+                GUILayout.Label((powered && NewCircuitOn ? "[x] " : "[  ] ") + "Main and your breaker ON", powered && NewCircuitOn ? good : small);
+                GUILayout.Label((ran ? "[x] " : "[  ] ") + "Power test ran right", ran ? good : small);
+            }
             GUILayout.Label(next == null ? "<b>Press F to finish the job and get paid</b>" : "Next: " + next, next == null ? good : warn);
             GUILayout.EndArea();
 
@@ -270,7 +281,10 @@ namespace PanelGame
             string belt = string.Join("  ", tools.Select((p, i) => $"{i + 1} {p.Label}"));
             GUI.Label(new Rect(12, 900 - 58, vw - 24, 22), "Belt: " + belt, small);
             GUI.Label(new Rect(12, 900 - 34, vw - 24, 22),
-                "WASD move  Shift run  Mouse look  LMB/E use  RMB/Q put back  Tab menus  V inspect view  I inspector  B Buzz  C career  " + (CanFinish ? "F FINISH JOB" : "F finish job"), small);
+                "WASD move  Shift run  Mouse look  LMB/E use  RMB/Q put back  Tab menus  V inspect view  M meter volts/ohms  I inspector  B Buzz  C career  " + (CanFinish ? "F FINISH JOB" : "F finish job"), small);
+            var ver = new GUIStyle(small) { alignment = TextAnchor.LowerRight };
+            ver.normal.textColor = new Color(1f, 1f, 1f, 0.45f);
+            GUI.Label(new Rect(vw - 312, 900 - 20, 300, 18), GameVersion.Title, ver);
         }
     }
 }

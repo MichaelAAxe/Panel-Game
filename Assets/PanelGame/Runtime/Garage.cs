@@ -1,6 +1,8 @@
 // The garage around the panel: concrete floor with control joints and an oil stain, drywall walls and ceiling,
 // LED shop lights, a sectional garage door with its tracks and opener, a workbench with a pegboard, a steel shelf of
-// storage totes, a water heater and the owner's car. Everything is built from primitives; nothing is clickable.
+// storage totes, a water heater and the owner's car. Everything is built from primitives. The only things you can use are
+// the two receptacles on the garage circuit (a GFCI at the bench and a duplex on the panel wall); the shop lights run on
+// that circuit too, so they dim or go out with it.
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -63,6 +65,7 @@ namespace PanelGame
             BuildShopLights();
             BuildGarageDoor();
             BuildWorkbench();
+            BuildGarageReceptacles();
             BuildShelves();
             BuildWaterHeater();
             BuildCar();
@@ -87,7 +90,9 @@ namespace PanelGame
         {
             var housing = PanelArt.Mat(new Color(0.92f, 0.92f, 0.92f), 0.2f, 0.5f);
             var lens = PanelArt.Mat(new Color(1f, 1f, 0.98f), 0f, 0.9f);
-            PanelArt.SetEmission(lens, new Color(1f, 0.98f, 0.92f) * 1.8f);
+            PanelArt.SetEmission(lens, GarageLensGlow);
+            garageLights.Clear();
+            garageLens = lens;
             foreach (float z in new[] { -0.9f, -2.6f })
             {
                 G("Shop light", new Vector3(0.3f, CeilingY - 0.03f, z), new Vector3(1.22f, 0.05f, 0.16f), housing);
@@ -97,10 +102,43 @@ namespace PanelGame
                 l.transform.localPosition = new Vector3(0.3f, CeilingY - 0.15f, z);
                 l.type = LightType.Point;
                 l.range = 4.5f;
-                l.intensity = 0.9f;
+                l.intensity = GarageLightIntensity;
                 l.color = new Color(1f, 0.97f, 0.9f);
                 l.shadows = LightShadows.None;
                 l.cullingMask = ~HouseLayers;
+                garageLights.Add(l);
+            }
+        }
+
+        /// <summary>The garage circuit's receptacles: a GFCI above the end of the workbench (it protects everything after it)
+        /// and a plain duplex low on the panel wall, downstream of it.</summary>
+        void BuildGarageReceptacles()
+        {
+            var white = PanelArt.Mat(new Color(0.95f, 0.95f, 0.93f), 0f, 0.55f);
+            var slotMat = PanelArt.Mat(new Color(0.1f, 0.1f, 0.1f), 0f, 0.2f);
+            {
+                // GFCI on the right wall, facing into the garage (-x)
+                float wx = RoomHalfW - 0.006f, y = FloorY + 1.1f, z = -0.9f;
+                var plate = Box("Garage GFCI plate", new Vector3(wx - 0.003f, y, z), new Vector3(0.006f, 0.115f, 0.07f), white, garage);
+                MakeClickable(plate, new ReceptacleRef { Room = "Garage", Index = 0, Gfci = true }, "GFCI receptacle");
+                G("GFCI face", new Vector3(wx - 0.008f, y, z), new Vector3(0.004f, 0.067f, 0.034f), white);
+                foreach (float dy in new[] { -0.022f, 0.022f })
+                foreach (float dz in new[] { -0.006f, 0.006f })
+                    G("Slot", new Vector3(wx - 0.0105f, y + dy, z + dz), new Vector3(0.001f, 0.008f, 0.0025f), slotMat);
+                G("Test button", new Vector3(wx - 0.011f, y + 0.004f, z), new Vector3(0.002f, 0.006f, 0.012f), PanelArt.Mat(new Color(0.12f, 0.12f, 0.12f), 0f, 0.5f));
+                G("Reset button", new Vector3(wx - 0.011f, y - 0.005f, z), new Vector3(0.002f, 0.006f, 0.012f), white);
+            }
+            {
+                // duplex on the panel wall, left of the panel, facing the room (-z)
+                float wz = 0.056f, x = -1.0f, y = FloorY + 0.45f;
+                var plate = Box("Garage receptacle plate", new Vector3(x, y, wz - 0.003f), new Vector3(0.07f, 0.115f, 0.006f), white, garage);
+                MakeClickable(plate, new ReceptacleRef { Room = "Garage", Index = 0 }, "Receptacle");
+                foreach (float dy in new[] { -0.019f, 0.019f })
+                {
+                    G("Outlet face", new Vector3(x, y + dy, wz - 0.008f), new Vector3(0.035f, 0.03f, 0.004f), white);
+                    foreach (float dx in new[] { -0.006f, 0.006f })
+                        G("Slot", new Vector3(x + dx, y + dy + 0.003f, wz - 0.0105f), new Vector3(0.0025f, 0.008f, 0.001f), slotMat);
+                }
             }
         }
 
