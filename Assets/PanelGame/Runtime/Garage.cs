@@ -262,8 +262,9 @@ namespace PanelGame
             foreach (float dx in new[] { -0.1f, 0.1f })
                 Cyl("Water line", new Vector3(p.x + dx, FloorY + 1.6f + 0.55f, p.z), 0.025f, 1.1f, copper);
             G("Elements cover", new Vector3(p.x + 0.15f, FloorY + 0.6f, p.z - 0.24f), new Vector3(0.1f, 0.12f, 0.02f), white);
-            // its own 240 V disconnect on the wall
-            G("Disconnect", new Vector3(p.x + 0.45f, FloorY + 1.4f, 0.03f), new Vector3(0.12f, 0.18f, 0.06f), PanelArt.Mat(new Color(0.55f, 0.56f, 0.55f), 0.2f, 0.4f));
+            // its own 240 V disconnect on the wall (on the disconnect job it's a junction box for now: BoxWork.cs draws it)
+            if (job?.Box?.Place != PanelGame.Core.BoxPlace.Disconnect)
+                G("Disconnect", new Vector3(p.x + 0.45f, FloorY + 1.4f, 0.03f), new Vector3(0.12f, 0.18f, 0.06f), PanelArt.Mat(new Color(0.55f, 0.56f, 0.55f), 0.2f, 0.4f));
         }
 
         void BuildCar()

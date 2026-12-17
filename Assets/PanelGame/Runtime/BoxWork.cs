@@ -1,0 +1,1611 @@
+// Device work orders (v0.4): the box in a wall of the house (or the junction box beside the garage water heater) that a
+// device job, or the back-stab service call, is about. The job's receptacle or switch disappears from the wall and this rig
+// takes its place: a box cut into the drywall with the old device in it, its plate, the cables coming in, splices and
+// pigtails. You take the plate off, pull the device out on its wires, move the wires to the new device (screws, LINE and
+// LOAD, splices with lever connectors or wire nuts), screw it back in and put a plate on. It is all solved live
+// (Core/Electric.cs), so your meter and pen read the real thing at every screw and wire end.
+//
+// The materials for a device job ride in your bucket, which you set down by the box (it stands in for the garage table).
+using System.Collections.Generic;
+using System.Linq;
+using PanelGame.Core;
+using UnityEngine;
+using Grid = PanelGame.Core.Grid;   // not UnityEngine.Grid
+
+namespace PanelGame
+{
+    /// <summary>A part of the work box you can click: plate, box, face, mount, body, slider, handle, cover, jcover, jbox.</summary>
+    public sealed class BoxPart
+    {
+        public string What;
+        public BoxDevice Device;
+    }
+
+    public sealed partial class GameController
+    {
+        // ---- the house's receptacles and switches, so a job can open one up ----
+        sealed class WallDevice
+        {
+            public Room Room;
+            public Side Side;
+            public float Along, Y;
+            public OutletStyle Style;
+            public bool Switch;
+            public Room Controls;
+            public ReceptacleRef Ref;
+            public readonly List<GameObject> Parts = new List<GameObject>();
+        }
+        readonly List<WallDevice> wallDevices = new List<WallDevice>();
+
+        // ---- this job's box ----
+        WallDevice boxWall;               // the receptacle or switch the job opened up (hidden while the job runs)
+        Room boxRoom;                     // the room it's in (null: the garage)
+        Transform boxRig;                 // at the wall surface: +z goes into the wall, +x is to your right as you face it
+        Vector3 boxPos, bucketPos;
+        Quaternion boxRot = Quaternion.identity;
+        int boxLayer;
+        readonly List<(Renderer r, Collider c)> boxHidden = new List<(Renderer, Collider)>();
+        bool boxView;                     // the inspect camera is up close at the box
+        readonly HashSet<Terminal> mySplices = new HashSet<Terminal>();   // connectors you put on (they come off the truck)
+        Terminal workingSplice;           // the connector you're filling while you hold lever connectors or wire nuts
+        bool oldPlateOff;                 // the plate you took off is lying by your bucket
+        bool gfciTestArmed, gfciTested;   // TEST pressed on the new GFCI (or AFCI) with power on, then RESET
+        bool bucketDirty;
+        Conductor boxHeldShown;           // the box wire you were holding last frame
+        Vector3 heldPoint;                // where the held box wire's end is, box-local
+        readonly Dictionary<Conductor, Mesh> boxWireMesh = new Dictionary<Conductor, Mesh>();
+        readonly Dictionary<Conductor, Vector3> boxEnd = new Dictionary<Conductor, Vector3>();
+        readonly Dictionary<Conductor, Vector3> boxAnchor = new Dictionary<Conductor, Vector3>();
+        readonly Dictionary<Terminal, Vector3> boxTerm = new Dictionary<Terminal, Vector3>();
+        readonly Dictionary<Terminal, Vector3> boxTermFrom = new Dictionary<Terminal, Vector3>();   // the way a wire comes in
+        readonly List<Mesh> boxMeshes = new List<Mesh>();
+        readonly List<(Vector3 local, string text)> boxLabels = new List<(Vector3, string)>();
+        readonly List<string> tableDevices = new List<string>();
+        public const int TableDeviceRoom = 6;
+        BoxMats bm;
+
+        sealed class BoxMats
+        {
+            public Material White, Ivory, NewBack, OldBack, Yoke, Brass, Nickel, GreenScrew, Slot, Copper, Burnt,
+                InsBlack, InsWhite, InsRed, InsGreen, Tape, BoxBlue, Steel, SteelDark, Lever, LeverTab, NutYellow, NutRed,
+                JacketWhite, JacketYellow, JacketOrange, Flex, Label, Handle, Bucket, BucketIn, Insulator, Tin, LedGreen, LedRed, Sticker;
+        }
+
+        static Material Glow(Color c) { var m = PanelArt.Mat(c, 0f, 0.6f); PanelArt.SetEmission(m, c * 1.4f); return m; }
+
+        void MakeBoxMats()
+        {
+            if (bm != null) return;
+            bm = new BoxMats
+            {
+                White = PanelArt.Mat(new Color(0.95f, 0.95f, 0.93f), 0f, 0.6f),
+                Ivory = PanelArt.Mat(new Color(0.88f, 0.84f, 0.72f), 0f, 0.5f),
+                NewBack = PanelArt.Mat(new Color(0.16f, 0.16f, 0.17f), 0f, 0.35f),
+                OldBack = PanelArt.Mat(new Color(0.28f, 0.17f, 0.1f), 0f, 0.4f),   // old brown thermoset
+                Yoke = PanelArt.Mat(new Color(0.68f, 0.69f, 0.7f), 0.85f, 0.5f),
+                Brass = PanelArt.Mat(new Color(0.8f, 0.64f, 0.3f), 0.9f, 0.6f),
+                Nickel = PanelArt.Mat(new Color(0.82f, 0.83f, 0.85f), 0.9f, 0.6f),
+                GreenScrew = PanelArt.Mat(new Color(0.12f, 0.5f, 0.2f), 0.6f, 0.5f),
+                Slot = PanelArt.Mat(new Color(0.06f, 0.06f, 0.06f), 0f, 0.2f),
+                Copper = PanelArt.Mat(new Color(0.8f, 0.45f, 0.24f), 1f, 0.6f),
+                Burnt = PanelArt.Mat(new Color(0.18f, 0.12f, 0.08f), 0.3f, 0.2f),
+                InsBlack = PanelArt.Mat(new Color(0.04f, 0.04f, 0.04f), 0f, 0.65f),
+                InsWhite = PanelArt.Mat(new Color(0.92f, 0.92f, 0.9f), 0f, 0.6f),
+                InsRed = PanelArt.Mat(new Color(0.72f, 0.07f, 0.05f), 0f, 0.65f),
+                InsGreen = PanelArt.Mat(new Color(0.1f, 0.5f, 0.18f), 0f, 0.6f),
+                Tape = PanelArt.Mat(new Color(0.02f, 0.02f, 0.02f), 0f, 0.8f),
+                BoxBlue = PanelArt.Mat(new Color(0.15f, 0.32f, 0.72f), 0f, 0.45f),       // a plain blue nonmetallic box
+                Steel = PanelArt.Mat(new Color(0.62f, 0.64f, 0.64f), 0.6f, 0.45f, true, 2f),
+                SteelDark = PanelArt.Mat(new Color(0.45f, 0.47f, 0.47f), 0.6f, 0.4f, true, 2f),
+                Lever = PanelArt.Mat(new Color(0.78f, 0.8f, 0.82f), 0f, 0.85f),           // made-up "Latchway" connector: clear gray body
+                LeverTab = PanelArt.Mat(new Color(0.12f, 0.13f, 0.15f), 0f, 0.5f),        // black levers
+                NutYellow = PanelArt.Mat(new Color(0.95f, 0.8f, 0.15f), 0f, 0.55f),
+                NutRed = PanelArt.Mat(new Color(0.8f, 0.12f, 0.08f), 0f, 0.55f),
+                JacketWhite = PanelArt.Mat(new Color(0.94f, 0.94f, 0.91f), 0f, 0.35f),
+                JacketYellow = PanelArt.Mat(new Color(0.95f, 0.78f, 0.12f), 0f, 0.35f),
+                JacketOrange = PanelArt.Mat(new Color(0.95f, 0.45f, 0.1f), 0f, 0.35f),
+                Flex = PanelArt.Mat(new Color(0.66f, 0.68f, 0.7f), 0.8f, 0.45f, true, 6f),
+                Label = PanelArt.Mat(new Color(0.96f, 0.96f, 0.92f), 0f, 0.4f),
+                Handle = PanelArt.Mat(new Color(0.06f, 0.06f, 0.07f), 0f, 0.55f),
+                Bucket = PanelArt.Mat(new Color(0.9f, 0.9f, 0.88f), 0f, 0.4f),
+                BucketIn = PanelArt.Mat(new Color(0.55f, 0.55f, 0.53f), 0f, 0.3f),
+                Insulator = PanelArt.Mat(new Color(0.1f, 0.1f, 0.1f), 0f, 0.4f),
+                Tin = PanelArt.Mat(new Color(0.8f, 0.8f, 0.78f), 0.8f, 0.55f),
+                LedGreen = Glow(new Color(0.2f, 0.9f, 0.3f)),
+                LedRed = Glow(new Color(0.95f, 0.15f, 0.1f)),
+                Sticker = PanelArt.Mat(new Color(0.98f, 0.85f, 0.1f), 0f, 0.4f),
+            };
+        }
+
+        // ================= setting up the job's box =================
+
+        bool IsBoxWire(Conductor c) => c != null && job?.Box != null && job.Box.IsWire(c);
+
+        bool IsBoxTarget(object t) => job?.Box != null && boxRig != null &&
+            (t is BoxPart || (t is Terminal bt && job.Box.Has(bt)) || (t is Conductor bc && job.Box.IsWire(bc)));
+
+        /// <summary>Finds the job's receptacle or switch in the house, hides it and cuts its box into the drywall. Runs
+        /// before the workspace is built so the bucket can go beside it.</summary>
+        void SetUpBoxSite()
+        {
+            RestoreBoxWall();
+            boxWall = null; boxRoom = null; boxRig = null;
+            mySplices.Clear(); workingSplice = null; oldPlateOff = false; gfciTestArmed = gfciTested = false;
+            boxHeldShown = null; bucketDirty = false;
+            foreach (var m in boxMeshes) if (m != null) Destroy(m);   // the last job's wires
+            boxMeshes.Clear();
+            worldLabelsBucket = (Vector3.zero, null);
+            boxWireMesh.Clear(); boxEnd.Clear(); boxAnchor.Clear(); boxTerm.Clear(); boxTermFrom.Clear(); boxLabels.Clear();
+            var b = job.Box;
+            if (b == null) return;
+            MakeBoxMats();
+            if (b.Place == BoxPlace.Disconnect)
+            {
+                // the garage's back wall, above and to the right of the water heater
+                boxPos = new Vector3(-2.05f, FloorY + 1.8f, 0.056f);
+                boxRot = Quaternion.identity;
+                boxLayer = 0;
+                bucketPos = new Vector3(-1.6f, FloorY, -0.45f);
+                return;
+            }
+            bool Plain(OutletStyle s) => s == OutletStyle.Duplex || s == OutletStyle.Decora;
+            var cands = b.Place == BoxPlace.Switch
+                ? wallDevices.Where(w => w.Switch && w.Controls != null && w.Controls.Name == b.Room).ToList()
+                : wallDevices.Where(w => !w.Switch && w.Room.Name == b.Room && (b.Place == BoxPlace.GfciHead ? w.Style == OutletStyle.Gfci : Plain(w.Style))).ToList();
+            if (cands.Count == 0 && b.Place == BoxPlace.Switch) cands = wallDevices.Where(w => w.Switch).ToList();
+            if (cands.Count == 0) cands = wallDevices.Where(w => !w.Switch && w.Room.Name == b.Room && w.Style != OutletStyle.Dryer).ToList();
+            if (cands.Count == 0) cands = wallDevices.Where(w => !w.Switch && Plain(w.Style)).ToList();
+            boxWall = cands[b.Index % cands.Count];
+            boxRoom = boxWall.Room;
+            boxLayer = boxRoom.Layer;
+            var inward = Inward(boxWall.Side);
+            boxPos = WP(boxRoom, boxWall.Side, boxWall.Along, FloorY + boxWall.Y, WallT);
+            boxRot = Quaternion.LookRotation(-inward, Vector3.up);
+            var right = boxRot * Vector3.right;
+            var bp = boxPos + inward * 0.42f + right * 0.36f;
+            bp.x = Mathf.Clamp(bp.x, boxRoom.X0 + 0.3f, boxRoom.X1 - 0.3f);
+            bp.z = Mathf.Clamp(bp.z, boxRoom.Z0 + 0.3f, boxRoom.Z1 - 0.3f);
+            bucketPos = new Vector3(bp.x, FloorY, bp.z);
+            foreach (var go in boxWall.Parts) Hide(go);
+            CutWall(boxRoom, boxWall.Side, boxWall.Along, boxWall.Y);
+            // the switch in the box runs the room's light now; the house's own switch state no longer matters
+            if (b.Place == BoxPlace.Switch && boxWall.Controls != null) SetRoomLights(boxWall.Controls, true);
+        }
+
+        void Hide(GameObject go)
+        {
+            var r = go.GetComponent<Renderer>();
+            var c = go.GetComponent<Collider>();
+            if (r != null) r.enabled = false;
+            if (c != null) c.enabled = false;
+            boxHidden.Add((r, c));
+        }
+
+        /// <summary>Puts the last job's receptacle or switch and its wall back the way they were.</summary>
+        void RestoreBoxWall()
+        {
+            foreach (var (r, c) in boxHidden)
+            {
+                if (r != null) r.enabled = true;
+                if (c != null) c.enabled = true;
+            }
+            boxHidden.Clear();
+        }
+
+        /// <summary>Replaces the wall piece behind the box with four pieces around a hole the size of a single-gang box.</summary>
+        void CutWall(Room r, Side s, float along, float y)
+        {
+            var p = WP(r, s, along, FloorY + y, WallT / 2f);
+            foreach (Transform ch in r.T)
+            {
+                if (ch.name != "Wall") continue;
+                var col = ch.GetComponent<Collider>();
+                if (col == null || !col.enabled) continue;
+                var bnd = col.bounds;
+                bnd.Expand(0.004f);
+                if (!bnd.Contains(p)) continue;
+                bnd.Expand(-0.004f);
+                Hide(ch.gameObject);
+                bool zWall = s == Side.N || s == Side.S;
+                float a0 = zWall ? bnd.min.x : bnd.min.z, a1 = zWall ? bnd.max.x : bnd.max.z, y0 = bnd.min.y, y1 = bnd.max.y;
+                float ha0 = along - 0.029f, ha1 = along + 0.029f, hy0 = FloorY + y - 0.048f, hy1 = FloorY + y + 0.048f;
+                void Piece(float A0, float A1, float Y0, float Y1)
+                {
+                    if (A1 - A0 < 0.001f || Y1 - Y0 < 0.001f) return;
+                    var center = zWall ? new Vector3((A0 + A1) / 2f, (Y0 + Y1) / 2f, bnd.center.z) : new Vector3(bnd.center.x, (Y0 + Y1) / 2f, (A0 + A1) / 2f);
+                    var size = zWall ? new Vector3(A1 - A0, Y1 - Y0, bnd.size.z) : new Vector3(bnd.size.x, Y1 - Y0, A1 - A0);
+                    var go = Box("Wall", center, size, r.Paint, root);   // keeps its collider: clicks don't go through walls
+                    go.layer = r.Layer;
+                    go.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                }
+                Piece(a0, ha0, y0, y1);
+                Piece(ha1, a1, y0, y1);
+                Piece(ha0, ha1, y0, hy0);
+                Piece(ha0, ha1, hy1, y1);
+                return;
+            }
+        }
+
+        /// <summary>Builds the box rig for the job (after the rest of the workspace).</summary>
+        void BuildBoxRig()
+        {
+            if (job.Box == null) return;
+            boxRig = new GameObject("Work box").transform;
+            boxRig.SetParent(root, false);
+            boxRig.SetPositionAndRotation(boxPos, boxRot);
+            RebuildBoxRig();
+        }
+
+        // ================= drawing the box =================
+
+        void RebuildBoxRig()
+        {
+            if (boxRig == null || job.Box == null) return;
+            var b = job.Box;
+            foreach (Transform ch in boxRig) Destroy(ch.gameObject);
+            foreach (var m in boxMeshes) if (m != null) Destroy(m);
+            boxMeshes.Clear(); boxWireMesh.Clear(); boxEnd.Clear(); boxAnchor.Clear(); boxTerm.Clear(); boxTermFrom.Clear(); boxLabels.Clear();
+            // what you've used so far comes off the truck at payday
+            b.SplicesMadeLever = mySplices.Count(s => s.Lever && b.Splices.Contains(s));
+            b.SplicesMadeNut = mySplices.Count(s => !s.Lever && b.Splices.Contains(s));
+
+            if (b.Place == BoxPlace.Disconnect) BuildWaterHeaterSite(b);
+            else BuildWallBox(b);
+            foreach (var d in b.Devices)
+                if (d.Def.Kind != DeviceKind.Disconnect) BuildDeviceModel(d, DevicePos(b, d));
+            BuildSplices(b);
+            BuildBoxWires(b);
+            SetLayer(boxRig, boxLayer);
+        }
+
+        static void SetLayer(Transform t, int layer)
+        {
+            t.gameObject.layer = layer;
+            foreach (Transform c in t) SetLayer(c, layer);
+        }
+
+        /// <summary>The box is open: the device is out on its wires (or there's no device in it yet).</summary>
+        static bool BoxOpen(DeviceBox b) => b.Place == BoxPlace.Disconnect ? !b.PlateOn : b.Current == null || !b.Current.InBox;
+
+        static Vector3 DevicePos(DeviceBox b, BoxDevice d)
+        {
+            if (d.InBox) return Vector3.zero;
+            bool both = b.Old != null && b.New != null && !b.Old.InBox && !b.New.InBox;
+            float x = !both ? 0f : d.Old ? -0.052f : 0.052f;
+            return new Vector3(x, -0.006f, -0.072f);
+        }
+
+        GameObject Prim(PrimitiveType type, string name, Transform parent, Vector3 pos, Vector3 scale, Material mat, Quaternion? rot = null)
+        {
+            var go = GameObject.CreatePrimitive(type);
+            go.name = name;
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            go.transform.localRotation = rot ?? Quaternion.identity;
+            go.transform.localScale = scale;
+            go.GetComponent<Renderer>().sharedMaterial = mat;
+            Destroy(go.GetComponent<Collider>());
+            return go;
+        }
+
+        GameObject Cube(string name, Transform parent, Vector3 pos, Vector3 size, Material mat, Quaternion? rot = null) =>
+            Prim(PrimitiveType.Cube, name, parent, pos, size, mat, rot);
+
+        /// <summary>A cylinder centered at pos whose axis points along axis.</summary>
+        GameObject Rod(string name, Transform parent, Vector3 pos, Vector3 axis, float dia, float len, Material mat) =>
+            Prim(PrimitiveType.Cylinder, name, parent, pos, new Vector3(dia, len / 2f, dia), mat, Quaternion.FromToRotation(Vector3.up, axis));
+
+        /// <summary>An invisible click target (a box collider) for something small, like a screw or a wire end.</summary>
+        void Hit(Transform parent, Vector3 pos, Vector3 size, object target, string tip, Quaternion? rot = null)
+        {
+            var go = new GameObject("Click " + tip);
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            go.transform.localRotation = rot ?? Quaternion.identity;
+            go.AddComponent<BoxCollider>().size = size;
+            MakeClickable(go, target, tip);
+        }
+
+        Mesh TubeMesh(string name, Material mat, Transform parent)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            var mesh = new Mesh { name = name };
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            go.AddComponent<MeshRenderer>().sharedMaterial = mat;
+            boxMeshes.Add(mesh);
+            return mesh;
+        }
+
+        void StaticBoxTube(string name, IList<Vector3> pts, float radius, Material mat)
+        {
+            var mesh = TubeMesh(name, mat, boxRig);
+            PanelArt.Tube(mesh, PanelArt.RoundCorners(pts, 0.02f), radius);
+        }
+
+        Material JacketFor(int awg) => awg <= 10 ? bm.JacketOrange : awg == 12 ? bm.JacketYellow : bm.JacketWhite;
+
+        // ---------- a flush single-gang box in the drywall ----------
+
+        void BuildWallBox(DeviceBox b)
+        {
+            var t = boxRig;
+            const float hw = 0.0285f, hh = 0.0485f, depth = 0.057f;
+            Cube("Box side", t, new Vector3(-hw, 0, depth / 2f), new Vector3(0.003f, hh * 2f, depth), bm.BoxBlue);
+            Cube("Box side", t, new Vector3(hw, 0, depth / 2f), new Vector3(0.003f, hh * 2f, depth), bm.BoxBlue);
+            Cube("Box top", t, new Vector3(0, hh, depth / 2f), new Vector3(hw * 2f, 0.003f, depth), bm.BoxBlue);
+            Cube("Box bottom", t, new Vector3(0, -hh, depth / 2f), new Vector3(hw * 2f, 0.003f, depth), bm.BoxBlue);
+            Cube("Box back", t, new Vector3(0, 0, depth), new Vector3(hw * 2f, hh * 2f, 0.003f), bm.BoxBlue);
+            foreach (float y in new[] { 0.052f, -0.052f })   // the ears the device screws into
+                Cube("Box ear", t, new Vector3(0, y, 0.001f), new Vector3(0.014f, 0.009f, 0.002f), bm.BoxBlue);
+            Hit(t, new Vector3(0, 0, 0.004f), new Vector3(hw * 2f, hh * 2f, 0.002f), new BoxPart { What = "box" },
+                "The box (a device or a plate in your hand goes here; a screwdriver mounts the device)");
+
+            // the cables come down inside the wall and in through the top of the box
+            int n = b.Cables.Count;
+            for (int i = 0; i < n; i++)
+            {
+                var c = b.Cables[i];
+                float x = (i - (n - 1) / 2f) * 0.019f;
+                StaticBoxTube("Cable " + c.Id, new[] { new Vector3(x, 0.2f, 0.04f), new Vector3(x, 0.039f, 0.036f) }, 0.0045f, JacketFor(c.Awg));
+                if (BoxOpen(b)) boxLabels.Add((new Vector3(x, 0.03f, -0.01f), c.Id.ToUpperInvariant()));
+                for (int k = 0; k < c.Wires.Count; k++)
+                    boxAnchor[c.Wires[k]] = new Vector3(x + (k - (c.Wires.Count - 1) / 2f) * 0.0032f, 0.038f, 0.036f);
+            }
+
+            if (!b.PlateOn) return;
+            // the plate: the one you put on, or the one you found
+            string style = b.NewPlateId != null ? Devices.PlateStyleOf(b.NewPlateId) : b.OldPlate;
+            bool oldOne = b.NewPlateId == null && b.Old != null;
+            var plateMat = oldOne && b.Old.Def.Id != "rocker" ? bm.Ivory : bm.White;
+            var plate = Cube("Plate", t, new Vector3(0, 0, -0.0025f), new Vector3(0.07f, 0.115f, 0.005f), plateMat);
+            MakeClickable(plate, new BoxPart { What = "plate", Device = b.Current },
+                (b.Current?.Def.IsReceptacle == true ? "Wall plate: screwdriver takes it off; meter or pen tests the receptacle; " : "Wall plate: screwdriver takes it off; ") + "empty hand uses the device");
+            plate.AddComponent<BoxCollider>();
+            foreach (float y in style == "decora" ? new[] { 0.0485f, -0.0485f } : new[] { 0f })
+            {
+                Rod("Plate screw", t, new Vector3(0, y, -0.0055f), Vector3.back, 0.0055f, 0.0012f, plateMat);
+                Cube("Plate screw slot", t, new Vector3(0, y, -0.0062f), new Vector3(0.0045f, 0.0007f, 0.0003f), bm.Slot);
+            }
+        }
+
+        // ---------- the water heater's junction box, or the disconnect that replaces it ----------
+
+        void BuildWaterHeaterSite(DeviceBox b)
+        {
+            var t = boxRig;
+            // the flexible whip from the bottom of the box down to the junction box on top of the water heater
+            var tank = boxRig.InverseTransformPoint(new Vector3(-2.36f, FloorY + 1.63f, -0.27f));
+            bool disc = b.New != null;
+            float bottom = disc ? -0.145f : -0.052f;
+            StaticBoxTube("Whip", new[] { new Vector3(0.02f, bottom + 0.012f, -0.03f), new Vector3(0.02f, bottom - 0.08f, -0.04f), tank + new Vector3(0, 0.12f, 0), tank }, 0.008f, bm.Flex);
+            var tj = Cube("Water heater junction box", t, tank + new Vector3(0, -0.01f, 0), new Vector3(0.07f, 0.03f, 0.05f), bm.Steel);
+            Cube("Whip connector", t, new Vector3(0.02f, bottom - 0.004f, -0.03f), new Vector3(0.016f, 0.012f, 0.016f), bm.Tin);
+            if (b.Load != null)
+                for (int k = 0; k < b.Load.Wires.Count; k++)
+                    boxAnchor[b.Load.Wires[k]] = new Vector3(0.02f + (k - 1) * 0.0034f, bottom + 0.014f, -0.03f);
+
+            if (!disc)
+            {
+                // a 4 in square box on the drywall, a blank cover screwed on
+                const float h = 0.052f, d = 0.054f;
+                Cube("Junction box back", t, new Vector3(0, 0, -0.001f), new Vector3(h * 2f, h * 2f, 0.002f), bm.Steel);
+                Cube("Junction box side", t, new Vector3(-h, 0, -d / 2f), new Vector3(0.002f, h * 2f, d), bm.Steel);
+                Cube("Junction box side", t, new Vector3(h, 0, -d / 2f), new Vector3(0.002f, h * 2f, d), bm.Steel);
+                Cube("Junction box top", t, new Vector3(0, h, -d / 2f), new Vector3(h * 2f, 0.002f, d), bm.Steel);
+                Cube("Junction box bottom", t, new Vector3(0, -h, -d / 2f), new Vector3(h * 2f, 0.002f, d), bm.Steel);
+                Hit(t, new Vector3(0, 0, -0.004f), new Vector3(h * 2f, h * 2f, 0.004f), new BoxPart { What = "jbox" }, "Junction box (the disconnect goes here once its wire nuts are off)");
+                if (b.PlateOn)
+                {
+                    var cover = Cube("Blank cover", t, new Vector3(0, 0, -d - 0.001f), new Vector3(h * 2f + 0.002f, h * 2f + 0.002f, 0.0015f), bm.Steel);
+                    MakeClickable(cover, new BoxPart { What = "jcover" }, "Junction box cover (a screwdriver takes it off)");
+                    cover.AddComponent<BoxCollider>();
+                    foreach (var (sx, sy) in new[] { (-0.038f, 0.038f), (0.038f, -0.038f) })
+                        Rod("Cover screw", t, new Vector3(sx, sy, -d - 0.0025f), Vector3.back, 0.006f, 0.0015f, bm.Nickel);
+                }
+                LineFromBack(b, new Vector3(0, 0.02f, 0f));
+                return;
+            }
+
+            // the 30 A non-fused disconnect, screwed to the wall in the junction box's place
+            var dv = b.New;
+            const float w = 0.085f, top = 0.105f, bot = -0.145f, deep = 0.09f;
+            float cy = (top + bot) / 2f, hgt = top - bot;
+            Cube("Disconnect back", t, new Vector3(0, cy, -0.001f), new Vector3(w * 2f, hgt, 0.002f), bm.SteelDark);
+            Cube("Disconnect side", t, new Vector3(-w, cy, -deep / 2f), new Vector3(0.002f, hgt, deep), bm.SteelDark);
+            Cube("Disconnect side", t, new Vector3(w, cy, -deep / 2f), new Vector3(0.002f, hgt, deep), bm.SteelDark);
+            Cube("Disconnect top", t, new Vector3(0, top, -deep / 2f), new Vector3(w * 2f, 0.002f, deep), bm.SteelDark);
+            Cube("Disconnect bottom", t, new Vector3(0, bot, -deep / 2f), new Vector3(w * 2f, 0.002f, deep), bm.SteelDark);
+            Cube("Insulating base", t, new Vector3(0, -0.02f, -0.008f), new Vector3(0.1f, 0.2f, 0.012f), bm.Insulator);
+            Cube("Switch block", t, new Vector3(0, -0.02f, -0.03f), new Vector3(0.085f, 0.07f, 0.034f), bm.Insulator);
+            var blade = Cube("Blades", t, new Vector3(0, -0.02f, -0.049f), new Vector3(0.07f, 0.012f, 0.004f), dv.On ? bm.Tin : bm.SteelDark);
+            boxLabels.Add((new Vector3(0, -0.02f, -0.06f), dv.On ? "ON" : "OFF"));
+            // line lugs on top, load lugs on the bottom, the ground bar on the left wall
+            foreach (var code in new[] { "L1", "L2", "T1", "T2" })
+            {
+                var term = dv.T(code);
+                bool line = code[0] == 'L';
+                var at = new Vector3(code[1] == '1' ? -0.026f : 0.026f, line ? 0.05f : -0.09f, -0.036f);
+                Cube("Lug", t, at, new Vector3(0.014f, 0.012f, 0.012f), bm.Tin);
+                Rod("Lug screw", t, at + new Vector3(0, 0, -0.0068f), Vector3.back, 0.0062f, 0.0016f, bm.Nickel);
+                Cube("Lug screw slot", t, at + new Vector3(0, 0, -0.0078f), new Vector3(0.005f, 0.0008f, 0.0003f), bm.Slot);
+                boxTerm[term] = at;
+                boxTermFrom[term] = line ? Vector3.up : Vector3.down;
+                Hit(t, at + new Vector3(0, 0, -0.004f), new Vector3(0.016f, 0.016f, 0.012f), term, TermTip(term));
+            }
+            boxLabels.Add((new Vector3(0, 0.068f, -0.05f), "LINE  L1 L2"));
+            boxLabels.Add((new Vector3(0, -0.11f, -0.05f), "LOAD  T1 T2"));
+            var gb = dv.T("GB");
+            var gat = new Vector3(-0.072f, -0.06f, -0.016f);
+            Cube("Ground bar", t, gat, new Vector3(0.008f, 0.05f, 0.008f), bm.Tin);
+            for (int i = 0; i < 3; i++) Rod("Ground screw", t, gat + new Vector3(0.0045f, (i - 1) * 0.015f, 0), Vector3.right, 0.005f, 0.0015f, bm.GreenScrew);
+            boxTerm[gb] = gat;
+            boxTermFrom[gb] = Vector3.right;
+            Hit(t, gat, new Vector3(0.014f, 0.056f, 0.014f), gb, TermTip(gb));
+            boxLabels.Add((gat + new Vector3(0.012f, 0.034f, -0.01f), "GND"));
+            // the handle on the right side: up is ON
+            var pivot = new GameObject("Handle pivot").transform;
+            pivot.SetParent(t, false);
+            pivot.localPosition = new Vector3(w + 0.006f, 0.0f, -0.05f);
+            pivot.localRotation = Quaternion.Euler(0, 0, dv.On ? 35f : -35f);
+            Cube("Handle", pivot, new Vector3(0.0f, 0.03f, 0), new Vector3(0.01f, 0.06f, 0.012f), bm.Handle);
+            Hit(pivot, new Vector3(0, 0.03f, 0), new Vector3(0.022f, 0.07f, 0.024f), new BoxPart { What = "handle", Device = dv },
+                $"Disconnect handle: {(dv.On ? "ON" : "OFF")} (click to flip it)");
+            boxLabels.Add((new Vector3(w + 0.03f, 0.05f, -0.05f), dv.On ? "ON" : "OFF"));
+            // the cover: closed, or swung open on its left hinge
+            var hinge = new GameObject("Cover hinge").transform;
+            hinge.SetParent(t, false);
+            hinge.localPosition = new Vector3(-w, cy, -deep - 0.001f);
+            hinge.localRotation = Quaternion.Euler(0, b.PlateOn ? 0f : -105f, 0);
+            var cov = Cube("Cover", hinge, new Vector3(w, 0, 0), new Vector3(w * 2f + 0.004f, hgt + 0.004f, 0.002f), bm.Steel);
+            Cube("Cover label", hinge, new Vector3(w, 0.06f, -0.0015f), new Vector3(0.09f, 0.05f, 0.001f), bm.Label);
+            MakeClickable(cov, new BoxPart { What = "cover", Device = dv }, b.PlateOn ? "Disconnect cover (empty hand opens it, with the handle OFF)" : "Disconnect cover (click to close it)");
+            cov.AddComponent<BoxCollider>();
+            LineFromBack(b, new Vector3(0, 0.08f, 0f));
+        }
+
+        /// <summary>The NM cable from the panel comes through the drywall into the back of the box.</summary>
+        void LineFromBack(DeviceBox b, Vector3 at)
+        {
+            var line = b.Line;
+            if (line == null) return;
+            StaticBoxTube("Cable from the panel", new[] { at + new Vector3(0, 0, 0.05f), at + new Vector3(0, 0, -0.016f) }, 0.006f, JacketFor(line.Awg));
+            for (int k = 0; k < line.Wires.Count; k++)
+                boxAnchor[line.Wires[k]] = at + new Vector3((k - (line.Wires.Count - 1) / 2f) * 0.0036f, 0, -0.017f);
+        }
+
+        // ---------- a receptacle, GFCI, switch or dimmer ----------
+
+        /// <summary>Where a device's screw is (device-local, the face toward -z) and the way its wire comes in.</summary>
+        static (Vector3 pos, Vector3 from) TermLocal(BoxDevice d, string code)
+        {
+            var g = (new Vector3(-0.011f, -0.047f, -0.0015f), Vector3.down);   // green ground screw on the yoke
+            switch (d.Def.Kind)
+            {
+                case DeviceKind.Receptacle:
+                    return code switch
+                    {
+                        "B1" => (new Vector3(0.0185f, 0.016f, 0.009f), Vector3.right),
+                        "B2" => (new Vector3(0.0185f, -0.016f, 0.009f), Vector3.right),
+                        "S1" => (new Vector3(-0.0185f, 0.016f, 0.009f), Vector3.left),
+                        "S2" => (new Vector3(-0.0185f, -0.016f, 0.009f), Vector3.left),
+                        _ => g,
+                    };
+                case DeviceKind.Gfci:
+                case DeviceKind.AfciReceptacle:
+                    return code switch
+                    {
+                        "OH" => (new Vector3(0.0215f, 0.017f, 0.012f), Vector3.right),
+                        "LH" => (new Vector3(0.0215f, -0.017f, 0.012f), Vector3.right),
+                        "ON" => (new Vector3(-0.0215f, 0.017f, 0.012f), Vector3.left),
+                        "LN" => (new Vector3(-0.0215f, -0.017f, 0.012f), Vector3.left),
+                        _ => g,
+                    };
+                case DeviceKind.Dimmer:
+                    return code switch
+                    {
+                        "T1" => (new Vector3(0.0235f, 0.014f, 0.012f), Vector3.right),
+                        "T2" => (new Vector3(0.0235f, -0.014f, 0.012f), Vector3.right),
+                        _ => g,
+                    };
+                default:
+                    return code switch
+                    {
+                        "T1" => (new Vector3(0.0145f, 0.014f, 0.01f), Vector3.right),
+                        "T2" => (new Vector3(0.0145f, -0.014f, 0.01f), Vector3.right),
+                        _ => g,
+                    };
+            }
+        }
+
+        string TermTip(Terminal t)
+        {
+            string s = char.ToUpperInvariant(t.Label[0]) + t.Label.Substring(1);
+            if (t.Landed.Count == 0) return s;
+            return s + (t.PushIn ? ": wire pushed into the back-stab hole" : t.Torqued ? ": torqued" : t.Snug ? ": tight" : ": LOOSE");
+        }
+
+        void BuildDeviceModel(BoxDevice d, Vector3 at)
+        {
+            var t = new GameObject(d.Name).transform;
+            t.SetParent(boxRig, false);
+            t.localPosition = at;
+            var def = d.Def;
+            var face = d.Old ? bm.Ivory : bm.White;
+            float bw, bd, bh = 0.074f;
+            switch (def.Kind)
+            {
+                case DeviceKind.Gfci:
+                case DeviceKind.AfciReceptacle: bw = 0.039f; bd = 0.036f; break;
+                case DeviceKind.Switch: bw = 0.025f; bd = 0.026f; break;
+                case DeviceKind.Dimmer: bw = 0.043f; bd = 0.03f; break;
+                default: bw = 0.033f; bd = 0.028f; break;
+            }
+            var body = Cube("Body", t, new Vector3(0, 0, bd / 2f + 0.0012f), new Vector3(bw, bh, bd), d.Old ? bm.OldBack : bm.NewBack);
+            MakeClickable(body, new BoxPart { What = "body", Device = d },
+                d.InBox ? d.Name : $"{char.ToUpperInvariant(d.Name[0]) + d.Name.Substring(1)} (empty hand sets it aside once its wires are off; screwdriver mounts it)");
+            body.AddComponent<BoxCollider>();
+            Cube("Yoke", t, new Vector3(0, 0, 0.0006f), new Vector3(0.0345f, 0.12f, 0.0012f), bm.Yoke);
+            foreach (float y in new[] { 0.052f, -0.052f })
+            {
+                Rod("Mounting screw", t, new Vector3(0, y, -0.001f), Vector3.back, 0.0055f, 0.0016f, bm.Yoke);
+                Hit(t, new Vector3(0, y, -0.001f), new Vector3(0.012f, 0.011f, 0.006f), new BoxPart { What = "mount", Device = d },
+                    d.InBox ? $"Mounting screw: a screwdriver backs it out so you can pull the {d.Def.Short} out" : "Mounting screw: a screwdriver screws the device into the box");
+            }
+            var facePart = new BoxPart { What = "face", Device = d };
+            string faceTip = def.Protective ? $"{Cap(d.Name)}: empty hand presses {(d.Tripped ? "RESET" : "TEST")}; meter or pen in its slots"
+                : def.IsSwitch ? $"{Cap(d.Name)}: empty hand clicks it {(d.On ? "off" : "on")}"
+                : $"{Cap(d.Name)}: meter or pen in its slots";
+            void Outlet(float y)
+            {
+                Cube("Hot slot", t, new Vector3(0.0063f, y + 0.003f, -0.0062f), new Vector3(0.0022f, 0.0072f, 0.0006f), bm.Slot);
+                Cube("Neutral slot", t, new Vector3(-0.0063f, y + 0.003f, -0.0062f), new Vector3(0.0022f, 0.0092f, 0.0006f), bm.Slot);
+                Cube("Ground hole", t, new Vector3(0, y - 0.0075f, -0.0062f), new Vector3(0.0042f, 0.0042f, 0.0006f), bm.Slot);
+            }
+            GameObject F(Vector3 pos, Vector3 size)
+            {
+                var go = Cube("Face", t, pos, size, face);
+                MakeClickable(go, facePart, faceTip);
+                go.AddComponent<BoxCollider>();
+                return go;
+            }
+            switch (def.Kind)
+            {
+                case DeviceKind.Receptacle:
+                    if (def.Decora) { F(new Vector3(0, 0, -0.003f), new Vector3(0.033f, 0.066f, 0.006f)); Outlet(0.016f); Outlet(-0.016f); }
+                    else foreach (float y in new[] { 0.019f, -0.019f }) { F(new Vector3(0, y, -0.003f), new Vector3(0.034f, 0.029f, 0.006f)); Outlet(y); }
+                    break;
+                case DeviceKind.Gfci:
+                case DeviceKind.AfciReceptacle:
+                {
+                    F(new Vector3(0, 0, -0.003f), new Vector3(0.033f, 0.066f, 0.006f));
+                    Outlet(0.022f); Outlet(-0.024f);
+                    Cube("TEST", t, new Vector3(0, 0.0045f, -0.0066f), new Vector3(0.013f, 0.0055f, 0.0012f), bm.InsBlack);
+                    Cube("RESET", t, new Vector3(0, -0.0045f, -0.0066f), new Vector3(0.013f, 0.0065f, d.Tripped ? 0.0028f : 0.0012f), face);
+                    bool lit = job.Box != null && System.Math.Abs(Power.V(Grid.NodeOf(d.T("LH")))) > 90;
+                    if (lit) Cube("Light", t, new Vector3(0.012f, 0, -0.0063f), new Vector3(0.0025f, 0.0025f, 0.0008f), d.Tripped ? bm.LedRed : bm.LedGreen);
+                    if (!d.Old && d.T("OH").Landed.Count == 0 && d.T("ON").Landed.Count == 0)
+                        Cube("LOAD sticker", t, new Vector3(0, 0.017f, 0.012f), new Vector3(bw + 0.003f, 0.012f, 0.02f), bm.Sticker);
+                    if (!d.InBox)
+                    {
+                        boxLabels.Add((at + new Vector3(0, 0.035f, -0.008f), "LOAD"));
+                        boxLabels.Add((at + new Vector3(0, -0.062f, -0.008f), "LINE"));
+                    }
+                    break;
+                }
+                default:
+                {
+                    // a decorator rocker; a dimmer adds a slider beside it
+                    float rw = def.Kind == DeviceKind.Dimmer ? 0.022f : 0.029f, rx = def.Kind == DeviceKind.Dimmer ? -0.004f : 0f;
+                    Cube("Frame", t, new Vector3(0, 0, -0.002f), new Vector3(0.033f, 0.066f, 0.004f), face);
+                    var paddle = F(new Vector3(rx, 0, -0.0055f), new Vector3(rw, 0.06f, 0.004f));
+                    paddle.transform.localRotation = Quaternion.Euler(d.On ? 4f : -4f, 0, 0);
+                    if (def.Kind == DeviceKind.Dimmer)
+                    {
+                        Cube("Slider track", t, new Vector3(0.0115f, 0, -0.0045f), new Vector3(0.004f, 0.052f, 0.002f), bm.Slot);
+                        var knob = Cube("Slider", t, new Vector3(0.0115f, -0.022f + 0.044f * (float)d.Level, -0.0062f), new Vector3(0.006f, 0.007f, 0.004f), face);
+                        MakeClickable(knob, new BoxPart { What = "slider", Device = d }, $"Dimmer slider at {d.Level * 100:0}% (click to slide it)");
+                        knob.AddComponent<BoxCollider>();
+                    }
+                    break;
+                }
+            }
+            // the terminal screws on its sides (and the green one on the yoke), with the back-stab holes behind
+            foreach (var term in d.Terminals)
+            {
+                var (pos, from) = TermLocal(d, BoxDevice.Code(term));
+                var mat = term.Kind == TerminalKind.DeviceHot ? bm.Brass : term.Kind == TerminalKind.DeviceNeutral ? bm.Nickel : bm.GreenScrew;
+                bool side = from != Vector3.down;
+                Rod("Screw", t, pos + (side ? from * 0.0008f : new Vector3(0, 0, -0.0006f)), side ? from : Vector3.back, 0.0072f, 0.0018f, mat);
+                boxTerm[term] = at + pos;
+                boxTermFrom[term] = from;
+                Hit(t, pos, new Vector3(side ? 0.008f : 0.009f, 0.009f, side ? 0.011f : 0.006f), term, TermTip(term));
+                if (term.Kind != TerminalKind.DeviceGround && def.Kind == DeviceKind.Receptacle)
+                    Cube("Back-stab hole", t, new Vector3(pos.x * 0.45f, pos.y - 0.003f, bd + 0.0014f), new Vector3(0.003f, 0.003f, 0.0006f), bm.Slot);
+            }
+        }
+
+        static string Cap(string s) => string.IsNullOrEmpty(s) ? s : char.ToUpperInvariant(s[0]) + s.Substring(1);
+
+        // ---------- splices ----------
+
+        Vector3 SplicePos(DeviceBox b, Terminal s)
+        {
+            int i = b.Splices.IndexOf(s), n = b.Splices.Count;
+            float x = (i - (n - 1) / 2f);
+            if (b.Place == BoxPlace.Disconnect)
+                return b.New == null ? new Vector3(x * 0.03f, -0.012f, -0.032f) : new Vector3(x * 0.026f + 0.02f, -0.118f, -0.05f);
+            return BoxOpen(b) ? new Vector3(x * 0.024f, -0.082f, -0.036f) : new Vector3(x * 0.013f, -0.026f, 0.046f);
+        }
+
+        Vector3 PortPos(DeviceBox b, Terminal s, int k)
+        {
+            var p = SplicePos(b, s);
+            int n = System.Math.Max(1, s.Landed.Count);
+            return s.Lever ? p + new Vector3((k - 1) * 0.0045f, 0.0072f, 0) : p + new Vector3((k - (n - 1) / 2f) * 0.0022f, 0.0085f, 0);
+        }
+
+        void BuildSplices(DeviceBox b)
+        {
+            foreach (var s in b.Splices)
+            {
+                var p = SplicePos(b, s);
+                string tip;
+                var names = string.Join(", ", s.Landed.Select(w => w.Color));
+                if (s.Lever)
+                {
+                    Cube("Lever connector", boxRig, p, new Vector3(0.0145f, 0.0125f, 0.0085f), bm.Lever);
+                    for (int k = 0; k < 3; k++)
+                    {
+                        bool used = k < s.Landed.Count;
+                        Cube("Lever", boxRig, p + new Vector3((k - 1) * 0.0045f, used ? 0.0035f : 0.0075f, -0.0048f), new Vector3(0.0036f, 0.007f, 0.0016f), bm.LeverTab,
+                            Quaternion.Euler(used ? 0f : -35f, 0, 0));
+                    }
+                    tip = $"Lever connector ({s.Landed.Count} of 3): {names}";
+                }
+                else
+                {
+                    var nut = s.Landed.Count > 2 || b.Cables.Any(c => c.Awg <= 10) ? bm.NutRed : bm.NutYellow;
+                    Rod("Wire nut", boxRig, p + new Vector3(0, 0.0015f, 0), Vector3.up, 0.012f, 0.009f, nut);
+                    Rod("Wire nut tip", boxRig, p + new Vector3(0, -0.0055f, 0), Vector3.up, 0.0075f, 0.0065f, nut);
+                    tip = $"Wire nut: {names}" + (s.Landed.Count == 1 ? " (capped)" : "");
+                }
+                if (workingSplice == s) boxLabels.Add((p + new Vector3(0, -0.016f, -0.004f), "filling"));
+                Hit(boxRig, p, new Vector3(0.017f, 0.017f, 0.012f), s, tip);
+            }
+        }
+
+        // ---------- wires ----------
+
+        Material InsulationFor(Conductor w) => w.Color switch
+        {
+            "black" => bm.InsBlack,
+            "white" => bm.InsWhite,
+            "red" => bm.InsRed,
+            "green" => bm.InsGreen,
+            _ => bm.Copper,
+        };
+
+        float WireRadiusBox(Conductor w)
+        {
+            int awg = job.Box.AwgOf(w);
+            bool bare = w.Color == "bare";
+            float r = awg <= 10 ? 0.0019f : awg == 12 ? 0.0016f : 0.00135f;
+            return bare ? r * 0.62f : r;
+        }
+
+        /// <summary>Where a box conductor's end is right now, box-local.</summary>
+        Vector3 BoxEndOf(DeviceBox b, Conductor w, int looseIndex)
+        {
+            if (w == held) return heldPoint;
+            var t = w.LandedOn;
+            if (t != null && t.IsSplice) return PortPos(b, t, t.Landed.IndexOf(w));
+            if (t != null && boxTerm.TryGetValue(t, out var p))
+            {
+                var from = boxTermFrom[t];
+                int k = t.Landed.IndexOf(w);
+                var d = b.DeviceOf(t);
+                if (d != null && d.Def.Kind == DeviceKind.Disconnect)
+                    return t.Kind == TerminalKind.DeviceGround ? p + new Vector3(0.006f, (k - 0.5f) * 0.015f, -0.003f) : p + from * 0.004f;
+                if (t.PushIn) return new Vector3(p.x - from.x * 0.0102f, p.y - 0.003f, p.z + 0.019f);   // in the back-stab hole
+                return p + (from == Vector3.down ? new Vector3(0, -0.001f, 0) : from * 0.0014f) + new Vector3(0, k * 0.0025f, 0);
+            }
+            bool open = BoxOpen(b);
+            if (b.Place == BoxPlace.Disconnect)
+                return b.New == null ? new Vector3(-0.045f + (looseIndex % 6) * 0.018f, -0.075f - (looseIndex / 6) * 0.015f, -0.07f)
+                                     : new Vector3(-0.05f + (looseIndex % 6) * 0.02f, -0.06f, -0.06f);
+            return open ? new Vector3(-0.045f + (looseIndex % 6) * 0.018f, -0.05f - (looseIndex / 6) * 0.016f, -0.05f)
+                        : new Vector3(-0.015f + (looseIndex % 4) * 0.01f, -0.03f, 0.03f);
+        }
+
+        /// <summary>The point just before the end, so a wire bends in toward its screw, lug or connector.</summary>
+        Vector3 Approach(DeviceBox b, Conductor w, Vector3 end)
+        {
+            var t = w.LandedOn;
+            if (w == held || t == null) return end + new Vector3(0, 0.012f, 0.006f);
+            if (t.IsSplice) return end + new Vector3(0, 0.012f, 0.002f);
+            var from = boxTermFrom.TryGetValue(t, out var f) ? f : Vector3.up;
+            if (t.PushIn) return end + new Vector3(0, 0, 0.012f);
+            if (from == Vector3.down) return end + new Vector3(-0.004f, -0.01f, 0.004f);
+            return end + from * 0.009f + new Vector3(0, 0, 0.005f);
+        }
+
+        void BuildBoxWires(DeviceBox b)
+        {
+            int loose = 0;
+            foreach (var w in b.Wires)
+            {
+                if (w.LandedOn == null && w != held) boxEnd[w] = BoxEndOf(b, w, loose++);
+                else boxEnd[w] = BoxEndOf(b, w, 0);
+            }
+            foreach (var w in b.Wires)
+            {
+                if (w.Mate != null && !w.Id.EndsWith(".A")) continue;   // a pigtail is drawn once, from its A end to its B end
+                var mesh = TubeMesh("Wire " + w.Id, InsulationFor(w), boxRig);
+                boxWireMesh[w] = mesh;
+                DrawBoxWire(b, w);
+            }
+            foreach (var w in b.Wires)
+            {
+                if (w == held) continue;
+                var e = boxEnd[w];
+                bool free = w.LandedOn == null;
+                if (free)
+                {
+                    // a bare copper end you can see
+                    var dir = (Approach(b, w, e) - e).normalized;
+                    var tip = Rod("Copper end", boxRig, e + dir * 0.003f, dir, WireRadiusBox(w) * 1.1f, 0.006f, bm.Copper);
+                    tip.GetComponent<Renderer>().sharedMaterial = bm.Copper;
+                }
+                if (w.LandedOn != null && w.LandedOn.PushIn && w.LandedOn.LooseOhms > 1e4)
+                    Rod("Burned end", boxRig, e + new Vector3(0, 0, -0.004f), Vector3.forward, WireRadiusBox(w) * 2.2f, 0.006f, bm.Burnt);
+                Hit(boxRig, e, new Vector3(0.008f, 0.008f, 0.008f), w, BoxWireTip(w));
+            }
+        }
+
+        /// <summary>Redraws one conductor (or a whole pigtail) from where its ends are now.</summary>
+        void DrawBoxWire(DeviceBox b, Conductor w)
+        {
+            if (!boxWireMesh.TryGetValue(w, out var mesh)) return;
+            var pts = new List<Vector3>();
+            var end = boxEnd[w];
+            if (w.Mate != null)
+            {
+                var other = boxEnd[w.Mate];
+                pts.Add(end);
+                pts.Add(Approach(b, w, end));
+                var mid = (end + other) / 2f + new Vector3(0, -0.012f, -0.004f);
+                pts.Add(mid);
+                pts.Add(Approach(b, w.Mate, other));
+                pts.Add(other);
+            }
+            else
+            {
+                if (!boxAnchor.TryGetValue(w, out var a)) a = new Vector3(0, 0.03f, 0.03f);
+                pts.Add(a);
+                bool folded = !BoxOpen(b) && b.Place != BoxPlace.Disconnect && w.LandedOn != null && w != held;
+                if (b.Place == BoxPlace.Disconnect)
+                {
+                    bool fromTop = a.y > 0;
+                    pts.Add(a + new Vector3(0, 0, -0.012f));
+                    pts.Add(new Vector3(a.x, fromTop ? a.y - 0.01f : a.y + 0.01f, -0.04f));
+                }
+                else if (folded) pts.Add(new Vector3(a.x * 0.6f, a.y - 0.014f, 0.044f));
+                else
+                {
+                    pts.Add(a + new Vector3(0, -0.009f, 0));
+                    pts.Add(new Vector3(a.x, a.y - 0.016f, -0.004f));
+                }
+                pts.Add(Approach(b, w, end));
+                pts.Add(end);
+            }
+            // drop points that sit on top of each other
+            var clean = new List<Vector3>();
+            foreach (var p in pts) if (clean.Count == 0 || (p - clean[clean.Count - 1]).sqrMagnitude > 1e-8f) clean.Add(p);
+            PanelArt.Tube(mesh, PanelArt.RoundCorners(clean, 0.008f), WireRadiusBox(w));
+            if (w.IsWhite && w.Reidentified && clean.Count >= 2)
+            {
+                var tm = TubeMesh("Tape", bm.Tape, boxRig);
+                var p0 = clean[clean.Count - 2]; var p1 = clean[clean.Count - 1];
+                PanelArt.Tube(tm, new[] { Vector3.Lerp(p0, p1, 0.1f), Vector3.Lerp(p0, p1, 0.6f) }, WireRadiusBox(w) * 1.25f);
+            }
+        }
+
+        string BoxWireName(Conductor w)
+        {
+            var b = job.Box;
+            if (w.Mate != null) return $"{w.Color} pigtail";
+            var c = b.CableOf(w);
+            string whose = c == null ? "" : c.Whip ? " of the whip" : b.Cables.Count(x => !x.Whip) > 1 ? $" of cable {c.Id.ToUpperInvariant()}"
+                : b.Place == BoxPlace.Disconnect ? " from the panel" : "";
+            return $"{w.Color} wire{whose}" + (w.IsWhite && w.Reidentified ? " (taped black)" : "");
+        }
+
+        string BoxWireTip(Conductor w)
+        {
+            string s = Cap(BoxWireName(w));
+            var t = w.LandedOn;
+            if (t == null) return s + ": loose end";
+            if (t.IsSplice) return s + (t.Lever ? ", in a lever connector" : ", in a wire nut");
+            return s + ", on the " + t.Label + (t.PushIn ? " (back-stabbed)" : "");
+        }
+
+        /// <summary>The clamp tag of the wire branch a box conductor belongs to (see Grid.WireBox).</summary>
+        string BoxWireTag(Conductor w)
+        {
+            var b = job.Box;
+            if (w.Mate != null) return "wire:" + Grid.BoxNode(w.Id.EndsWith(".A") ? w : w.Mate);
+            var c = b.CableOf(w);
+            if (c != null && c.Role == CableRole.Line && b.Through) return "wire:" + Grid.WireEnd(b.Circuit, DeviceBox.Which(w));
+            return "wire:" + Grid.BoxNode(w);
+        }
+
+        /// <summary>Every frame: the box wire in your hand follows the mouse (or the crosshair).</summary>
+        void UpdateBoxHeld()
+        {
+            if (boxRig == null || job?.Box == null) return;
+            var b = job.Box;
+            if (held == null || !b.IsWire(held))
+            {
+                if (boxHeldShown != null) { boxHeldShown = null; RebuildBoxRig(); }
+                return;
+            }
+            if (boxHeldShown != held)
+            {
+                // just picked it up: start its end where it was, then follow the mouse
+                boxHeldShown = held;
+                heldPoint = boxEnd.TryGetValue(held, out var was) ? was : new Vector3(0, -0.04f, -0.05f);
+                RebuildBoxRig();
+            }
+            var ray = cam.ScreenPointToRay(ScreenMouse());
+            var plane = new Plane(boxRig.forward, boxRig.TransformPoint(new Vector3(0, 0, -0.055f)));
+            if (plane.Raycast(ray, out float dist))
+            {
+                var p = boxRig.InverseTransformPoint(ray.GetPoint(dist));
+                heldPoint = new Vector3(Mathf.Clamp(p.x, -0.14f, 0.14f), Mathf.Clamp(p.y, -0.16f, 0.12f), -0.055f);
+            }
+            boxEnd[held] = heldPoint;
+            DrawBoxWire(b, held.Mate != null && !held.Id.EndsWith(".A") ? held.Mate : held);
+        }
+
+        void DrawBoxLabels()
+        {
+            if (boxRig == null || cam == null) return;
+            if ((cam.transform.position - boxPos).sqrMagnitude > 1.4f * 1.4f) return;
+            foreach (var (local, text) in boxLabels) WorldLabel(boxRig.TransformPoint(local), text, worldLabel, 90);
+        }
+
+        // ================= your bucket =================
+
+        /// <summary>For a job at a box, your materials sit by your bucket next to it instead of on the garage table.</summary>
+        void BuildBucketItems()
+        {
+            var b = job.Box;
+            var right = boxRot * Vector3.right;
+            var toward = boxRot * Vector3.back;
+            var face = Quaternion.LookRotation(toward, Vector3.up);
+            Transform At(string name, Vector3 pos)
+            {
+                var go = new GameObject(name).transform;
+                go.SetParent(tableItems, false);
+                go.position = pos;
+                go.rotation = face;
+                return go;
+            }
+            // a plain white bucket
+            var bk = At("Bucket", bucketPos);
+            Rod("Bucket", bk, new Vector3(0, 0.18f, 0), Vector3.up, 0.29f, 0.36f, bm.Bucket);
+            Rod("Bucket inside", bk, new Vector3(0, 0.358f, 0), Vector3.up, 0.27f, 0.004f, bm.BucketIn);
+            Rod("Bucket rim", bk, new Vector3(0, 0.355f, 0), Vector3.up, 0.305f, 0.012f, bm.Bucket);
+
+            int slot = 0;
+            Vector3 Next() { var p = bucketPos - right * 0.27f + right * (0.14f * (slot % 4)) * -1f + toward * (0.2f + 0.16f * (slot / 4)); slot++; return p; }
+            string installed = b.New?.Def.Id;
+            bool installedShown = false, plateShown = false;
+            foreach (var id in tableDevices)
+            {
+                var at = Next();
+                if (Devices.IsPlate(id))
+                {
+                    var g = At("Plate", at);
+                    Cube("Plate", g, new Vector3(0, 0.003f, 0), new Vector3(0.07f, 0.005f, 0.115f), bm.White);
+                    var col = g.gameObject.AddComponent<BoxCollider>(); col.center = new Vector3(0, 0.01f, 0); col.size = new Vector3(0.08f, 0.03f, 0.12f);
+                    string style = Devices.PlateStyleOf(id);
+                    var pk = new Pickup { Kind = HeldKind.Plate, StockId = id, Name = (style == "decora" ? "Decorator" : "Duplex") + " wall plate", Label = style == "decora" ? "Decora plate" : "Duplex plate", LabelOffset = new Vector3(0, 0.06f, 0) };
+                    AddPickup(g.gameObject, pk, pk.Name + " (from your truck)");
+                    if (id == b.NewPlateId && b.PlateOn && !plateShown) { plateShown = true; pk.Consumed = true; g.gameObject.SetActive(false); }
+                    continue;
+                }
+                var def = Devices.Get(id);
+                if (def == null) continue;
+                var go = At(def.Short, at);
+                if (def.Kind == DeviceKind.Disconnect)
+                {
+                    Cube("Disconnect", go, new Vector3(0, 0.045f, 0), new Vector3(0.17f, 0.09f, 0.25f), bm.SteelDark);
+                    Cube("Label", go, new Vector3(0, 0.091f, 0.04f), new Vector3(0.09f, 0.002f, 0.05f), bm.Label);
+                }
+                else
+                {
+                    Cube("Box", go, new Vector3(0, 0.017f, 0), new Vector3(0.05f, 0.034f, 0.095f), PanelArt.Mat(new Color(0.75f, 0.68f, 0.55f), 0f, 0.3f));   // its carton
+                    Cube("Face", go, new Vector3(0, 0.0355f, 0), new Vector3(0.033f, 0.003f, 0.066f), bm.White);
+                }
+                var c2 = go.gameObject.AddComponent<BoxCollider>();
+                c2.center = new Vector3(0, 0.04f, 0); c2.size = def.Kind == DeviceKind.Disconnect ? new Vector3(0.18f, 0.1f, 0.26f) : new Vector3(0.06f, 0.06f, 0.1f);
+                var dp = new Pickup { Kind = HeldKind.Device, Device = def, StockId = id, Name = def.Name, Label = def.Short, LabelOffset = new Vector3(0, def.Kind == DeviceKind.Disconnect ? 0.14f : 0.08f, 0) };
+                AddPickup(go.gameObject, dp, $"{def.Name}  (${def.Price:0.00} at the counter)");
+                if (id == installed && !installedShown) { installedShown = true; dp.Consumed = true; go.gameObject.SetActive(false); }
+            }
+            foreach (var id in tableBags)
+            {
+                var at = Next();
+                if (id == "wirenut") { BuildWireNutBox(at); continue; }
+                if (id != "lever") continue;
+                var go = At("Lever connectors", at);
+                Cube("Box", go, new Vector3(0, 0.02f, 0), new Vector3(0.07f, 0.04f, 0.09f), PanelArt.Mat(new Color(0.85f, 0.88f, 0.9f), 0f, 0.9f));
+                for (int i = 0; i < 6; i++)
+                    Cube("Connector", go, new Vector3(-0.02f + (i % 3) * 0.02f, 0.041f, -0.02f + (i / 3) * 0.04f), new Vector3(0.014f, 0.006f, 0.012f), bm.LeverTab);
+                var col = go.gameObject.AddComponent<BoxCollider>(); col.center = new Vector3(0, 0.025f, 0); col.size = new Vector3(0.08f, 0.05f, 0.1f);
+                AddPickup(go.gameObject, new Pickup { Kind = HeldKind.Lever, StockId = "lever", Name = "Latchway lever connectors", Label = "Lever connectors", LabelOffset = new Vector3(0, 0.07f, 0) },
+                    $"Latchway 3-port lever connectors: {profile.Truck.Count("lever")} on the truck. Click wire ends to push them into one.");
+            }
+            if (oldPlateOff && b.Place != BoxPlace.Disconnect)
+            {
+                var g = At("Old plate", bucketPos + toward * 0.05f - right * 0.24f);
+                Cube("Plate", g, new Vector3(0, 0.003f, 0), new Vector3(0.07f, 0.005f, 0.115f), b.Old != null || b.OldPlate != "decora" ? bm.Ivory : bm.White);
+                var col = g.gameObject.AddComponent<BoxCollider>(); col.center = new Vector3(0, 0.01f, 0); col.size = new Vector3(0.08f, 0.03f, 0.12f);
+                AddPickup(g.gameObject, new Pickup { Kind = HeldKind.Plate, StockId = null, Name = $"The old {b.OldPlate} plate", Label = "Old plate", LabelOffset = new Vector3(0, 0.05f, 0) },
+                    $"The {b.OldPlate} plate you took off (it fits a device with a {b.OldPlate} face)");
+            }
+            if (removedOld != null)
+            {
+                var g = At("Old device", bucketPos + toward * 0.05f + right * 0.2f);
+                Cube("Old device", g, new Vector3(0, 0.012f, 0), new Vector3(0.034f, 0.024f, 0.075f), bm.OldBack);
+                Cube("Old face", g, new Vector3(0, 0.0255f, 0), new Vector3(0.033f, 0.003f, 0.066f), bm.Ivory);
+                worldLabelsBucket = (g.position + new Vector3(0, 0.05f, 0), "Old " + removedOld + " (trash)");
+            }
+            else worldLabelsBucket = (Vector3.zero, null);
+            SetLayer(tableItems, boxLayer);
+        }
+
+        string removedOld;                                      // the old device you took out, lying by the bucket
+        (Vector3 at, string text) worldLabelsBucket;
+
+        void ReturnDevicePickup(DeviceDef def)
+        {
+            var p = pickups.FirstOrDefault(x => x.Kind == HeldKind.Device && x.Device == def && x.Consumed);
+            if (p == null) return;
+            p.Consumed = false;
+            if (heldItem != p) p.Go.SetActive(true);
+        }
+
+        // ================= the camera at the box =================
+
+        bool NearBox
+        {
+            get
+            {
+                if (boxRig == null || player == null || !walkMode || level != Level.Main) return false;
+                var d = player.position - boxPos;
+                d.y = 0;
+                return d.magnitude < 1.6f;
+            }
+        }
+
+        void EnterBoxView()
+        {
+            if (boxRig == null) return;
+            walkMode = false;
+            boxView = true;
+            cam.fieldOfView = 52f;
+            var fwd = boxRot * Vector3.forward;
+            float yawB = Mathf.Atan2(fwd.x, fwd.z) * Mathf.Rad2Deg;
+            SetView(boxRig.TransformPoint(new Vector3(0, -0.025f, -0.05f)), yawB, 12f, 0.4f, true);
+            Say("Up close at the box: right-drag to look around, scroll to zoom in on the screws. Press V to walk again.");
+        }
+
+        /// <summary>Walks you to the box and puts the camera up close.</summary>
+        void ViewBox()
+        {
+            if (boxRig == null) return;
+            var inward = boxRot * Vector3.back;
+            var stand = boxPos + inward * 0.75f;
+            if (!walkMode) { walkMode = true; boxView = false; cam.fieldOfView = fpFov; }
+            GoTo(Level.Main, new Vector3(stand.x, EyeY, stand.z), 0f, null);
+            FacePoint(boxPos);
+            EnterBoxView();
+        }
+
+        // ================= clicks at the box =================
+
+        const string BoxSlip = "You slipped and your fingers brushed a live screw in the box.";
+
+        /// <summary>Is any hot coming into the box live right now?</summary>
+        bool BoxLive
+        {
+            get
+            {
+                var b = job.Box;
+                if (b == null) return false;
+                var g = Power;
+                return b.CableWires.Any(w => w.Role == ConductorRole.Hot && System.Math.Abs(g.V(Grid.BoxNode(w))) > 40);
+            }
+        }
+
+        bool LiveAt(Terminal t) => System.Math.Abs(Power.V(Grid.NodeOf(t))) > 40;
+
+        void BoxClick(object target, HeldKind kind)
+        {
+            // a click on a landed wire's end works its screw when you hold a screwdriver or another wire
+            if (target is Conductor lw && lw.LandedOn != null && !lw.LandedOn.IsSplice && (held != null || kind == HeldKind.Driver)) target = lw.LandedOn;
+            if (target is Conductor sw && sw != held && sw.LandedOn != null && sw.LandedOn.IsSplice && held != null) target = sw.LandedOn;
+            switch (kind)
+            {
+                case HeldKind.None: if (held != null) BoxLandHeld(target); else BoxHand(target); break;
+                case HeldKind.Driver: BoxDriver(target); break;
+                case HeldKind.Device: BoxPlaceDevice(); break;
+                case HeldKind.Plate: BoxPutPlate(); break;
+                case HeldKind.Lever: BoxSplice(target, true); break;
+                case HeldKind.WireNut: BoxSplice(target, false); break;
+                case HeldKind.Tape: BoxTape(target); break;
+                default: Say("Put that back (right-click). At the box you work with an empty hand, a screwdriver, a device, a plate or connectors."); break;
+            }
+            if (bucketDirty) { bucketDirty = false; BuildTableItems(); }
+            MarkPowerDirty();
+            RebuildBoxRig();
+        }
+
+        void BoxHand(object target)
+        {
+            var b = job.Box;
+            switch (target)
+            {
+                case BoxPart p:
+                    switch (p.What)
+                    {
+                        case "face": case "plate": BoxUseDevice(p.Device ?? b.Current); return;
+                        case "slider": SetDimmer(p.Device); return;
+                        case "handle": FlipDisconnect(p.Device); return;
+                        case "cover": ToggleDisconnectCover(); return;
+                        case "body": BoxRemoveDevice(p.Device); return;
+                        case "mount": Say("The mounting screws need a screwdriver."); return;
+                        case "jcover": Say("The junction box's cover is held on with two screws: take it off with a screwdriver."); return;
+                        default: Say(DeviceBlocker() ?? "Your work here is done."); return;
+                    }
+                case Terminal t:
+                    if (t.Landed.Count == 0) { Say($"Nothing is on the {t.Label}."); return; }
+                    BoxTakeWire(t.Landed[t.Landed.Count - 1]);
+                    return;
+                case Conductor c:
+                    BoxTakeWire(c);
+                    return;
+            }
+        }
+
+        static string WireList(IEnumerable<Conductor> ws) => string.Join(", ", ws.Select(w => w.Color));
+
+        void BoxTakeWire(Conductor c)
+        {
+            var b = job.Box;
+            var reach = b.WhyCantReach();
+            if (reach != null) { Say(reach); return; }
+            var t = c.LandedOn;
+            var d = t != null ? b.DeviceOf(t) : null;
+            if (d != null && d.InBox && d.Def.Kind != DeviceKind.Disconnect)
+            { Say($"The {d.Name} is screwed into the box. Back its mounting screws out with a screwdriver and pull it out first."); return; }
+            if (t != null && !Work(WorkAction.LandWire, BoxLive, BoxSlip)) return;
+            if (t != null && t.IsSplice && !t.Lever)
+            {
+                // a wire nut comes off the whole bundle, and the ends hang loose
+                var wires = t.Landed.ToList();
+                foreach (var w in wires) job.Unland(w);
+                mySplices.Remove(t);
+                if (workingSplice == t) workingSplice = null;
+                Say($"You untwisted the wire nut: the {WireList(wires)} wires came apart. Click a wire's end to pick it up.");
+                return;
+            }
+            bool pushIn = t != null && t.PushIn, burned = pushIn && t.LooseOhms > 1e4;
+            job.Unland(c);
+            if (t != null && t.IsSplice && !b.Splices.Contains(t)) { mySplices.Remove(t); if (workingSplice == t) workingSplice = null; }
+            held = c;
+            Say(t == null ? $"Holding the {BoxWireName(c)}. Click a screw or a connector to land it; right-click lets go."
+                : burned ? $"You pulled the {BoxWireName(c)} out of the back-stab hole at the {t.Label}. The end is burned dark and the hole is scorched: that push-in had let go. Wrap it under the screw this time."
+                : pushIn ? $"You pulled the {BoxWireName(c)} out of the back-stab hole at the {t.Label}. Wrap it under the screw this time."
+                : t.IsSplice ? $"You lifted the lever and pulled the {BoxWireName(c)} out of the lever connector."
+                : $"You loosened the {t.Label} and took the {BoxWireName(c)} off.");
+        }
+
+        void BoxLandHeld(object target)
+        {
+            var b = job.Box;
+            var t = target as Terminal;
+            if (target is Conductor oc && oc != held)
+            {
+                Say("To join wires, pick up lever connectors or wire nuts from your bucket and click the wire ends. Or land this one on a screw.");
+                return;
+            }
+            if (t == null) { Say("Land the wire on a screw, or push it into a connector."); return; }
+            var why = b.WhyCantLand(held, t);
+            if (why != null) { Say(why); return; }
+            if (!Work(WorkAction.LandWire, BoxLive, BoxSlip)) return;
+            var w = held;
+            job.Land(w, t);
+            held = null;
+            if (t.IsSplice) Say(t.Lever ? $"Pushed the {BoxWireName(w)} into the lever connector and snapped its lever down ({t.Landed.Count} of 3)." : $"Twisted the {BoxWireName(w)} into the wire nut with the others.");
+            else Say($"Wrapped the {BoxWireName(w)} clockwise under the {t.Label}. Tighten it with a screwdriver." +
+                     (t.Landed.Count > 1 ? " That screw has two wires under it now: it's listed for one." : ""));
+        }
+
+        void BoxDriver(object target)
+        {
+            var b = job.Box;
+            var dk = heldItem.Driver;
+            switch (target)
+            {
+                case BoxPart p:
+                    switch (p.What)
+                    {
+                        case "plate": case "jcover": BoxRemovePlate(); return;
+                        case "cover": ToggleDisconnectCover(); return;
+                        case "handle": FlipDisconnect(p.Device); return;
+                        case "slider": SetDimmer(p.Device); return;
+                        case "mount": case "body": case "face": BoxMountOrPull(p.Device ?? b.Current); return;
+                        case "box": BoxMountOrPull(b.Current); return;
+                        default: Say(DeviceBlocker() ?? "Your work here is done."); return;
+                    }
+                case Terminal t:
+                {
+                    if (t.IsSplice) { Say(t.Lever ? "A lever connector doesn't need a screwdriver: its levers clamp the wires." : "A wire nut is twisted on by hand, and that one's on tight."); return; }
+                    var reach = b.WhyCantReach();
+                    if (reach != null) { Say(reach); return; }
+                    if (t.Landed.Count == 0) { Say($"Nothing is under the {t.Label}."); return; }
+                    if (!DriverFits(dk, t, out var why)) { Say(why); return; }
+                    if (LiveAt(t) && !Insulated) { Zap($"Your screwdriver's bare shank touched the live {t.Label}."); return; }
+                    bool torque = dk == DriverKind.Torque;
+                    if (!Work(torque ? WorkAction.Torque : WorkAction.Snug, BoxLive, BoxSlip)) return;
+                    if (t.PushIn)
+                    {
+                        Say($"That wire is pushed into the back-stab hole beside the {t.Label}, not under it: the screw never touches it. Pull it out (empty hand) and wrap it under the screw.");
+                        return;
+                    }
+                    if (torque) t.Torqued = true; else t.Snug = true;
+                    bool lug = b.DeviceOf(t)?.Def.Kind == DeviceKind.Disconnect;
+                    Say(torque ? $"Torqued the {t.Label} to the value on the label."
+                        : lug ? $"Snugged the {t.Label} by feel. The disconnect's label lists a torque value for its lugs (110.14(D)): use the torque screwdriver."
+                        : $"Tightened the {t.Label}: the wire is snug under the screw.");
+                    return;
+                }
+                case Conductor c:
+                    Say(c.LandedOn == null ? "That wire's end is loose. Land it with an empty hand first, then tighten its screw." : "Click the screw itself to tighten it.");
+                    return;
+            }
+        }
+
+        void BoxRemovePlate()
+        {
+            var b = job.Box;
+            if (b.Place == BoxPlace.Disconnect && b.New != null) { ToggleDisconnectCover(); return; }
+            var why = b.WhyCantRemovePlate();
+            if (why != null) { Say(why); return; }
+            if (!Work(WorkAction.Snug, BoxLive, BoxSlip)) return;
+            b.PlateOn = false;
+            bucketDirty = true;
+            if (b.Place == BoxPlace.Disconnect)
+            {
+                Say($"You took the junction box's cover off: {b.Splices.Count} wire nuts inside, joining the cable from the panel to the water heater's whip.");
+                return;
+            }
+            if (b.NewPlateId != null)
+            {
+                string id = b.NewPlateId;
+                b.NewPlateId = null;
+                var pk = pickups.FirstOrDefault(x => x.Kind == HeldKind.Plate && x.StockId == id && x.Consumed);
+                if (pk != null) pk.Consumed = false;
+                Say("You took your new plate back off. It's by your bucket.");
+                return;
+            }
+            oldPlateOff = true;
+            var d = b.Current;
+            Say($"You backed out the plate screw and set the old {b.OldPlate} plate by your bucket." + (d != null && d.InBox ? $" Next: a screwdriver on the mounting screws pulls the {d.Def.Short} out." : ""));
+        }
+
+        void BoxMountOrPull(BoxDevice d)
+        {
+            var b = job.Box;
+            if (d == null) { Say(DeviceBlocker() ?? "There's no device here."); return; }
+            if (d.Def.Kind == DeviceKind.Disconnect) { Say("The disconnect is screwed to the wall. Land the wires on its lugs, torque them, then close its cover."); return; }
+            if (d.InBox)
+            {
+                var why = b.WhyCantPullOut(d);
+                if (why != null) { Say(why); return; }
+                if (!Work(WorkAction.Snug, BoxLive, BoxSlip)) return;
+                d.InBox = false;
+                Say($"You backed out the two mounting screws and pulled the {d.Name} out of the box on its wires.");
+            }
+            else
+            {
+                var why = b.WhyCantMount(d);
+                if (why != null) { Say(why); return; }
+                if (!Work(WorkAction.Snug, BoxLive, BoxSlip)) return;
+                d.InBox = true;
+                workingSplice = null;
+                Say($"You folded the wires in behind it and screwed the {d.Name} to the box." + (b.PlateOn ? "" : " Now put a plate on."));
+            }
+        }
+
+        void BoxRemoveDevice(BoxDevice d)
+        {
+            var b = job.Box;
+            if (d == null) return;
+            if (d.Def.Kind == DeviceKind.Disconnect) { Say("The disconnect stays on the wall."); return; }
+            if (d.InBox) { Say($"The {d.Name} is screwed into the box. A screwdriver on its mounting screws pulls it out."); return; }
+            if (d == b.Old)
+            {
+                var why = b.WhyCantRemoveOld();
+                if (why != null) { Say(why); return; }
+                b.Old = null;
+                removedOld = Devices.Get(d.Def.Id).Short;
+                bucketDirty = true;
+                Say($"You set the old {d.Def.Short} aside. It goes in the trash on your way out.");
+            }
+            else
+            {
+                var why = b.WhyCantRemoveNew();
+                if (why != null) { Say(why); return; }
+                b.New = null;
+                ReturnDevicePickup(d.Def);
+                bucketDirty = true;
+                Say($"You put the new {d.Def.Short} back by your bucket.");
+            }
+        }
+
+        void BoxPlaceDevice()
+        {
+            var b = job.Box;
+            var def = heldItem.Device;
+            var why = b.WhyCantPlaceNew(def);
+            if (why != null) { Say(why); return; }
+            if (!Work(WorkAction.Test)) return;
+            var d = b.New = BoxDevice.Create(def, "n");
+            heldItem.Consumed = true;
+            heldItem = null;
+            if (def.Kind == DeviceKind.Disconnect)
+            {
+                d.InBox = true;   // screwed to the wall where the junction box was
+                d.On = false;     // it comes out of the carton OFF
+                Say("You took the empty junction box off the wall and screwed the 30 A disconnect up in its place, handle OFF, cover open. The cable from the panel comes in the back, the whip to the water heater out the bottom. Land the panel's wires on LINE (L1, L2), the whip on LOAD (T1, T2), both grounds on the ground bar, and torque the lugs.");
+            }
+            else Say($"Your new {def.Short} is out in front of the box, ready for its wires." +
+                     (def.Protective ? " A yellow sticker covers its LOAD screws: those feed the outlets past it. The supply from the panel goes on LINE." : ""));
+        }
+
+        void BoxPutPlate()
+        {
+            var b = job.Box;
+            if (b.Place == BoxPlace.Disconnect) { Say("The disconnect closes with its own cover: empty hand on it."); return; }
+            string id = heldItem.StockId;   // null: the old plate
+            var why = b.WhyCantPlate(id);
+            if (why != null) { Say(why); return; }
+            if (!Work(WorkAction.Snug, BoxLive, BoxSlip)) return;
+            b.PlateOn = true;
+            if (id == null) oldPlateOff = false; else b.NewPlateId = id;
+            heldItem.Consumed = true;
+            heldItem = null;
+            bucketDirty = true;
+            Say("Plate on and screwed down. " + (BoxCircuitOn ? "Check that it works." : "Turn the power back on and check that it works."));
+        }
+
+        void BoxSplice(object target, bool lever)
+        {
+            var b = job.Box;
+            var reach = b.WhyCantReach();
+            if (reach != null) { Say(reach); return; }
+            string what = lever ? "lever connector" : "wire nut";
+            if (target is Terminal st && st.IsSplice)
+            {
+                if (st.Lever != lever) { Say(lever ? "That's a wire nut: hold wire nuts to add to it, or untwist it with an empty hand." : "That's a lever connector: hold lever connectors to add to it."); return; }
+                workingSplice = st;
+                Say($"Adding to that {what}: click the wire ends that go in it.");
+                return;
+            }
+            if (target is Terminal dt) target = dt.Landed.LastOrDefault();
+            if (!(target is Conductor w)) { Say($"Click the bare end of each wire to join: every click pushes one into the {what}."); return; }
+            if (w.LandedOn != null)
+            {
+                if (w.LandedOn.IsSplice && w.LandedOn.Lever == lever) { workingSplice = w.LandedOn; Say($"Adding to that {what}: click the wire ends that go in it."); return; }
+                Say($"The {BoxWireName(w)} is {(w.LandedOn.IsSplice ? "in another connector" : "on the " + w.LandedOn.Label)}. Take it out with an empty hand first.");
+                return;
+            }
+            if (workingSplice != null && (!b.Splices.Contains(workingSplice) || workingSplice.Lever != lever || workingSplice.Landed.Count >= workingSplice.Ports))
+                workingSplice = null;
+            if (workingSplice == null)
+            {
+                string stock = lever ? "lever" : "wirenut";
+                int inUse = mySplices.Count(s => s.Lever == lever && b.Splices.Contains(s));
+                if (profile.Truck.Count(stock) <= inUse) { Say($"You're out of {(lever ? "lever connectors" : "wire nuts")}. Get more at the supply house."); return; }
+                if (!Work(WorkAction.LandWire, BoxLive, BoxSlip)) return;
+                workingSplice = b.Splice(job, lever, w);
+                mySplices.Add(workingSplice);
+                Say(lever ? $"Lifted a lever on a new connector, pushed the {BoxWireName(w)} in and snapped it down. Click the wires that join it (3 ports)."
+                          : $"Started a wire nut on the {BoxWireName(w)}. Click the wires that join it (up to 4). A wire nut on one wire alone caps it.");
+                return;
+            }
+            var why = b.WhyCantLand(w, workingSplice);
+            if (why != null) { Say(why); return; }
+            if (!Work(WorkAction.LandWire, BoxLive, BoxSlip)) return;
+            job.Land(w, workingSplice);
+            Say(lever ? $"Pushed the {BoxWireName(w)} into the lever connector ({workingSplice.Landed.Count} of 3)."
+                      : $"Twisted the {BoxWireName(w)} into the wire nut ({workingSplice.Landed.Count} wires).");
+        }
+
+        void BoxTape(object target)
+        {
+            var w = target as Conductor;
+            if (target is Terminal t) w = t.Landed.FirstOrDefault(x => x.IsWhite);
+            if (w == null) { Say("Click the white wire (or the screw it's on) to wrap it with black tape."); return; }
+            if (!w.IsWhite) { Say("Tape is for re-marking a white wire used as a hot. This one doesn't need it."); return; }
+            if (w.Reidentified) { w.Reidentified = false; Say("Peeled the black tape off the white wire."); return; }
+            if (!Work(WorkAction.Test)) return;
+            w.Reidentified = true;
+            Say("Wrapped black tape around the white wire: it's marked as a hot now (200.7(C)(1)).");
+        }
+
+        void BoxUseDevice(BoxDevice d)
+        {
+            if (d == null) { Say(DeviceBlocker() ?? "There's nothing in the box."); return; }
+            switch (d.Def.Kind)
+            {
+                case DeviceKind.Gfci:
+                case DeviceKind.AfciReceptacle:
+                    PressBoxGfci(d);
+                    break;
+                case DeviceKind.Switch:
+                case DeviceKind.Dimmer:
+                    d.On = !d.On;
+                    MarkPowerDirty();
+                    Say(d.On ? $"Click: the {d.Name} is on." : $"Click: the {d.Name} is off.");
+                    break;
+                case DeviceKind.Disconnect:
+                    FlipDisconnect(d);
+                    break;
+                default:
+                    Say($"The {d.Name}. Test it with your meter (the probes go in its slots) or your pen.");
+                    break;
+            }
+        }
+
+        void PressBoxGfci(BoxDevice d)
+        {
+            var g = Power;
+            string noun = BoxDevice.Noun(d.Def);
+            if (d.Tripped)
+            {
+                if (!BoxCheck.CanReset(g, d))
+                {
+                    double onLoad = g.Volts(Grid.NodeOf(d.T("OH")), Grid.NodeOf(d.T("ON")));
+                    Say($"You press RESET, but it won't latch: there's no power on its LINE terminals." + (onLoad > 90 && MeterHints ? " (Your meter would find 120 V on its LOAD screws.)" : ""));
+                    return;
+                }
+                d.Tripped = false;
+                MarkPowerDirty();
+                if (d == job.Box.New && gfciTestArmed) gfciTested = true;
+                Say($"Click. RESET latched: the {noun}'s face is live" + (job.Box.ProtectDownstream && job.Box.Load != null ? ", and so is everything on its LOAD side." : ".") + (d == job.Box.New && !gfciTested ? " Now press TEST to make sure it trips." : ""));
+                return;
+            }
+            if (d.WornOut) { Say($"You press TEST and... nothing. The old {noun} doesn't trip anymore: that's why it's coming out."); return; }
+            if (!Work(WorkAction.Test)) return;
+            d.Tripped = true;
+            MarkPowerDirty();
+            if (d == job.Box.New && BoxCheck.CanReset(g, d)) gfciTestArmed = true;
+            Say($"TEST: the {noun} clicks off" + (job.Box.ProtectDownstream && job.Box.Load != null ? " and the outlets past it go dead too" : "") + ". Press RESET to bring it back.");
+        }
+
+        void SetDimmer(BoxDevice d)
+        {
+            if (d == null || d.Def.Kind != DeviceKind.Dimmer) return;
+            d.Level = d.Level > 0.9 ? 0.66 : d.Level > 0.5 ? 0.33 : d.Level > 0.2 ? 0.1 : 1.0;
+            MarkPowerDirty();
+            Say($"Slid the dimmer to {d.Level * 100:0}%.");
+        }
+
+        void FlipDisconnect(BoxDevice d)
+        {
+            if (d == null || d.Def.Kind != DeviceKind.Disconnect) return;
+            d.On = !d.On;
+            MarkPowerDirty();
+            Say(d.On ? "Disconnect handle ON." + (BoxCheck.Downstream(Power, job) > 200 ? " The water heater's element has 240 V." : "")
+                     : "Disconnect handle OFF: the water heater side is dead. The plumber can hang a lock on it.");
+        }
+
+        void ToggleDisconnectCover()
+        {
+            var b = job.Box;
+            var d = b.New;
+            if (d == null || d.Def.Kind != DeviceKind.Disconnect) { Say("The junction box's cover needs a screwdriver."); return; }
+            if (b.PlateOn)
+            {
+                if (d.On) { Say("The cover won't open with the handle ON: its interlock holds it shut. Turn the handle OFF first."); return; }
+                b.PlateOn = false;
+                Say("You opened the disconnect's cover.");
+                return;
+            }
+            var why = b.WhyCantPlate(null);
+            if (why != null) { Say(why); return; }
+            if (b.LooseEnds.Any()) { Say("A wire's end is still loose in there. Land it before you close the cover."); return; }
+            b.PlateOn = true;
+            Say("You closed the disconnect's cover." + (d.On ? "" : " Turn the handle ON when you're ready."));
+        }
+
+        // ---- pigtails (buttons in the left panel) ----
+
+        void CutPigtail(string color)
+        {
+            var b = job.Box;
+            var reach = b.WhyCantReach();
+            if (reach != null) { Say(reach); return; }
+            if (heldItem != null) PutBack();
+            var (a, _) = b.AddPigtail(color);
+            held = a;
+            Say($"Cut a 6 in {color} pigtail from the scrap {b.AwgOf(a)} AWG on your truck and stripped both ends. You're holding one end: land it on a screw or push it into a connector.");
+            RebuildBoxRig();
+        }
+
+        void TossPigtails()
+        {
+            var b = job.Box;
+            int n = 0;
+            foreach (var p in b.Pigtails.Where(p => p.Id.EndsWith(".A")).ToList())
+                if (held != p && held != p.Mate && b.TossPigtail(p)) n++;
+            Say(n > 0 ? $"Tossed {n} loose pigtail{(n > 1 ? "s" : "")} in your scrap bucket." : "No pigtail is loose at both ends.");
+            RebuildBoxRig();
+        }
+
+        // ================= the job's flow =================
+
+        BreakerSlot BoxSlot => job.Box != null ? job.Panel.Circuits[job.Box.Circuit].Slot : null;
+        bool BoxCircuitOn => powered && BoxSlot != null && StateOf(BoxSlot) == LeverState.On;
+
+        int boxNwVersion = -1;
+        List<string> boxNwCache;
+
+        List<string> BoxNotWorking()
+        {
+            var g = Power;
+            if (boxNwCache == null || boxNwVersion != powerVersion)
+            {
+                boxNwCache = BoxCheck.NotWorking(job, g, BoxCircuitOn);
+                boxNwVersion = powerVersion;
+            }
+            return boxNwCache;
+        }
+
+        string RoomName(string room) => room.Contains("'") ? room : room.ToLowerInvariant();
+
+        /// <summary>The next thing to do on a device job, or null when you can finish.</summary>
+        string DeviceBlocker()
+        {
+            if (lastPayout != null) return "You've been paid for this job. Pick the next work order.";
+            var b = job.Box;
+            string want = BoxCheck.Noun(b.Want);
+            string room = RoomName(b.Room);
+            bool Fits(DeviceDef d) => b.Want switch
+            {
+                DeviceKind.Receptacle => d.IsReceptacle,
+                DeviceKind.Gfci => d.Kind == DeviceKind.Gfci,
+                DeviceKind.Dimmer => d.Kind == DeviceKind.Dimmer,
+                _ => d.Kind == b.Want,
+            };
+            bool onHand = tableDevices.Select(Devices.Get).Any(d => d != null && Fits(d));
+            if (b.New == null)
+            {
+                if (b.Place == BoxPlace.Disconnect)
+                {
+                    if (!onHand) return "Bring the 30 A disconnect in from your van: it goes by your bucket beside the water heater. (No disconnect on the truck? Order one at the supply house.)";
+                    if (b.PlateOn) return "Take the cover off the junction box above the water heater: a screwdriver on its screws.";
+                    if (b.Splices.Count > 0) return "Untwist the wire nuts (empty hand on each) so the wires are free.";
+                    return "Pick up the disconnect by your bucket and click the junction box to hang it there.";
+                }
+                if (!onHand) return $"Bring a new {want} in from your van (walk out to it, or Look at: Van) and put it in your bucket by the box.";
+                if (b.PlateOn) return $"Take the plate off the {(b.Place == BoxPlace.Switch ? "light switch" : want)} in the {room}: a screwdriver on its screw (Look at: Box takes you there).";
+                if (b.Old != null && b.Old.InBox) return $"Pull the old {BoxDevice.Noun(b.Old.Def)} out of the box: a screwdriver on its mounting screws.";
+                return $"Pick up the new {want} from your bucket and click the box.";
+            }
+            var d = b.New;
+            if (b.Old != null)
+                return b.Old.Wires.Any() ? $"Move the wires from the old {BoxDevice.Noun(b.Old.Def)} to the new one: empty hand on a wire, then a screw, and tighten each screw with a screwdriver."
+                                         : $"Set the old {BoxDevice.Noun(b.Old.Def)} aside: empty hand on it.";
+            if (d.Def.Kind == DeviceKind.Disconnect)
+            {
+                if (b.LooseEnds.Any()) return "Land every wire in the disconnect: the panel's black and taped white on L1 and L2, the whip's black and red on T1 and T2, both grounds on the ground bar.";
+                if (!b.PlateOn) return "Close the disconnect's cover (empty hand on it).";
+            }
+            else
+            {
+                if (!d.InBox) return b.LooseEnds.Any() ? "Every wire end has to be landed, spliced or capped. Then a screwdriver on the mounting screws folds the wires in and screws the device to the box."
+                                                       : "Fold the wires in and screw the device to the box: a screwdriver on its mounting screws.";
+                if (!b.PlateOn) return b.WhyCantPlate(null) == null ? "Put the plate back on: the old one by your bucket fits." : $"Put a plate on: the {d.Def.PlateStyle} kind, from your bucket (bring one in from the van).";
+            }
+            if (!BoxCircuitOn) return powered ? $"Turn the \"{BoxSlot.ExistingLabel}\" breaker (space {BoxSlot.Index}) back ON." : "Turn the main breaker back ON.";
+            var nw = BoxNotWorking();
+            if (nw.Count > 0) return nw[0];
+            if (d.Def.Protective && !gfciTested) return $"Press TEST on the new {BoxDevice.Noun(d.Def)} (empty hand), then RESET, to make sure it trips and resets.";
+            if (!approved)
+                return lastReport != null && !lastReport.Passed && !lastReportIsSelfCheck
+                    ? "Fix the inspector's red tags (read them on the right) and call the inspector again (I)."
+                    : "It works. Call the inspector (press I) to check your work.";
+            return null;
+        }
+
+        /// <summary>The "To get paid" lines for a device job (right panel and walking HUD).</summary>
+        void DrawDeviceChecklist()
+        {
+            var b = job.Box;
+            var d = b.New;
+            bool inPlace = d != null && b.Old == null && (d.InBox || d.Def.Kind == DeviceKind.Disconnect) && b.PlateOn && !b.LooseEnds.Any();
+            bool works = inPlace && BoxCircuitOn && BoxNotWorking().Count == 0;
+            GUILayout.Label((inPlace ? "[x] " : "[  ] ") + $"New {BoxCheck.Noun(b.Want)} in and closed up", inPlace ? good : small);
+            GUILayout.Label((works ? "[x] " : "[  ] ") + "Power back on and it works", works ? good : small);
+            if (d != null && d.Def.Protective) GUILayout.Label((gfciTested ? "[x] " : "[  ] ") + "Tested: TEST trips it, RESET brings it back", gfciTested ? good : small);
+            GUILayout.Label((approved ? "[x] " : "[  ] ") + "Inspector signed off", approved ? good : small);
+        }
+
+        /// <summary>Everything about the box the inspector cares about, for spotting changes after a sign-off.</summary>
+        string BoxFingerprint()
+        {
+            var b = job.Box;
+            if (b == null) return "";
+            var sb = new System.Text.StringBuilder();
+            sb.Append(b.New?.Def.Id).Append(b.New?.InBox).Append(b.Old != null).Append(b.PlateOn).Append(b.NewPlateId).Append('|');
+            foreach (var w in b.Wires)
+            {
+                var t = w.LandedOn;
+                sb.Append(w.Id).Append(':').Append(t?.Id).Append(t != null && t.Torqued ? "T" : t != null && t.Snug ? "S" : "").Append(t != null && t.PushIn ? "P" : "")
+                  .Append(w.Reidentified ? "R" : "").Append(';');
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>What's in your bucket, for the left panel.</summary>
+        string BucketSummary()
+        {
+            var parts = new List<string>();
+            foreach (var g in tableDevices.GroupBy(x => x))
+            {
+                string name = Devices.IsPlate(g.Key) ? (Devices.PlateStyleOf(g.Key) == "decora" ? "Decora plate" : "duplex plate") : Devices.Get(g.Key)?.Short ?? g.Key;
+                parts.Add(g.Count() > 1 ? $"{g.Count()} x {name}" : name);
+            }
+            foreach (var id in tableBags) parts.Add(id == "wirenut" ? "wire nuts" : id == "lever" ? "lever connectors" : SupplyHouse.Get(id)?.Name ?? id);
+            return string.Join(", ", parts);
+        }
+
+        const string BoxHowTo =
+            "The box is out in the house (Look at: Box walks you there). Press V beside it to get up close; V again to walk. Its circuit is live until you turn the breaker off at the panel: insulated screwdrivers keep a slip from zapping you.\n" +
+            "Screwdriver: on the plate's screw takes the plate off; on the mounting screws pulls the device out of the box, or screws it back in; on a terminal screw tightens it. Use the torque screwdriver on a disconnect's lugs.\n" +
+            "Empty hand: click a wire's end to take it off its screw (or out of a back-stab hole or a lever connector), then click a screw to wrap it under. Click the old device to set it aside once its wires are off.\n" +
+            "From your bucket: a device or a plate goes on the box. Lever connectors or wire nuts: click the wire ends to join (a nut on one wire caps it). The buttons on the left cut pigtails.\n" +
+            "Receptacle: hot (black) on brass, neutral (white) on silver, ground on green. GFCI: the supply from the panel goes on LINE, and LOAD feeds the outlets past it. Press TEST, then RESET, before you finish.\n" +
+            "Your meter or pen reads the box live: a receptacle's slots, any screw or wire end. Then breaker on, check it works, call the inspector (I) and finish (F).";
+
+        /// <summary>The left panel's box section: what's in the box, and pigtails.</summary>
+        void DrawBoxPanel()
+        {
+            var b = job.Box;
+            GUILayout.Space(6);
+            GUILayout.Label("<b>The box</b>" + (b.Place == BoxPlace.Disconnect ? " (above the water heater)" : $" ({RoomName(b.Room)})"), wrap);
+            var d = b.Current;
+            string inside = b.Place == BoxPlace.Disconnect && b.New == null ? $"Junction box, {b.Splices.Count} wire nut splices" + (b.PlateOn ? ", cover on." : ", cover off.")
+                : d == null ? "Empty: nothing mounted." : $"{Cap(d.Name)}{(d.InBox || d.Def.Kind == DeviceKind.Disconnect ? ", mounted" : ", pulled out")}{(b.PlateOn ? (d.Def.Kind == DeviceKind.Disconnect ? ", cover closed." : ", plate on.") : (d.Def.Kind == DeviceKind.Disconnect ? ", cover open." : ", plate off."))}";
+            if (b.Old != null && b.New != null) inside += $" The old {b.Old.Def.Short} is out here too.";
+            GUILayout.Label(inside, small);
+            if (b.WhyCantReach() == null)
+            {
+                GUILayout.Label("Cut a pigtail from scrap wire:", small);
+                GUILayout.BeginHorizontal();
+                if (GUILayout.Button("Black")) CutPigtail("black");
+                if (GUILayout.Button("White")) CutPigtail("white");
+                if (GUILayout.Button(b.Place == BoxPlace.Disconnect ? "Green" : "Bare")) CutPigtail(b.Place == BoxPlace.Disconnect ? "green" : "bare");
+                GUILayout.EndHorizontal();
+                if (b.Pigtails.Any(p => p.LandedOn == null && p.Mate.LandedOn == null && held != p && held != p.Mate) && GUILayout.Button("Toss loose pigtails")) TossPigtails();
+            }
+        }
+    }
+}

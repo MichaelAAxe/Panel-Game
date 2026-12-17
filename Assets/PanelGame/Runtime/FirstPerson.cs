@@ -215,9 +215,16 @@ namespace PanelGame
 
         void ToggleWalk()
         {
-            if (walkMode && !InGarage) { Say("The inspect view is for close work at the panel. Walk back to the garage first, or use \"Look at panel\"."); return; }
+            // standing at the job's box: the close-up camera goes there instead
+            if (walkMode && NearBox) { EnterBoxView(); return; }
+            if (walkMode && !InGarage)
+            {
+                Say(job.Box != null ? "The inspect view is for close work at the panel or at the box you're working on. Walk up to the box (or use Look at: Box) and press V, or walk back to the garage."
+                                    : "The inspect view is for close work at the panel. Walk back to the garage first, or use \"Look at panel\".");
+                return;
+            }
             walkMode = !walkMode;
-            if (walkMode) { cam.fieldOfView = fpFov; Say("Walking. WASD to move, mouse to look, Tab for the menus."); }
+            if (walkMode) { boxView = false; cam.fieldOfView = fpFov; Say("Walking. WASD to move, mouse to look, Tab for the menus."); }
             else
             {
                 cam.fieldOfView = 52f;
@@ -266,10 +273,12 @@ namespace PanelGame
             string next = FinishBlocker();
             float nextH = next == null ? 22f : warn.CalcHeight(new GUIContent("Next: " + next), 284f);
             float titleH = small.CalcHeight(new GUIContent(job.Title.Replace("Work order: ", "")), 284f);
-            GUILayout.BeginArea(new Rect(vw - 312, 10, 300, 34 + titleH + 3 * 22 + nextH), GUI.skin.box);
+            int lines = job.IsDeviceJob && job.Box.New != null && job.Box.New.Def.Protective ? 4 : 3;
+            GUILayout.BeginArea(new Rect(vw - 312, 10, 300, 34 + titleH + lines * 22 + nextH), GUI.skin.box);
             bool ran = lastPower != null && lastPower.Satisfied;
             GUILayout.Label("<b>" + job.Title.Replace("Work order: ", "") + "</b>", small);
             if (job.IsRepair) DrawRepairChecklist();
+            else if (job.IsDeviceJob) DrawDeviceChecklist();
             else
             {
                 GUILayout.Label((approved ? "[x] " : "[  ] ") + "Inspector signed off", approved ? good : small);
@@ -286,7 +295,7 @@ namespace PanelGame
             string belt = string.Join("  ", tools.Select((p, i) => $"{i + 1} {p.Label}"));
             GUI.Label(new Rect(12, 900 - 58, vw - 24, 22), "Belt: " + belt, small);
             GUI.Label(new Rect(12, 900 - 34, vw - 24, 22),
-                "WASD move  Shift run  Mouse look  LMB/E use  RMB/Q put back  Tab menus  V inspect view  M meter volts/ohms  I inspector  T truck  B Buzz  C career  " + (CanFinish ? "F FINISH JOB" : "F finish job"), small);
+                "WASD move  Shift run  Mouse look  LMB/E use  RMB/Q put back  Tab menus  " + (NearBox ? "V UP CLOSE AT THE BOX" : "V inspect view") + "  M meter volts/ohms  I inspector  T truck  B Buzz  C career  " + (CanFinish ? "F FINISH JOB" : "F finish job"), small);
             var ver = new GUIStyle(small) { alignment = TextAnchor.LowerRight };
             ver.normal.textColor = new Color(1f, 1f, 1f, 0.45f);
             GUI.Label(new Rect(vw - 312, 900 - 20, 300, 18), GameVersion.Title, ver);

@@ -112,6 +112,15 @@ namespace PanelGame
         float RoomSupply(string room)
         {
             if (job == null || job.Panel.Circuits.Count == 0) return 1f;
+            var b = job.Box;
+            if (b != null && b.LightCable != null && b.Room == room)
+            {
+                // the switch (or dimmer) you're working on runs this light now: its own fixture, through whatever is in the box
+                float lf = (float)(BoxCheck.LightVolts(Power, job) / 120.0);
+                var sw = b.Current;
+                float level = sw != null && sw.Def.Kind == DeviceKind.Dimmer && sw.On ? (float)sw.Level : 1f;
+                return lf * lf * level;
+            }
             int k = job.Panel.Circuits.FindIndex(c => c.LightRooms.Contains(room));
             if (k < 0) return 1f;
             var c0 = job.Panel.Circuits[k];
@@ -158,6 +167,7 @@ namespace PanelGame
                 foreach (var r in rooms)
                     if (r.Contains(p.x, p.z)) { dark = RoomSupply(r.Name) < 0.15f; break; }
             }
+            else if (boxView && boxRoom != null) dark = RoomSupply(boxRoom.Name) < 0.15f || !boxRoom.On;
             bool on = level != Level.Main || dark;
             if (flashlight.enabled != on) flashlight.enabled = on;
             int mask = level != Level.Main ? (1 << AtticLayer) | (1 << CrawlLayer) : HouseLayers;
@@ -269,6 +279,7 @@ namespace PanelGame
 
         Probe redProbe, blackProbe;
         ReceptacleRef meterOutlet;      // the meter's probes are in a receptacle: three readings
+        BoxDevice meterOnBox;           // the meter's probes are in the slots of the receptacle in the job's box
         bool meterOnDevice;             // the meter is on the new circuit's device
         string[] clampTags;
         string clampName;
@@ -289,7 +300,7 @@ namespace PanelGame
 
         void ResetMeters()
         {
-            redProbe = blackProbe = null; meterOutlet = null; meterOnDevice = false; clampTags = null; clampName = null;
+            redProbe = blackProbe = null; meterOutlet = null; meterOnBox = null; meterOnDevice = false; clampTags = null; clampName = null;
             if (redMarker != null) Destroy(redMarker);
             if (blackMarker != null) Destroy(blackMarker);
             redMarker = blackMarker = null;
@@ -303,6 +314,10 @@ namespace PanelGame
             {
                 case Terminal t:
                     p = new Probe { Node = Grid.NodeOf(t), Name = TerminalName(t) };
+                    return true;
+                case Conductor bc when IsBoxWire(bc):
+                    p = new Probe { Node = Grid.BoxNode(bc), Name = BoxWireName(bc), WireTag = BoxWireTag(bc),
+                                    Across = bc.LandedOn != null ? Grid.NodeOf(bc.LandedOn) : null };
                     return true;
                 case Conductor c when job.CableRun && !job.IsRepair:
                     p = new Probe { Node = Grid.NewEnd(c), Name = $"your {c.Color} wire", WireTag = "wire:" + Grid.NewEnd(c),
@@ -329,7 +344,8 @@ namespace PanelGame
         }
 
         static string TerminalName(Terminal t) =>
-            t.Id == "NL" ? "main neutral lug"
+            t.Label != null ? t.Label
+            : t.Id == "NL" ? "main neutral lug"
             : t.Kind == TerminalKind.BreakerLug ? $"breaker terminal in space {t.Id.Substring(1)}"
             : t.Kind == TerminalKind.NeutralBar ? $"neutral bar terminal {t.Id}" : $"ground bar terminal {t.Id}";
 
@@ -353,6 +369,20 @@ namespace PanelGame
                 Work(WorkAction.Test);
                 NoteOutletDiagnosis(rr);
                 Say($"Probes in the {ReceptacleName(rr)}. Read the meter at the top of the screen.");
+                return;
+            }
+            if (target is BoxPart bp)
+            {
+                var bd = bp.Device ?? job.Box?.Current;
+                if ((bp.What == "face" || bp.What == "plate") && bd != null && bd.Def.IsReceptacle)
+                {
+                    ResetMeters();
+                    meterOnBox = bd;
+                    Work(WorkAction.Test);
+                    Say($"Probes in the {bd.Name}'s slots. Read the meter at the top of the screen.");
+                    return;
+                }
+                Say("Put the probes on a screw or a wire's end (take the cover off first), or in a receptacle's slots.");
                 return;
             }
             if (target as string == "device" || target as string == "charger")
@@ -405,6 +435,7 @@ namespace PanelGame
             switch (target)
             {
                 case ExistingWire w: tags = new[] { "wire:" + Grid.WireEnd(w.Circuit, w.Which) }; name = w.Name; break;
+                case Conductor bc when IsBoxWire(bc): tags = new[] { BoxWireTag(bc) }; name = "the " + BoxWireName(bc); break;
                 case Conductor c when job.CableRun && !job.IsRepair: tags = new[] { "wire:" + Grid.NewEnd(c) }; name = $"your {c.Color} wire"; break;
                 case ProbePoint p when p.Tag != null: tags = new[] { p.Tag }; name = p.Name; break;
                 case string s when s == "knockout" && job.CableRun && !job.IsRepair:
@@ -438,11 +469,24 @@ namespace PanelGame
                 what = "the receptacle's hot slot";
             }
             else if (target as string == "device" || target as string == "charger") { node = Grid.NewFar(job.ActiveHot ?? job.Cable.Hot); what = $"the {job.Device}'s hot terminal"; }
+            else if (target is BoxPart bp)
+            {
+                var bd = bp.Device ?? job.Box?.Current;
+                if (bd == null || bp.What == "box" || bp.What == "jbox" || bp.What == "mount") { Say("Hold the pen against a wire, a screw or a receptacle's slot."); return; }
+                if (bd.Def.IsReceptacle) { node = Grid.FaceNodes(bd).h; what = $"the {bd.Name}'s hot slot"; }
+                else
+                {
+                    // a switch or a disconnect: the pen picks up whichever of its hot terminals is live
+                    var g0 = Power;
+                    node = bd.Terminals.Where(t => t.Kind == TerminalKind.DeviceHot).Select(Grid.NodeOf).OrderByDescending(x => System.Math.Abs(g0.V(x))).First();
+                    what = "the " + bd.Name;
+                }
+            }
             else if (ProbeOf(target, out var p))
             {
                 node = p.Node; what = "the " + p.Name;
                 groundedConductor = target is ExistingWire w ? w.Which == "N" || w.Which == "G"
-                    : target is Terminal t ? t.Kind != TerminalKind.BreakerLug
+                    : target is Terminal t ? t.Kind == TerminalKind.NeutralBar || t.Kind == TerminalKind.GroundBar || t.Kind == TerminalKind.DeviceNeutral || t.Kind == TerminalKind.DeviceGround
                     : target is Conductor cd ? cd.Role != ConductorRole.Hot
                     : target is ProbePoint pp && (pp.Node == Grid.FeederNeutral || pp.Node == Grid.FeederGround || pp.Node == Grid.Can);
             }
@@ -523,6 +567,13 @@ namespace PanelGame
                 if (meterMode == MeterMode.Ohms && hn > 2) return (title, "VOLTAGE PRESENT. Switch to volts (M), or kill the power before you measure ohms.", null);
                 return (title, $"{ReceptacleName(meterOutlet)}:   H-N {Fv(hn)}    H-G {Fv(hg)}    N-G {Fv(ng)}",
                     MeterHints ? Diagnose.Receptacle(hn, hg, ng) : null);
+            }
+            if (meterOnBox != null && job.Box != null && job.Box.Devices.Contains(meterOnBox))
+            {
+                var (fh, fn, fg) = Grid.FaceNodes(meterOnBox);
+                double hn = g.Volts(fh, fn), hg = g.Volts(fh, fg), ng = g.Volts(fn, fg);
+                if (meterMode == MeterMode.Ohms && System.Math.Max(hn, System.Math.Max(hg, ng)) > 2) return (title, "VOLTAGE PRESENT. Switch to volts (M), or kill the power before you measure ohms.", null);
+                return (title, $"{Cap(meterOnBox.Name)}:   H-N {Fv(hn)}    H-G {Fv(hg)}    N-G {Fv(ng)}", MeterHints ? Diagnose.Receptacle(hn, hg, ng) : null);
             }
             if (meterOnDevice)
             {

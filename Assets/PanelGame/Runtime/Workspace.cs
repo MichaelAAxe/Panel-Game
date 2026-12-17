@@ -7,7 +7,7 @@ using UnityEngine;
 
 namespace PanelGame
 {
-    public enum HeldKind { None, Breaker, Cable, Connector, Driver, Pen, Meter, Tape, Clamp, WireNut }
+    public enum HeldKind { None, Breaker, Cable, Connector, Driver, Pen, Meter, Tape, Clamp, WireNut, Device, Plate, Lever }
 
     public enum DriverKind { Flat14, Flat316, Square2, Phillips2, Torque }
 
@@ -25,7 +25,9 @@ namespace PanelGame
         public GameObject Go;
         public Vector3 LabelOffset;
         public string Label;
-        public bool Consumed;   // a breaker that is now in the panel
+        public bool Consumed;   // a breaker that is now in the panel (or a device or plate now on the wall)
+        public DeviceDef Device; // a receptacle, switch, GFCI or disconnect in your bucket
+        public string StockId;   // truck stock id for a device, plate or lever connectors (null: the old one off the wall)
     }
 
     public sealed partial class GameController
@@ -90,6 +92,9 @@ namespace PanelGame
             }
             tableItems = new GameObject("Table items").transform;
             tableItems.SetParent(root, false);
+            // a job at a wall box: what you carried in sits in a bucket by the box instead (BoxWork.cs). On a service call
+            // your bucket shows up once you've opened the box up (it's where the plate goes)
+            if (job.Box != null && (job.IsDeviceJob || oldPlateOff)) { BuildBucketItems(); return; }
             var c = TableCenter;
 
             // breakers face up along the front of the table; labels alternate height so neighbors don't overlap
@@ -426,9 +431,14 @@ namespace PanelGame
             heldItem = p;
             p.Go.SetActive(false);
             if (p.Kind == HeldKind.Meter || p.Kind == HeldKind.Clamp) ResetMeters();
+            bool box = job.Box != null;
             Say($"Picked up: {p.Name}. " + (p.Kind == HeldKind.Meter ? "Click a point for the red probe, then another for the black, or click a receptacle. M switches volts and ohms. "
                 : p.Kind == HeldKind.Clamp ? "Click a conductor to close the jaws around it. " : p.Kind == HeldKind.Pen ? "Hold it to a wire, a terminal or a receptacle. "
-                : p.Kind == HeldKind.WireNut ? "Click the bare end of a conductor you won't use to twist a nut on it (click again to take it off). " : "") + "Right-click puts it back.");
+                : p.Kind == HeldKind.WireNut && box ? "Click the bare ends of the wires to twist together (one alone gets capped). "
+                : p.Kind == HeldKind.WireNut ? "Click the bare end of a conductor you won't use to twist a nut on it (click again to take it off). "
+                : p.Kind == HeldKind.Lever ? "Click the bare ends of the wires to join: each one goes in a port of a 3-port connector. "
+                : p.Kind == HeldKind.Device ? (p.Device.Kind == DeviceKind.Disconnect ? "Click the junction box over the water heater to hang it there. " : "Click the open box to set it out in front, ready for its wires. ")
+                : p.Kind == HeldKind.Plate ? "Click the box to screw it on (the device has to be screwed in first). " : "") + "Right-click puts it back.");
         }
 
         void PutBack()
@@ -454,6 +464,14 @@ namespace PanelGame
         {
             why = null;
             if (d == DriverKind.Torque) return true; // interchangeable bits
+            if (t.InBox)
+            {
+                // a device's terminal screws take a #2 Phillips, a square or a flat blade; a disconnect's box lugs and its
+                // ground bar are slotted
+                bool slotted = t.Label != null && (t.Label.Contains("lug") || t.Label.Contains("ground bar"));
+                if (slotted && (d == DriverKind.Square2 || d == DriverKind.Phillips2)) { why = "The disconnect's lugs and ground bar screws are slotted. Use a flat blade (or the torque screwdriver)."; return false; }
+                return true;
+            }
             if (t.Kind == TerminalKind.BreakerLug)
             {
                 // breaker load screws are square-drive / slotted combination heads
@@ -478,10 +496,21 @@ namespace PanelGame
             if (snap) { camTarget = target; yaw = y; pitch = p; dist = d; ApplyCamera(); }
         }
 
-        void ViewPanel() { if (walkMode && !InGarage) ResetPlayer(); if (walkMode) FacePoint(new Vector3(0.02f, 0f, 0f)); else SetView(new Vector3(0.02f, 0f, 0f), 0f, 0f, 0.95f); }
-        void ViewTable() { if (walkMode && !InGarage) ResetPlayer(); if (walkMode) FacePoint(TableCenter); else SetView(TableCenter + new Vector3(0, 0.02f, 0), 0f, 50f, 1.0f); }
+        void ViewPanel() { LeaveBoxView(); if (walkMode && !InGarage) ResetPlayer(); if (walkMode) FacePoint(new Vector3(0.02f, 0f, 0f)); else SetView(new Vector3(0.02f, 0f, 0f), 0f, 0f, 0.95f); }
+        void ViewTable() { LeaveBoxView(); if (walkMode && !InGarage) ResetPlayer(); if (walkMode) FacePoint(TableCenter); else SetView(TableCenter + new Vector3(0, 0.02f, 0), 0f, 50f, 1.0f); }
+
+        /// <summary>From the close-up at a box back to walking, where you stand.</summary>
+        void LeaveBoxView()
+        {
+            if (!boxView) return;
+            boxView = false;
+            walkMode = true;
+            cam.fieldOfView = fpFov;
+        }
+
         void ViewBag()
         {
+            LeaveBoxView();
             if (walkMode) { fpPitch = 72f; return; }   // look down at your belt
             SetView(belt.position, 0f, 40f, 0.95f);
         }
@@ -501,7 +530,8 @@ namespace PanelGame
         void ApplyCamera()
         {
             var rot = Quaternion.Euler(pitch, yaw, 0);
-            var pos = ClampToGarage(camTarget + rot * new Vector3(0, 0, -dist));
+            var pos = camTarget + rot * new Vector3(0, 0, -dist);
+            if (!boxView) pos = ClampToGarage(pos);   // up close at a box in the house, the camera is in that room
             cam.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(camTarget - pos));
         }
 
@@ -514,7 +544,7 @@ namespace PanelGame
 
         void Zoom(float delta)
         {
-            distGoal = Mathf.Clamp(distGoal * (1f + delta * 0.04f), 0.22f, 2.0f);
+            distGoal = Mathf.Clamp(distGoal * (1f + delta * 0.04f), boxView ? 0.12f : 0.22f, boxView ? 0.9f : 2.0f);
             if (delta < 0)
             {
                 // drift toward what is under the mouse so small terminals are easy to reach
@@ -533,7 +563,8 @@ namespace PanelGame
                 if (p.Go.activeInHierarchy && p.Label != null)
                 {
                     // materials (breakers, Romex, connectors) get blue labels so they stand out from the tools
-                    bool material = p.Kind == HeldKind.Breaker || p.Kind == HeldKind.Cable || p.Kind == HeldKind.Connector || p.Kind == HeldKind.WireNut;
+                    bool material = p.Kind == HeldKind.Breaker || p.Kind == HeldKind.Cable || p.Kind == HeldKind.Connector || p.Kind == HeldKind.WireNut
+                                    || p.Kind == HeldKind.Device || p.Kind == HeldKind.Plate || p.Kind == HeldKind.Lever;
                     if (material) WorldLabel(p.Go.transform.position + p.LabelOffset, p.Label, materialLabel, 150);
                     else WorldLabel(p.Go.transform.position + p.LabelOffset, p.Label);
                 }

@@ -2,6 +2,26 @@
 
 Each tested build gets a version number. It shows in the game (bottom right while walking, and at the top of "How to play"), and the commit on GitHub starts with it.
 
+## v0.4: device work (Dec 17, 2026)
+
+- Device work orders (about 3 in 10 jobs): replace a worn receptacle (at the end of a run, or in the middle with the outlets past it fed through its screws), put in a GFCI (a bathroom, or the first receptacle on the laundry circuit so it protects the rest of the room), put an LED dimmer on a room's light, and replace the water heater's junction box with a 30 A non-fused disconnect.
+- The box opens up in the house: the job's receptacle or switch is cut into the drywall as a real single-gang box with its plate, the old device, the cables coming in (labeled A and B, but not which one comes from the panel), the grounds twisted together with a pigtail to the green screw, and every screw and wire end clickable. Look at: Box walks you there, and V beside it gets you up close.
+- The work, step by step: a screwdriver takes the plate off and backs out the mounting screws, so the device comes out of the box on its wires. Set the new device out in front, move each wire across (empty hand on a wire, then on a screw), tighten each screw, set the old device aside, screw the new one into the box and put a plate on. Brass is for the hot, silver for the neutral, green for the ground. A GFCI has LINE and LOAD screws (a yellow sticker covers LOAD), and it ships tripped: turn the power on, press RESET, then TEST and RESET again before you finish.
+- Splices: Latchway lever connectors (made up: 3 ports, gray body, black levers) and twist-on wire nuts (up to 4 wires; one alone caps a wire). Buttons in the left panel cut black, white and bare (or green) pigtails from scrap.
+- Your bucket: on a device job, what you bring in from the van goes in a bucket by the box instead of on the garage table. The old plate goes there when you take it off, and the old device when you're done with it.
+- The water heater disconnect: take the junction box's cover off, untwist its three wire nuts, hang the disconnect, land the panel's black and taped white on LINE (L1, L2), the whip's black and red on LOAD (T1, T2) and both grounds on the ground bar, torque the lugs, close the cover and turn the handle on. Like a real one, the cover won't open with the handle ON. The disconnect (about $64) isn't in the van's starter stock: buy one at the supply house.
+- New service call: half the outlets in a room are dead because the last working receptacle was back-stabbed and the push-in feeding the rest of the room burned open. Pull the wires out of the back-stab holes, wrap them under the screws and close it back up.
+- The meter, pen and clamp work in the box: a receptacle's slots, any screw, any wire end, any single wire. A switch you're working on runs its room's light for real (and the dimmer's slider dims it).
+- New inspector checks for device work: the device the work order asked for, screwed in and plated, every conductor terminated, one wire per screw, tight connections, polarity, the device grounded and the grounds spliced so the device can come out, tamper-resistant and AFCI/GFCI protection on a replacement receptacle, the receptacle's rating, GFCI LINE and LOAD, a switch that opens the hot, and a white used as a hot re-marked.
+- At the supply house: 15 A and 20 A tamper-resistant receptacles (duplex and decorator), GFCI, AFCI and dual-function receptacles, a rocker switch, an LED dimmer, the 30 A disconnect, duplex and decorator plates, and lever connectors. Your van gets a starter kit of devices, plates and lever connectors once.
+- Meter fix: a probe on a wire that connects to nothing (an open ground, an empty screw) now reads 0 V against anything, the way a real meter does, instead of picking up a voltage it couldn't see.
+
+Guesses and assumptions to check:
+- The 2026 NEC moved device-type switches into Article 406 ([EC&M](https://www.ecmag.com/magazine/articles/article-detail/switched-on--what-s-new-in-chapter-4-of-the-2026-nec), [Building Code Forum](https://www.thebuildingcodeforum.com/forum/threads/device-type-switches-now-live-in-article-406-of-the-2026-nec.39092/latest)), and 406.12(D)(3) is its GFCI replacement rule. The other 2026 section numbers the inspector quotes for device work (406.12(D)(4) and (D)(5), 406.14, 406.16, 406.26, 406.30(B), 406.40(A) and (B)) are unverified guesses.
+- Device and plate prices, job fees and the AFCI receptacle shipping tripped like a GFCI are guesses.
+- A worn GFCI or a missing one gets replaced with a GFCI receptacle; a dual-function receptacle counts as one too.
+- The disconnect's cover interlock and its torque label are modeled on general-duty non-fused disconnects in general, not any one product.
+
 ## v0.3: supply house and service truck (Dec 17, 2026)
 
 - Your service van (a plain white cargo van, no brand) is backed up to the garage door, which is open now, with a driveway, a fenced side yard and a roof on the house. The table starts empty: walk out to the van (or use Look at: Van), click it or press T, and put this job's breaker, cable and connectors on the table. Anything you don't need goes back on the truck.

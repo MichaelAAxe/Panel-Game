@@ -1,0 +1,908 @@
+// Device work (v0.4): the box in the wall behind a receptacle or a switch, or the disconnect beside a water heater. Cables
+// come into the box from the panel side and go on to the rest of the circuit (or to the light, or the appliance); their
+// conductors land on a device's screws or meet in splices (twist-on wire nuts or lever connectors), with pigtails where a
+// device needs one wire from a splice. The box splices into its house circuit in Grid (Electric.cs), so meters at the box
+// read real voltages, and swapping line and load, or hot and neutral, does what it does in a real house.
+// Plain C#, no UnityEngine, so it can be unit tested outside Unity.
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace PanelGame.Core
+{
+    public enum DeviceKind { Receptacle, Gfci, AfciReceptacle, Switch, Dimmer, Disconnect }
+
+    /// <summary>Where the box sits on its circuit.</summary>
+    public enum BoxPlace
+    {
+        /// <summary>The last outlet on the run: one cable, fed from the outlets before it.</summary>
+        EndOfRun,
+        /// <summary>Power comes in on one cable and goes on to the rest of the circuit on another.</summary>
+        MidRun,
+        /// <summary>The first outlet after the panel: a GFCI here protects everything past it from its LOAD terminals.</summary>
+        GfciHead,
+        /// <summary>A light switch: power in on one cable, the switched hot out to the light on the other.</summary>
+        Switch,
+        /// <summary>A 240 V disconnect beside an appliance: the circuit from the panel in, a whip out to the appliance.</summary>
+        Disconnect,
+    }
+
+    /// <summary>Where a cable in the box goes: back toward the panel, on to more outlets, up to the light, or to the appliance.</summary>
+    public enum CableRole { Line, Load, Light, Whip }
+
+    public sealed class DeviceDef
+    {
+        public string Id, Name, Short;
+        public DeviceKind Kind;
+        public int Amps = 15;
+        public bool TamperResistant = true;
+        /// <summary>Rectangular decorator face: it takes a Decora-style plate.</summary>
+        public bool Decora;
+        /// <summary>Arc-fault protection built in: an AFCI receptacle, or a dual-function (AFCI + GFCI) receptacle.</summary>
+        public bool Afci;
+        public double Price;
+
+        public bool IsReceptacle => Kind == DeviceKind.Receptacle || Kind == DeviceKind.Gfci || Kind == DeviceKind.AfciReceptacle;
+        public bool IsSwitch => Kind == DeviceKind.Switch || Kind == DeviceKind.Dimmer;
+        /// <summary>GFCI and AFCI receptacles have LINE and LOAD terminals, TEST and RESET buttons, and protect what's on LOAD.</summary>
+        public bool Protective => Kind == DeviceKind.Gfci || Kind == DeviceKind.AfciReceptacle;
+        /// <summary>The plate it needs: "duplex", "decora", or "cover" (a disconnect closes its own cover).</summary>
+        public string PlateStyle => Kind == DeviceKind.Disconnect ? "cover" : Decora ? "decora" : "duplex";
+    }
+
+    public static class Devices
+    {
+        /// <summary>Supply house prices, Dec 2026 (guesses, priced like mainstream contractor lines). Brands are made up.</summary>
+        public static readonly List<DeviceDef> All = new List<DeviceDef>
+        {
+            D("rec15tr", "15 A tamper-resistant duplex receptacle", "15 A TR duplex", DeviceKind.Receptacle, 15, true, false, 1.85),
+            D("rec15trd", "15 A tamper-resistant decorator receptacle", "15 A TR decorator", DeviceKind.Receptacle, 15, true, true, 2.60),
+            D("rec20tr", "20 A tamper-resistant duplex receptacle", "20 A TR duplex", DeviceKind.Receptacle, 20, true, false, 3.90),
+            D("rec15", "15 A duplex receptacle (not tamper-resistant)", "15 A duplex (non-TR)", DeviceKind.Receptacle, 15, false, false, 0.95),
+            D("rec15d", "15 A decorator receptacle (not tamper-resistant)", "15 A decorator (non-TR)", DeviceKind.Receptacle, 15, false, true, 1.95),
+            D("gfci15", "15 A tamper-resistant GFCI receptacle (self-test)", "15 A GFCI", DeviceKind.Gfci, 15, true, true, 19.80),
+            D("gfci20", "20 A tamper-resistant GFCI receptacle (self-test)", "20 A GFCI", DeviceKind.Gfci, 20, true, true, 23.90),
+            D("afci15", "15 A tamper-resistant AFCI receptacle (outlet branch circuit type)", "15 A AFCI receptacle", DeviceKind.AfciReceptacle, 15, true, true, 38.50, afci: true),
+            D("dfr20", "20 A tamper-resistant dual-function receptacle (AFCI + GFCI)", "20 A dual-function", DeviceKind.Gfci, 20, true, true, 46.00, afci: true),
+            D("rocker", "15 A single-pole rocker switch (decorator)", "Rocker switch", DeviceKind.Switch, 15, true, true, 3.20),
+            D("dimmer", "Single-pole LED dimmer (decorator, 150 W LED / 600 W incandescent)", "LED dimmer", DeviceKind.Dimmer, 5, true, true, 21.90),
+            D("disc30", "30 A 240 V non-fused disconnect (general duty, lockable)", "30 A disconnect", DeviceKind.Disconnect, 30, true, false, 64.00),
+        };
+
+        static DeviceDef D(string id, string name, string shortName, DeviceKind kind, int amps, bool tr, bool decora, double price, bool afci = false) =>
+            new DeviceDef { Id = id, Name = name, Short = shortName, Kind = kind, Amps = amps, TamperResistant = tr, Decora = decora, Price = price, Afci = afci };
+
+        public static DeviceDef Get(string id) => All.FirstOrDefault(d => d.Id == id);
+        public static bool IsDevice(string id) => All.Any(d => d.Id == id);
+
+        /// <summary>Wall plates: one for a duplex receptacle, one for anything decorator style (GFCI, AFCI, rocker, dimmer).</summary>
+        public static readonly (string id, string name, string style, double price)[] Plates =
+        {
+            ("plate-duplex", "Duplex receptacle wall plate", "duplex", 0.65),
+            ("plate-decora", "Decorator wall plate", "decora", 0.65),
+        };
+        public static string PlateFor(string style) => style == "decora" ? "plate-decora" : style == "duplex" ? "plate-duplex" : null;
+        public static bool IsPlate(string id) => Plates.Any(p => p.id == id);
+        public static string PlateStyleOf(string id) => Plates.FirstOrDefault(p => p.id == id).style;
+    }
+
+    /// <summary>A device in the box: the old one you found there, or the new one you're putting in.</summary>
+    public sealed class BoxDevice
+    {
+        public DeviceDef Def;
+        public string Tag;                 // "o" (old) or "n" (new): prefixes its terminal ids
+        public readonly List<Terminal> Terminals = new List<Terminal>();
+        /// <summary>Pushed into the box and screwed to it. False: pulled out on its wires, in front of the box.</summary>
+        public bool InBox;
+        /// <summary>A switch, dimmer or disconnect handle is ON.</summary>
+        public bool On = true;
+        /// <summary>A dimmer's slider, 0.1 to 1.</summary>
+        public double Level = 1;
+        /// <summary>A GFCI or AFCI receptacle has tripped. New ones ship tripped: they reset once LINE has power.</summary>
+        public bool Tripped;
+        /// <summary>A worn-out GFCI whose TEST button no longer trips it.</summary>
+        public bool WornOut;
+
+        public bool Old => Tag == "o";
+        public Terminal T(string code) => Terminals.FirstOrDefault(t => t.Id == Tag + "." + code);
+        public static string Code(Terminal t) => t.Id.Substring(t.Id.IndexOf('.') + 1);
+        public IEnumerable<Conductor> Wires => Terminals.SelectMany(t => t.Landed);
+
+        public string Name => (Old ? "old " : "new ") + Def.Short;
+
+        public static BoxDevice Create(DeviceDef def, string tag)
+        {
+            var d = new BoxDevice { Def = def, Tag = tag, Tripped = def.Protective };
+            string who = (tag == "o" ? "old " : "new ") + Noun(def) + "'s ";
+            void Add(string code, TerminalKind kind, string label, int ports = 1) =>
+                d.Terminals.Add(new Terminal { Id = tag + "." + code, Kind = kind, Label = who + label, Ports = ports });
+            switch (def.Kind)
+            {
+                case DeviceKind.Receptacle:
+                    Add("B1", TerminalKind.DeviceHot, "top brass screw");
+                    Add("B2", TerminalKind.DeviceHot, "bottom brass screw");
+                    Add("S1", TerminalKind.DeviceNeutral, "top silver screw");
+                    Add("S2", TerminalKind.DeviceNeutral, "bottom silver screw");
+                    Add("G", TerminalKind.DeviceGround, "green ground screw");
+                    break;
+                case DeviceKind.Gfci:
+                case DeviceKind.AfciReceptacle:
+                    Add("LH", TerminalKind.DeviceHot, "LINE brass screw");
+                    Add("LN", TerminalKind.DeviceNeutral, "LINE silver screw");
+                    Add("OH", TerminalKind.DeviceHot, "LOAD brass screw");
+                    Add("ON", TerminalKind.DeviceNeutral, "LOAD silver screw");
+                    Add("G", TerminalKind.DeviceGround, "green ground screw");
+                    break;
+                case DeviceKind.Switch:
+                case DeviceKind.Dimmer:
+                    Add("T1", TerminalKind.DeviceHot, "top brass screw");
+                    Add("T2", TerminalKind.DeviceHot, "bottom brass screw");
+                    Add("G", TerminalKind.DeviceGround, "green ground screw");
+                    break;
+                case DeviceKind.Disconnect:
+                    Add("L1", TerminalKind.DeviceHot, "LINE lug L1");
+                    Add("L2", TerminalKind.DeviceHot, "LINE lug L2");
+                    Add("T1", TerminalKind.DeviceHot, "LOAD lug T1");
+                    Add("T2", TerminalKind.DeviceHot, "LOAD lug T2");
+                    Add("GB", TerminalKind.DeviceGround, "ground bar", 3);
+                    break;
+            }
+            return d;
+        }
+
+        public static string Noun(DeviceDef def) => def.Kind switch
+        {
+            DeviceKind.Gfci => "GFCI",
+            DeviceKind.AfciReceptacle => "AFCI receptacle",
+            DeviceKind.Switch => "switch",
+            DeviceKind.Dimmer => "dimmer",
+            DeviceKind.Disconnect => "disconnect",
+            _ => "receptacle",
+        };
+    }
+
+    /// <summary>A cable coming into the box: black (and red), white, and the ground.</summary>
+    public sealed class BoxCable
+    {
+        public string Id;                  // "a", "b": the order they come into the box (not which one is which)
+        public CableRole Role;
+        public int Awg = 14;
+        public bool Whip;                  // a flexible conduit whip with THHN (black, red, green) instead of NM cable
+        public double Meters = 4;          // how far away its far end is
+        public readonly List<Conductor> Wires = new List<Conductor>();
+
+        public Conductor Wire(string which) => Wires.FirstOrDefault(w => DeviceBox.Which(w) == which);
+        public string What => Whip ? $"{Awg} AWG THHN in a flex whip" : $"{Awg}/2 NM cable";
+    }
+
+    /// <summary>The box you work in, what's in it, and how far along the job is.</summary>
+    public sealed class DeviceBox
+    {
+        public string Room;                // e.g. "Kid's bedroom" or "Garage"
+        public int Index;                  // which outlet (or switch) of its kind in the room
+        public int Circuit;                // index into Panel.Circuits
+        public BoxPlace Place;
+        public DeviceKind Want;            // what the work order asks for
+        public readonly List<BoxCable> Cables = new List<BoxCable>();
+        public readonly List<Conductor> Pigtails = new List<Conductor>();   // both ends of every pigtail
+        public readonly List<Terminal> Splices = new List<Terminal>();
+        public BoxDevice Old, New;
+        /// <summary>The plate (or the junction box's blank cover, or the disconnect's cover) is on.</summary>
+        public bool PlateOn = true;
+        /// <summary>The style of the plate you took off: you can put it back on a device that takes the same style.</summary>
+        public string OldPlate = "duplex";
+        /// <summary>A plate from the truck went on (a different style than the old one).</summary>
+        public string NewPlateId;
+        /// <summary>The fixture a switch box controls, in watts.</summary>
+        public double LightWatts = 100;
+        /// <summary>Everything past this box has to be GFCI protected (a bathroom's or garage's receptacles).</summary>
+        public bool ProtectDownstream;
+        int spliceSeq, pigtailSeq;
+
+        public static string Which(Conductor w) => w.Id.Substring(w.Id.IndexOf('.') + 1);
+        public static string CableId(Conductor w) => w.Id.Substring(0, w.Id.IndexOf('.'));
+
+        public IEnumerable<Conductor> CableWires => Cables.SelectMany(c => c.Wires);
+        public IEnumerable<Conductor> Wires => CableWires.Concat(Pigtails);
+        public IEnumerable<BoxDevice> Devices => new[] { Old, New }.Where(d => d != null);
+        public IEnumerable<Terminal> Terminals => Devices.SelectMany(d => d.Terminals).Concat(Splices);
+        public BoxCable Line => Cables.FirstOrDefault(c => c.Role == CableRole.Line);
+        public BoxCable Load => Cables.FirstOrDefault(c => c.Role == CableRole.Load || c.Role == CableRole.Whip);
+        public BoxCable LightCable => Cables.FirstOrDefault(c => c.Role == CableRole.Light);
+        public BoxCable CableOf(Conductor w) => Cables.FirstOrDefault(c => c.Wires.Contains(w));
+        public bool IsWire(Conductor c) => Wires.Contains(c);
+        public bool Has(Terminal t) => Terminals.Contains(t);
+        /// <summary>The device that's in the box (or going in): the new one once it's here, else the old one.</summary>
+        public BoxDevice Current => New ?? Old;
+        /// <summary>The line from the panel ends in this box and the rest of the circuit is fed through it. Otherwise the box
+        /// hangs off the end of the circuit, after its other outlets and lights.</summary>
+        public bool Through => (Place == BoxPlace.MidRun || Place == BoxPlace.GfciHead || Place == BoxPlace.Disconnect) && Load != null;
+        public bool Is240 => Place == BoxPlace.Disconnect;
+        public BoxDevice DeviceOf(Terminal t) => Devices.FirstOrDefault(d => d.Terminals.Contains(t));
+
+        /// <summary>A new splice with these wires in it: a lever connector (3 ports) or a wire nut (up to 4 wires).</summary>
+        public Terminal Splice(Job job, bool lever, params Conductor[] wires)
+        {
+            spliceSeq++;
+            var t = new Terminal { Id = "sp" + spliceSeq, Kind = TerminalKind.Splice, Lever = lever, Ports = lever ? 3 : 4, Label = lever ? "lever connector" : "wire nut" };
+            Splices.Add(t);
+            foreach (var w in wires) job.Land(w, t);
+            t.Snug = true;
+            return t;
+        }
+
+        /// <summary>A short piece of wire with two ends: one goes in a splice, the other on a device screw.</summary>
+        public (Conductor a, Conductor b) AddPigtail(string color, int awg = 0)
+        {
+            pigtailSeq++;
+            var role = color == "white" ? ConductorRole.Neutral : color == "bare" || color == "green" ? ConductorRole.Ground : ConductorRole.Hot;
+            var a = new Conductor { Id = "p" + pigtailSeq + ".A", Color = color, Role = role };
+            var b = new Conductor { Id = "p" + pigtailSeq + ".B", Color = color, Role = role };
+            a.Mate = b; b.Mate = a;
+            Pigtails.Add(a); Pigtails.Add(b);
+            return (a, b);
+        }
+
+        /// <summary>Throws away a pigtail whose two ends are both free.</summary>
+        public bool TossPigtail(Conductor end)
+        {
+            if (end?.Mate == null || end.LandedOn != null || end.Mate.LandedOn != null) return false;
+            Pigtails.Remove(end); Pigtails.Remove(end.Mate);
+            return true;
+        }
+
+        /// <summary>Wire size of a box conductor: its cable's, or the smallest number (biggest wire) in the box for a pigtail.</summary>
+        public int AwgOf(Conductor w)
+        {
+            var c = CableOf(w);
+            if (c != null) return c.Awg;
+            return Cables.Count > 0 ? Cables.Min(x => x.Awg) : 14;   // pigtails are cut from the same size wire
+        }
+
+        /// <summary>Why you can't get at the wires in the box (the plate or cover is on), or null if you can.</summary>
+        public string WhyCantReach() =>
+            !PlateOn ? null
+            : Place != BoxPlace.Disconnect ? "Take the plate off first (a screwdriver on its screw)."
+            : New == null ? "Take the junction box's cover off first (a screwdriver on its screws)." : "Open the disconnect's cover first.";
+
+        /// <summary>Why this wire can't go on that terminal, or null if it can.</summary>
+        public string WhyCantLand(Conductor w, Terminal t)
+        {
+            var reach = WhyCantReach();
+            if (reach != null) return reach;
+            if (t.IsSplice && t.Landed.Count >= t.Ports && !t.Landed.Contains(w))
+                return t.Lever ? "That lever connector is full: it has 3 ports. Use another one." : "That wire nut can't take another wire.";
+            var d = DeviceOf(t);
+            if (d != null && d.InBox && d.Def.Kind != DeviceKind.Disconnect) return $"The {d.Name} is screwed into the box. Back its screws out and pull it out first.";
+            if (d?.Def.Kind == DeviceKind.Disconnect && t.Ports == 1 && t.Landed.Count >= 1 && !t.Landed.Contains(w))
+                return $"The {t.Label} already has a wire in it. A lug takes one conductor.";
+            return null;
+        }
+
+        // ---------- the steps ----------
+
+        public string WhyCantRemovePlate() => !PlateOn ? "The plate is already off." : null;
+
+        public string WhyCantPullOut(BoxDevice d)
+        {
+            if (d == null) return "There's nothing in the box.";
+            if (PlateOn) return Place == BoxPlace.Disconnect && New == null ? "Take the junction box's cover off first." : "Take the plate off first.";
+            if (!d.InBox) return $"The {d.Name} is already out of the box.";
+            return null;
+        }
+
+        /// <summary>Loose ends that would be shoved into the box bare.</summary>
+        public IEnumerable<Conductor> LooseEnds => Wires.Where(w => w.LandedOn == null && !w.Capped);
+
+        public string WhyCantMount(BoxDevice d)
+        {
+            if (d == null) return "There's no device to put in.";
+            if (d.InBox) return $"The {d.Name} is already screwed in.";
+            if (d == New && Old != null) return $"The {Old.Name} is still hanging out of the box. Take its wires off and set it aside first.";
+            if (d == Old && New != null) return $"Your {New.Name} is out here too: only one device goes in the box.";
+            var loose = LooseEnds.FirstOrDefault();
+            if (loose != null) return $"A {loose.Color} wire's end is loose. Land it, splice it or cap it before you fold the wires into the box.";
+            if (d.Def.Kind != DeviceKind.Disconnect && !d.Wires.Any()) return $"Nothing is landed on the {d.Name} yet.";
+            return null;
+        }
+
+        public string WhyCantRemoveOld()
+        {
+            if (Old == null) return "The old device is already out.";
+            if (Old.InBox) return $"The {Old.Name} is still screwed into the box.";
+            if (Old.Wires.Any()) return $"Take the wires off the {Old.Name} first.";
+            return null;
+        }
+
+        public string WhyCantPlaceNew(DeviceDef def)
+        {
+            if (New != null) return $"Your {New.Name} is already here.";
+            if (def.Kind == DeviceKind.Disconnect)
+            {
+                if (Place != BoxPlace.Disconnect) return "A disconnect doesn't go in a wall box.";
+                if (PlateOn) return "Take the junction box's cover off first.";
+                if (Splices.Count > 0) return "Take the wires out of the old wire nuts first, so they're free to land in the disconnect.";
+                return null;
+            }
+            if (Place == BoxPlace.Disconnect) return "This job is the water heater's disconnect.";
+            if (PlateOn) return "Take the plate off first.";
+            if (Old != null && Old.InBox) return $"Pull the {Old.Name} out of the box first.";
+            return null;
+        }
+
+        public string WhyCantRemoveNew()
+        {
+            if (New == null) return "You haven't put a new device here.";
+            if (New.InBox) return $"The {New.Name} is screwed in. Back its screws out first.";
+            if (New.Wires.Any()) return $"Take the wires off the {New.Name} first.";
+            return null;
+        }
+
+        /// <summary>Plate (or cover) back on. plateId: a plate in your hand from the truck, or null to reuse the old one.</summary>
+        public string WhyCantPlate(string plateId)
+        {
+            if (PlateOn) return "The plate is already on.";
+            var d = Current;
+            if (d == null || !d.InBox) return "Screw the device into the box first.";
+            string need = d.Def.PlateStyle;
+            if (need == "cover") return null;
+            if (plateId == null)
+                return OldPlate == need ? null : $"The old {OldPlate} plate doesn't fit a {d.Def.Short}: it takes a {need} plate. Bring one in from the van.";
+            return PanelGame.Core.Devices.PlateStyleOf(plateId) == need ? null : $"That's a {PanelGame.Core.Devices.PlateStyleOf(plateId)} plate. The {d.Def.Short} takes a {need} plate.";
+        }
+
+        /// <summary>The device is in, screwed down, every end is terminated and the plate is on.</summary>
+        public bool ClosedUp => PlateOn && Current != null && Current.InBox && !LooseEnds.Any();
+
+        /// <summary>What this box's job used off the truck, at supply house prices.</summary>
+        public double MaterialCost =>
+            (New != null ? New.Def.Price : 0) + (NewPlateId != null ? 0.65 : 0) + 0.48 * SplicesMadeLever + 0.15 * SplicesMadeNut;
+        /// <summary>Lever connectors and wire nuts you used for new splices on this job (they come off the truck).</summary>
+        public int SplicesMadeLever, SplicesMadeNut;
+    }
+
+    /// <summary>The boxes each device job starts with, wired the way you'd find them.</summary>
+    public static class BoxSetups
+    {
+        static Conductor W(string cable, string which, string color, ConductorRole role) => new Conductor { Id = cable + "." + which, Color = color, Role = role };
+
+        public static BoxCable Cable(string id, CableRole role, int awg, double meters, bool twoHots = false, bool whip = false)
+        {
+            var c = new BoxCable { Id = id, Role = role, Awg = awg, Meters = meters, Whip = whip };
+            c.Wires.Add(W(id, "H", "black", ConductorRole.Hot));
+            if (whip) c.Wires.Add(W(id, "H2", "red", ConductorRole.Hot));
+            else if (twoHots) c.Wires.Add(W(id, "H2", "white", ConductorRole.Hot));
+            else c.Wires.Add(W(id, "N", "white", ConductorRole.Neutral));
+            c.Wires.Add(W(id, "G", whip ? "green" : "bare", ConductorRole.Ground));
+            return c;
+        }
+
+        static void Tight(BoxDevice d) { foreach (var t in d.Terminals) if (t.Landed.Count > 0) t.Snug = true; }
+
+        /// <summary>Two cables in the box: which one comes from the panel is random, so you have to find the line.</summary>
+        static (BoxCable line, BoxCable load) TwoCables(DeviceBox box, Random rng, int awg, CableRole second)
+        {
+            bool lineFirst = rng.NextDouble() < 0.5;
+            var line = Cable(lineFirst ? "a" : "b", CableRole.Line, awg, 3 + rng.Next(5));
+            var load = Cable(lineFirst ? "b" : "a", second, awg, 3 + rng.Next(5));
+            box.Cables.Add(lineFirst ? line : load);
+            box.Cables.Add(lineFirst ? load : line);
+            return (line, load);
+        }
+
+        /// <summary>Grounds of every cable twisted together under a wire nut with a bare pigtail to the device's green screw.</summary>
+        static void GroundBundle(Job job, DeviceBox box, BoxDevice dev)
+        {
+            var (pa, pb) = box.AddPigtail("bare");
+            box.Splice(job, false, box.Cables.Select(c => c.Wire("G")).Append(pa).ToArray());
+            job.Land(pb, dev.T("G"));
+        }
+
+        /// <summary>A plain receptacle at the end of a run, or in the middle with the next outlets fed through its screws
+        /// (sometimes pushed into the back-stab holes).</summary>
+        public static DeviceBox Receptacle(Job job, Random rng, int circuit, string room, bool midRun, int awg, string oldDevice = "rec15", bool backstab = false)
+        {
+            var box = new DeviceBox { Room = room, Index = rng.Next(1000), Circuit = circuit, Place = midRun ? BoxPlace.MidRun : BoxPlace.EndOfRun, Want = DeviceKind.Receptacle };
+            job.Box = box;
+            var old = box.Old = BoxDevice.Create(Devices.Get(oldDevice), "o");
+            old.InBox = true;
+            box.OldPlate = old.Def.PlateStyle;
+            if (!midRun)
+            {
+                var a = Cable("a", CableRole.Line, awg, 3 + rng.Next(6));
+                box.Cables.Add(a);
+                job.Land(a.Wire("H"), old.T("B1"));
+                job.Land(a.Wire("N"), old.T("S1"));
+                job.Land(a.Wire("G"), old.T("G"));
+            }
+            else
+            {
+                var (line, load) = TwoCables(box, rng, awg, CableRole.Load);
+                bool lineTop = rng.NextDouble() < 0.5;
+                job.Land(line.Wire("H"), old.T(lineTop ? "B1" : "B2"));
+                job.Land(load.Wire("H"), old.T(lineTop ? "B2" : "B1"));
+                job.Land(line.Wire("N"), old.T(lineTop ? "S1" : "S2"));
+                job.Land(load.Wire("N"), old.T(lineTop ? "S2" : "S1"));
+                GroundBundle(job, box, old);
+            }
+            Tight(old);
+            if (backstab)
+                foreach (var t in new[] { "B1", "B2", "S1", "S2" }.Select(old.T).Where(t => t.Landed.Count > 0)) { t.PushIn = true; t.LooseOhms = 0.01; }
+            return box;
+        }
+
+        /// <summary>The first outlet on a GFCI-protected circuit: a worn GFCI to replace, or a plain receptacle to upgrade.</summary>
+        /// <param name="downstream">More receptacles past this one (a laundry room's): two cables, and they have to end
+        /// up on LOAD. Without it (a bathroom's only receptacle) there's one cable, from the panel.</param>
+        public static DeviceBox GfciHead(Job job, Random rng, int circuit, string room, int awg, bool oldIsGfci, bool downstream)
+        {
+            var box = new DeviceBox { Room = room, Index = rng.Next(1000), Circuit = circuit, Place = BoxPlace.GfciHead, Want = DeviceKind.Gfci, ProtectDownstream = downstream };
+            job.Box = box;
+            BoxCable line, load = null;
+            if (downstream) (line, load) = TwoCables(box, rng, awg, CableRole.Load);
+            else { line = Cable("a", CableRole.Line, awg, 3 + rng.Next(5)); box.Cables.Add(line); }
+            var old = box.Old = BoxDevice.Create(Devices.Get(oldIsGfci ? (awg <= 12 ? "gfci20" : "gfci15") : "rec15"), "o");
+            old.InBox = true;
+            old.Tripped = false;
+            if (oldIsGfci)
+            {
+                old.WornOut = true;
+                job.Land(line.Wire("H"), old.T("LH")); job.Land(line.Wire("N"), old.T("LN"));
+                if (load != null) { job.Land(load.Wire("H"), old.T("OH")); job.Land(load.Wire("N"), old.T("ON")); }
+            }
+            else
+            {
+                bool lineTop = rng.NextDouble() < 0.5;
+                job.Land(line.Wire("H"), old.T(lineTop ? "B1" : "B2")); job.Land(line.Wire("N"), old.T(lineTop ? "S1" : "S2"));
+                if (load != null) { job.Land(load.Wire("H"), old.T(lineTop ? "B2" : "B1")); job.Land(load.Wire("N"), old.T(lineTop ? "S2" : "S1")); }
+            }
+            if (load != null) GroundBundle(job, box, old);
+            else job.Land(line.Wire("G"), old.T("G"));
+            Tight(old);
+            box.OldPlate = oldIsGfci ? "decora" : "duplex";
+            return box;
+        }
+
+        /// <summary>A light switch box: the line hot and the switch leg on the switch, the neutrals spliced in the back,
+        /// the grounds bundled with a pigtail to the switch's green screw.</summary>
+        public static DeviceBox SwitchBox(Job job, Random rng, int circuit, string room, int awg, double lightWatts)
+        {
+            var box = new DeviceBox { Room = room, Index = rng.Next(1000), Circuit = circuit, Place = BoxPlace.Switch, Want = DeviceKind.Dimmer, LightWatts = lightWatts };
+            job.Box = box;
+            var (line, light) = TwoCables(box, rng, awg, CableRole.Light);
+            var old = box.Old = BoxDevice.Create(Devices.Get("rocker"), "o");
+            old.InBox = true;
+            bool lineTop = rng.NextDouble() < 0.5;
+            job.Land(line.Wire("H"), old.T(lineTop ? "T1" : "T2"));
+            job.Land(light.Wire("H"), old.T(lineTop ? "T2" : "T1"));
+            box.Splice(job, false, line.Wire("N"), light.Wire("N"));
+            GroundBundle(job, box, old);
+            Tight(old);
+            box.OldPlate = "decora";
+            return box;
+        }
+
+        /// <summary>The water heater's circuit ends in a junction box on the wall beside it, spliced to the whip with wire
+        /// nuts: the line's black to the whip's black, its taped white to the red, bare to green.</summary>
+        public static DeviceBox WaterHeaterJBox(Job job, Random rng, int circuit)
+        {
+            var box = new DeviceBox { Room = "Garage", Circuit = circuit, Place = BoxPlace.Disconnect, Want = DeviceKind.Disconnect, OldPlate = "cover" };
+            job.Box = box;
+            var line = Cable("a", CableRole.Line, 10, 3 + rng.Next(3), twoHots: true);
+            var whip = Cable("b", CableRole.Whip, 10, 1.5, whip: true);
+            line.Wire("H2").Reidentified = true;
+            box.Cables.Add(line); box.Cables.Add(whip);
+            box.Splice(job, false, line.Wire("H"), whip.Wire("H"));
+            box.Splice(job, false, line.Wire("H2"), whip.Wire("H2"));
+            box.Splice(job, false, line.Wire("G"), whip.Wire("G"));
+            return box;
+        }
+    }
+
+    /// <summary>Checks of a device job against a solved grid: does it work, and is it wired right?</summary>
+    public static class BoxCheck
+    {
+        /// <summary>Solves the house with every breaker on, as the inspector or the owner would see it: switches and the
+        /// disconnect ON, and a GFCI reset if it will reset. The box's real switch positions are put back afterward.</summary>
+        public static Grid Live(Job job, bool handleOn = true, bool reset = true)
+        {
+            var box = job.Box;
+            var saved = box.Devices.Select(d => (d, d.On, d.Tripped)).ToList();
+            try
+            {
+                foreach (var d in box.Devices) d.On = handleOn;
+                var g = Grid.Build(job, new PowerState());
+                if (reset)
+                {
+                    bool again = false;
+                    foreach (var d in box.Devices.Where(d => d.Def.Protective && d.Tripped))
+                        if (CanReset(g, d)) { d.Tripped = false; again = true; }
+                    if (again) g = Grid.Build(job, new PowerState());
+                }
+                return g;
+            }
+            finally
+            {
+                foreach (var (d, on, tripped) in saved) { d.On = on; d.Tripped = tripped; }
+            }
+        }
+
+        /// <summary>A GFCI or AFCI receptacle only latches when its LINE terminals have power (since UL 943's 2006
+        /// revision a GFCI wired backwards won't reset).</summary>
+        public static bool CanReset(Grid g, BoxDevice d) =>
+            d.Def.Protective && g.Volts(Grid.NodeOf(d.T("LH")), Grid.NodeOf(d.T("LN"))) > 90;
+
+        /// <summary>The device's face: hot to neutral, hot to ground, neutral to ground.</summary>
+        public static (double hn, double hg, double ng) Face(Grid g, BoxDevice d)
+        {
+            var (h, n, gr) = Grid.FaceNodes(d);
+            return (g.Volts(h, n), g.Volts(h, gr), g.Volts(n, gr));
+        }
+
+        /// <summary>The narrow slot (hot) and the wide slot (neutral), each to ground. Reversed polarity puts the 120 V on the wide one.</summary>
+        public static (double hot, double neutral) FaceToGround(Grid g, BoxDevice d)
+        {
+            var (h, n, gr) = Grid.FaceNodes(d);
+            return (g.Volts(h, gr), g.Volts(n, gr));
+        }
+
+        /// <summary>What the outlets past this box get (hot to neutral, or hot to hot on 240 V).</summary>
+        public static double Downstream(Grid g, Job job)
+        {
+            int k = job.Box.Circuit;
+            return job.Box.Is240 ? g.Volts(Grid.FarEnd(k, "H"), Grid.FarEnd(k, "H2")) : g.Volts(Grid.FarEnd(k, "H"), Grid.FarEnd(k, "N"));
+        }
+
+        public static double LightVolts(Grid g, Job job) => g.Volts(Grid.LightNode(job.Box.Circuit, "H"), Grid.LightNode(job.Box.Circuit, "N"));
+
+        /// <summary>Groups of box conductors that are connected without going through a device (splices and pigtails).</summary>
+        public static bool SplicedTogether(DeviceBox box, Conductor x, Conductor y)
+        {
+            var seen = new HashSet<Conductor> { x };
+            var todo = new Stack<Conductor>(); todo.Push(x);
+            while (todo.Count > 0)
+            {
+                var c = todo.Pop();
+                if (c == y) return true;
+                var next = new List<Conductor>();
+                if (c.Mate != null) next.Add(c.Mate);
+                if (c.LandedOn != null && c.LandedOn.IsSplice) next.AddRange(c.LandedOn.Landed);
+                foreach (var n in next) if (seen.Add(n)) todo.Push(n);
+            }
+            return false;
+        }
+
+        /// <summary>Everything still keeping the device job from working, solved from the live grid (empty = it works).</summary>
+        public static List<string> NotWorking(Job job, Grid g, bool circuitOn)
+        {
+            var list = new List<string>();
+            var box = job.Box;
+            var d = box.Current;
+            string room = box.Room.Contains("'") ? box.Room : box.Room.ToLowerInvariant();
+            if (d == null || d != box.New) { list.Add($"Install the new {Noun(box.Want)}."); return list; }
+            if (!d.InBox) list.Add($"Fold the wires in and screw the {d.Name} into the box.");
+            else if (!box.PlateOn) list.Add(d.Def.Kind == DeviceKind.Disconnect ? "Close the disconnect's cover." : "Put a plate on.");
+            if (!circuitOn) { list.Add("Turn the main and the circuit's breaker back ON."); return list; }
+            switch (d.Def.Kind)
+            {
+                case DeviceKind.Switch:
+                case DeviceKind.Dimmer:
+                {
+                    double v = LightVolts(g, job);
+                    if (!d.On) list.Add($"Turn the {d.Name} on and check the light.");
+                    else if (v < 100) list.Add($"The {room} light doesn't come on with the {d.Name} on ({v:0} V at the fixture).");
+                    break;
+                }
+                case DeviceKind.Disconnect:
+                {
+                    double v = Downstream(g, job);
+                    if (!d.On) list.Add("Turn the disconnect's handle ON.");
+                    else if (v < 216) list.Add($"The water heater gets {v:0} V instead of 240 V.");
+                    break;
+                }
+                default:
+                {
+                    var (hn, hg, ng) = Face(g, d);
+                    if (d.Def.Protective && d.Tripped)
+                        list.Add(CanReset(g, d) ? $"The {d.Name} is tripped (new ones ship tripped). Press RESET." : $"The {d.Name} won't reset: no power on its LINE terminals.");
+                    else if (!Diagnose.Normal(hn)) list.Add($"The new receptacle reads {hn:0} V hot to neutral.");
+                    else if (hg < 100 || ng > 10) list.Add($"The new receptacle reads H-G {hg:0} V and N-G {ng:0} V: something's wrong with its ground or polarity.");
+                    break;
+                }
+            }
+            if (box.Through && box.Place != BoxPlace.Disconnect && !(d.Def.Protective && d.Tripped))
+            {
+                double v = Downstream(g, job);
+                if (v < 108) list.Add($"The outlets past this box get {v:0} V. The circuit has to keep going to them.");
+            }
+            return list;
+        }
+
+        public static string Noun(DeviceKind k) => k switch
+        {
+            DeviceKind.Gfci => "GFCI receptacle",
+            DeviceKind.AfciReceptacle => "AFCI receptacle",
+            DeviceKind.Switch => "switch",
+            DeviceKind.Dimmer => "dimmer",
+            DeviceKind.Disconnect => "disconnect",
+            _ => "receptacle",
+        };
+    }
+
+    /// <summary>What the inspector checks on a device job.</summary>
+    public static class DeviceRules
+    {
+        static Dictionary<CodeEdition, string> Ed(string nec2023, string nec2026) =>
+            new Dictionary<CodeEdition, string> { { CodeEdition.NEC2023, nec2023 }, { CodeEdition.NEC2026, nec2026 } };
+        static Dictionary<CodeEdition, string> Both(string s) => Ed(s, s);
+
+        static readonly string[] None = Array.Empty<string>();
+
+        static bool Afci(Job j) => j.Panel.Circuits[j.Box.Circuit].Slot.Breaker.HasArcFault;
+        static bool BreakerGfci(Job j) => j.Panel.Circuits[j.Box.Circuit].Slot.Breaker.HasGroundFault;
+
+        /// <summary>Rooms where 210.8(A) wants GFCI protection on 125 V receptacles (dwelling units).</summary>
+        public static bool GfciRoom(string room) =>
+            room.Contains("bath") || room.Contains("Bath") || room == "Garage" || room.StartsWith("Kitchen") || room.StartsWith("Laundry") || room.StartsWith("Basement");
+        /// <summary>Rooms on the 210.12(A) list for AFCI protection.</summary>
+        public static bool AfciRoom(string room) =>
+            !GfciRoom(room) || room.StartsWith("Kitchen") || room.StartsWith("Laundry");
+
+        public static readonly List<Rule> All = new List<Rule>
+        {
+            new Rule
+            {
+                Id = "work-order", Title = "The device the work order asks for", Sections = Both("work order"),
+                Check = j =>
+                {
+                    var b = j.Box; var d = b.New;
+                    if (d == null) return new[] { $"The work order is for a new {BoxCheck.Noun(b.Want)}, and the old device is still here." };
+                    bool ok = b.Want switch
+                    {
+                        DeviceKind.Receptacle => d.Def.IsReceptacle,
+                        DeviceKind.Gfci => d.Def.Kind == DeviceKind.Gfci,
+                        DeviceKind.Dimmer => d.Def.Kind == DeviceKind.Dimmer,
+                        DeviceKind.Switch => d.Def.IsSwitch,
+                        _ => d.Def.Kind == b.Want,
+                    };
+                    return ok ? None : new[] { $"The work order asks for a {BoxCheck.Noun(b.Want)}. A {d.Def.Short} is installed." };
+                },
+            },
+            new Rule
+            {
+                Id = "receptacle-secured", Title = "Receptacle screwed in, plate on", Sections = Ed("406.5, 406.6", "406.14, 406.16"),
+                Check = j =>
+                {
+                    var d = j.Box.Current;
+                    if (d == null || !d.Def.IsReceptacle) return None;
+                    if (!d.InBox) return new[] { $"The {d.Name} is hanging out of the box. Fold the wires in and screw it to the box." };
+                    if (!j.Box.PlateOn) return new[] { "There's no plate on the receptacle: live terminals are exposed." };
+                    return None;
+                },
+            },
+            new Rule
+            {
+                Id = "switch-secured", Title = "Switch screwed in, plate on", Sections = Ed("404.9(A), 404.10(B)", "406.40(A)"),
+                Check = j =>
+                {
+                    var d = j.Box.Current;
+                    if (d == null || !d.Def.IsSwitch) return None;
+                    if (!d.InBox) return new[] { $"The {d.Name} is hanging out of the box. Fold the wires in and screw it to the box." };
+                    if (!j.Box.PlateOn) return new[] { "There's no plate on the switch." };
+                    return None;
+                },
+            },
+            new Rule
+            {
+                Id = "disconnect-closed", Title = "Disconnect mounted and its cover closed", Sections = Both("110.12(A), 110.27(A)"),
+                Check = j =>
+                {
+                    var d = j.Box.Current;
+                    if (d == null || d.Def.Kind != DeviceKind.Disconnect) return None;
+                    return j.Box.PlateOn ? None : new[] { "The disconnect's cover is open: its live lugs are exposed." };
+                },
+            },
+            new Rule
+            {
+                Id = "box-ends", Title = "Every conductor in the box terminated", Sections = Both("110.14(B), 110.12"),
+                Check = j => j.Box.LooseEnds.Select(w => $"A {w.Color} {(w.Mate != null ? "pigtail's" : "wire's")} bare end is loose in the box. Land it, splice it, or cap it with a wire nut."),
+            },
+            new Rule
+            {
+                Id = "one-per-screw", Title = "One wire per device screw", Sections = Both("110.3(B)"),
+                Check = j => j.Box.Devices.SelectMany(d => d.Terminals).Where(t => t.Ports > 0 && t.Landed.Count > t.Ports)
+                    .Select(t => $"The {t.Label} has {t.Landed.Count} wires under it, and it's listed for {(t.Ports == 1 ? "one" : t.Ports.ToString())}. Splice them with a pigtail."),
+            },
+            new Rule
+            {
+                Id = "box-tight", Title = "Screws, lugs and splices tight", Sections = Both("110.14, 110.14(D)"),
+                Check = j =>
+                {
+                    var msgs = new List<string>();
+                    foreach (var t in j.Box.Terminals.Where(t => t.Landed.Count > 0))
+                    {
+                        var d = j.Box.DeviceOf(t);
+                        if (d != null && d.Old) continue;   // the old device is coming out
+                        if (t.PushIn) msgs.Add($"A wire is pushed into the back-stab hole at the {t.Label}. Land it under the screw.");
+                        else if (d?.Def.Kind == DeviceKind.Disconnect && !t.Torqued)
+                            msgs.Add($"The {t.Label} wasn't torqued to the value on the disconnect's label.");
+                        else if (!t.Tight) msgs.Add($"The {t.Label} is loose.");
+                    }
+                    return msgs;
+                },
+            },
+            new Rule
+            {
+                Id = "polarity", Title = "Hot on brass, neutral on silver", Sections = Both("200.11"),
+                Check = j =>
+                {
+                    var d = j.Box.New;
+                    if (d == null || !d.Def.IsReceptacle) return None;
+                    var g = BoxCheck.Live(j);
+                    var (hot, neutral) = BoxCheck.FaceToGround(g, d);
+                    return neutral > 60 && hot < 30
+                        ? new[] { "Reversed polarity: the hot is on the silver (neutral) side. The wide slot and a lamp's socket shell are live." }
+                        : None;
+                },
+            },
+            new Rule
+            {
+                Id = "device-ground", Title = "Device connected to the equipment ground", Sections = Ed("250.146, 404.9(B), 250.8", "250.146, 406.40(B), 250.8"),
+                Check = j =>
+                {
+                    var d = j.Box.New;
+                    if (d == null) return None;
+                    var g = Grid.Build(j, new PowerState { MainOn = false });
+                    double r = g.Ohms(Grid.FaceNodes(d).g, Grid.GroundBar);
+                    if (d.Def.Kind == DeviceKind.Disconnect)
+                    {
+                        var msgs = new List<string>();
+                        if (r > 2) msgs.Add("The disconnect's metal can isn't bonded: land the circuit's bare ground on its ground bar.");
+                        var whipG = j.Box.Load?.Wire("G");
+                        if (whipG != null && !Connected(j.Box, whipG, d.T("GB"))) msgs.Add("The whip's green ground isn't on the disconnect's ground bar, so the water heater's tank isn't grounded.");
+                        return msgs;
+                    }
+                    return r > 2 ? new[] { $"The {d.Name}'s green screw isn't connected to the equipment ground." } : None;
+                },
+            },
+            new Rule
+            {
+                Id = "ground-splice", Title = "Grounds spliced so the device can come out", Sections = Both("250.148(B)"),
+                Check = j =>
+                {
+                    var b = j.Box;
+                    var grounds = b.Cables.Select(c => c.Wire("G")).Where(w => w != null).ToList();
+                    if (grounds.Count < 2 || b.Place == BoxPlace.Disconnect) return None;
+                    for (int i = 1; i < grounds.Count; i++)
+                        if (!BoxCheck.SplicedTogether(b, grounds[0], grounds[i]))
+                            return new[] { "The grounds of the two cables only meet on the device. Splice them together with a pigtail to the green screw, so taking the device out doesn't break the ground to the outlets past it." };
+                    return None;
+                },
+            },
+            new Rule
+            {
+                Id = "tamper-resistant", Title = "Tamper-resistant receptacle", Sections = Ed("406.4(D)(5), 406.12", "406.12(D)(5), 406.26"),
+                Check = j =>
+                {
+                    var d = j.Box.New;
+                    return d != null && d.Def.IsReceptacle && !d.Def.TamperResistant
+                        ? new[] { "Receptacles in a house have to be tamper-resistant, replacements included. This one isn't (no TR on its face)." }
+                        : None;
+                },
+            },
+            new Rule
+            {
+                Id = "receptacle-rating", Title = "Receptacle rating fits the circuit", Sections = Both("210.21(B)(3)"),
+                Check = j =>
+                {
+                    var d = j.Box.New;
+                    int amps = j.Panel.Circuits[j.Box.Circuit].Slot.Breaker.Amps;
+                    return d != null && d.Def.IsReceptacle && d.Def.Amps > amps
+                        ? new[] { $"A {d.Def.Amps} A receptacle on a {amps} A circuit: a 15 A circuit takes 15 A receptacles only." }
+                        : None;
+                },
+            },
+            new Rule
+            {
+                Id = "gfci-replacement", Title = "Replacement receptacle GFCI protected", Sections = Ed("406.4(D)(3), 210.8(A)", "406.12(D)(3), 210.8(A)"),
+                Check = j =>
+                {
+                    var b = j.Box; var d = b.New;
+                    if (d == null || !d.Def.IsReceptacle || !GfciRoom(b.Room) || BreakerGfci(j)) return None;
+                    if (d.Def.Kind == DeviceKind.Gfci) return None;   // a GFCI wired backwards is caught by "line-load"
+                    var c = j.Panel.Circuits[b.Circuit];
+                    if (c.Gfci && b.Place != BoxPlace.GfciHead) return None;   // protected by the GFCI at the head of the circuit
+                    return new[] { $"Receptacles in the {b.Room.ToLowerInvariant()} need GFCI protection, and a replacement has to have it too. Nothing protects this one." };
+                },
+            },
+            new Rule
+            {
+                Id = "gfci-downstream", Title = "Outlets past the GFCI on its LOAD side", Sections = Both("210.8(A)"),
+                Check = j =>
+                {
+                    var b = j.Box; var d = b.New;
+                    if (d == null || d.Def.Kind != DeviceKind.Gfci || !b.ProtectDownstream || b.Load == null) return None;
+                    var g = BoxCheck.Live(j);
+                    if (!BoxCheck.CanReset(g, d)) return None;   // wired backwards: see line-load
+                    // trip it: whatever is protected goes dead
+                    bool was = d.Tripped;
+                    d.Tripped = true;
+                    double v = BoxCheck.Downstream(Grid.Build(j, new PowerState()), j);
+                    d.Tripped = was;
+                    return v > 60
+                        ? new[] { $"The receptacles past this one in the {b.Room.ToLowerInvariant()} stay live when the GFCI trips: they're fed from LINE. Land the cable that goes on to them on the LOAD terminals." }
+                        : None;
+                },
+            },
+            new Rule
+            {
+                Id = "line-load", Title = "Supply on the LINE terminals", Sections = Both("110.3(B), 404.6(C)"),
+                Check = j =>
+                {
+                    var b = j.Box; var d = b.New;
+                    if (d == null) return None;
+                    if (d.Def.Protective)
+                    {
+                        var g = BoxCheck.Live(j, reset: false);
+                        if (BoxCheck.CanReset(g, d)) return None;
+                        // no power on LINE: is the supply on LOAD?
+                        double onLoad = g.Volts(Grid.NodeOf(d.T("OH")), Grid.NodeOf(d.T("ON")));
+                        return onLoad > 90
+                            ? new[] { $"Line and load are reversed: the supply from the panel is on the LOAD terminals. The {d.Name} won't reset, and its face is dead." }
+                            : None;
+                    }
+                    if (d.Def.Kind == DeviceKind.Disconnect)
+                    {
+                        var g = BoxCheck.Live(j, handleOn: false);
+                        double t1 = Math.Abs(g.V(Grid.NodeOf(d.T("T1")))), t2 = Math.Abs(g.V(Grid.NodeOf(d.T("T2"))));
+                        return t1 > 60 || t2 > 60
+                            ? new[] { "The supply is on the LOAD lugs (T1, T2). With the handle OFF, the blades and the water heater's wires are still live. The panel's circuit lands on L1 and L2." }
+                            : None;
+                    }
+                    return None;
+                },
+            },
+            new Rule
+            {
+                Id = "afci-replacement", Title = "Replacement receptacle AFCI protected", Sections = Ed("406.4(D)(4), 210.12", "406.12(D)(4), 210.12"),
+                Check = j =>
+                {
+                    var b = j.Box; var d = b.New;
+                    if (d == null || !d.Def.IsReceptacle || !AfciRoom(b.Room) || Afci(j)) return None;
+                    if (d.Def.Afci) return None;
+                    return new[] { $"The {b.Room.ToLowerInvariant()} is on the AFCI list, so a replacement receptacle there needs AFCI protection. The circuit's breaker is a plain one: use an AFCI receptacle" + (GfciRoom(b.Room) ? " that's also a GFCI (dual function)" : "") + " (or the circuit needs an AFCI breaker)." };
+                },
+            },
+            new Rule
+            {
+                Id = "switch-hot", Title = "The switch opens the hot", Sections = Ed("404.2(B)", "406.30(B)"),
+                Check = j =>
+                {
+                    var b = j.Box; var d = b.New;
+                    if (d == null || !d.Def.IsSwitch || b.LightCable == null) return None;
+                    bool on = d.On;
+                    d.On = false;
+                    var off = Grid.Build(j, new PowerState());
+                    d.On = on;
+                    double socket = Math.Abs(off.V(Grid.LightNode(b.Circuit, "H")));
+                    return socket > 60
+                        ? new[] { "With the switch off, the light's hot wire is still live: the switch is in the neutral. Switches go in the hot (black) only." }
+                        : None;
+                },
+            },
+            new Rule
+            {
+                Id = "box-reidentify", Title = "White used as a hot is re-marked", Sections = Both("200.7(C)(1)"),
+                Check = j => j.Box.Wires.Where(w => w.IsWhite && w.LandedOn != null && w.LandedOn.Kind == TerminalKind.DeviceHot && !w.Reidentified
+                                                    && !(j.Box.DeviceOf(w.LandedOn)?.Old ?? false))
+                    .Select(w => $"A white wire is landed on the {w.LandedOn.Label} as a hot but isn't marked. Wrap it with black tape."),
+            },
+        };
+
+        static bool Connected(DeviceBox box, Conductor w, Terminal t)
+        {
+            if (w.LandedOn == t) return true;
+            return t.Landed.Any(x => BoxCheck.SplicedTogether(box, w, x));
+        }
+    }
+}

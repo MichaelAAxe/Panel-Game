@@ -162,8 +162,32 @@ namespace PanelGame.Core
         public const string LineL1 = "L1", LineL2 = "L2", FeederNeutral = "FN", FeederGround = "FG";
         public static string Bus(BreakerSlot s) => Panel.LegA(s) ? BusA : BusB;
         public static string LugNode(Terminal t) => "LUG:" + t.Id;
-        public static string NodeOf(Terminal t) =>
-            t.Kind == TerminalKind.BreakerLug ? LugNode(t) : t.Kind == TerminalKind.NeutralBar ? NeutralBar : GroundBar;
+        public static string NodeOf(Terminal t) => t.Kind switch
+        {
+            TerminalKind.BreakerLug => LugNode(t),
+            TerminalKind.NeutralBar => NeutralBar,
+            TerminalKind.GroundBar => GroundBar,
+            TerminalKind.Splice => "sp:" + t.Id,
+            _ => "dv:" + t.Id,   // a device's screw or lug in a box
+        };
+        /// <summary>A box conductor's end, in the box.</summary>
+        public static string BoxNode(Conductor c) => "bx:" + c.Id;
+        /// <summary>The light fixture a switch box controls: "H" its hot (the switch leg), "N" its neutral, "G" its metal.</summary>
+        public static string LightNode(int circuit, string which) => "lt" + which + ":" + circuit;
+        /// <summary>A device's face: the narrow (hot) slot, the wide (neutral) slot and the ground hole. A GFCI's face sits
+        /// behind its contacts; a plain receptacle's face is its screws' brass and silver strips.</summary>
+        public static (string h, string n, string g) FaceNodes(BoxDevice d)
+        {
+            string g = NodeOf(d.T(d.Def.Kind == DeviceKind.Disconnect ? "GB" : "G"));
+            switch (d.Def.Kind)
+            {
+                case DeviceKind.Gfci:
+                case DeviceKind.AfciReceptacle: return ("fc:" + d.Tag + ":H", "fc:" + d.Tag + ":N", g);
+                case DeviceKind.Receptacle: return (NodeOf(d.T("B1")), NodeOf(d.T("S1")), g);
+                case DeviceKind.Disconnect: return (NodeOf(d.T("T1")), NodeOf(d.T("T2")), g);
+                default: return (NodeOf(d.T("T1")), NodeOf(d.T("T2")), g);
+            }
+        }
         /// <summary>An existing circuit's wire where it lands in the panel ("H" hot, "H2" second hot, "N", "G").</summary>
         public static string WireEnd(int circuit, string which) => which + ":" + circuit;
         /// <summary>An existing circuit's conductor out at its receptacles and loads.</summary>
@@ -259,13 +283,17 @@ namespace PanelGame.Core
         {
             var n = Net;
             double rw = c.Meters * OhmsPerMeter(c.Awg), rg = c.Meters * OhmsPerMeter(GroundAwg(c.Awg));
+            // the device box you're working in sits on this circuit
+            var box = Job.Box != null && Job.Box.Circuit == k ? Job.Box : null;
             // a tripped GFCI receptacle at the head of the circuit opens its hot and neutral: everything past it is dead
-            bool gfciOpen = c.GfciTripped;
+            // (unless that GFCI is the one in your box: then the box decides)
+            bool gfciOpen = c.GfciTripped && !(box != null && box.Place == BoxPlace.GfciHead);
             void Run(string which, Terminal t, double ohms)
             {
                 string end = WireEnd(k, which);
                 n.R(end, NodeOf(t), t.ContactOhms, "contact:" + t.Id);
-                string far = gfciOpen && which != "G" ? "gfci" + which + ":" + k : FarEnd(k, which);
+                var lineWire = box != null && box.Through ? box.Line?.Wire(which) : null;
+                string far = gfciOpen && which != "G" ? "gfci" + which + ":" + k : lineWire != null ? BoxNode(lineWire) : FarEnd(k, which);
                 n.R(end, far, ohms, "wire:" + end);
             }
             Run("H", c.Slot.Lug, rw);
@@ -275,6 +303,74 @@ namespace PanelGame.Core
             if (State.HouseLoads)
                 foreach (var l in c.Loads) n.R(FarEnd(k, l.A), FarEnd(k, l.B), l.Ohms, "load:" + k);
             if (c.LeakOhms > 0) n.R(FarEnd(k, "H"), FarEnd(k, "G"), c.LeakOhms, "leak:" + k);
+            if (box != null) WireBox(k, box);
+        }
+
+        /// <summary>The box on circuit k: its cables out to where they go, every conductor end to the screw or splice it's
+        /// in, and the devices' insides (a receptacle's brass and silver strips, a GFCI's contacts, a switch, a disconnect's
+        /// blades).</summary>
+        void WireBox(int k, DeviceBox box)
+        {
+            var n = Net;
+            foreach (var cable in box.Cables)
+            {
+                double rw = cable.Meters * OhmsPerMeter(cable.Awg), rg = cable.Meters * OhmsPerMeter(GroundAwg(cable.Awg));
+                foreach (var w in cable.Wires)
+                {
+                    string which = DeviceBox.Which(w), node = BoxNode(w);
+                    double ohms = which == "G" ? rg : rw;
+                    switch (cable.Role)
+                    {
+                        case CableRole.Line:
+                            // fed from the panel (through the box) or from the outlets before it (the end of the run)
+                            if (!box.Through) n.R(FarEnd(k, which), node, ohms, "wire:" + node);
+                            break;
+                        case CableRole.Load:
+                        case CableRole.Whip:
+                            n.R(node, FarEnd(k, which), ohms, "wire:" + node);
+                            break;
+                        case CableRole.Light:
+                            n.R(node, LightNode(k, which), ohms, "wire:" + node);
+                            break;
+                    }
+                }
+            }
+            if (box.LightCable != null && State.HouseLoads)
+                n.R(LightNode(k, "H"), LightNode(k, "N"), 120.0 * 120.0 / Math.Max(1, box.LightWatts), "load:light");
+            foreach (var p in box.Pigtails.Where(p => p.Id.EndsWith(".A")))
+                n.R(BoxNode(p), BoxNode(p.Mate), 0.002, "wire:" + BoxNode(p));
+            foreach (var w in box.Wires)
+                if (w.LandedOn != null) n.R(BoxNode(w), NodeOf(w.LandedOn), w.LandedOn.ContactOhms, "contact:" + (w.LandedOn.Label ?? w.LandedOn.Id));
+            foreach (var d in box.Devices)
+            {
+                string N(string code) => NodeOf(d.T(code));
+                switch (d.Def.Kind)
+                {
+                    case DeviceKind.Receptacle:
+                        // the break-off tabs tie the two brass screws together, and the two silver ones
+                        n.R(N("B1"), N("B2"), 0.0005, "tab");
+                        n.R(N("S1"), N("S2"), 0.0005, "tab");
+                        break;
+                    case DeviceKind.Gfci:
+                    case DeviceKind.AfciReceptacle:
+                        if (!d.Tripped)
+                        {
+                            var (fh, fn, _) = FaceNodes(d);
+                            n.R(N("LH"), fh, 0.002, "contacts");
+                            n.R(N("LN"), fn, 0.002, "contacts");
+                            n.R(N("LH"), N("OH"), 0.002, "contacts");
+                            n.R(N("LN"), N("ON"), 0.002, "contacts");
+                        }
+                        break;
+                    case DeviceKind.Switch:
+                    case DeviceKind.Dimmer:
+                        if (d.On) n.R(N("T1"), N("T2"), d.Def.Kind == DeviceKind.Dimmer ? 0.01 : 0.001, "switch");
+                        break;
+                    case DeviceKind.Disconnect:
+                        if (d.On) { n.R(N("L1"), N("T1"), 0.0008, "blade"); n.R(N("L2"), N("T2"), 0.0008, "blade"); }
+                        break;
+                }
+            }
         }
 
         void WireNewCircuit()
@@ -306,8 +402,40 @@ namespace PanelGame.Core
         /// <summary>Voltage to earth (what a non-contact pen senses).</summary>
         public double V(string node) => Net.TryIndex(node, out int i) ? v[i] : 0;
 
-        /// <summary>What a voltmeter reads between two points (AC, so no sign).</summary>
-        public double Volts(string a, string b) => Math.Abs(V(a) - V(b));
+        /// <summary>What a voltmeter reads between two points (AC, so no sign). A probe on a conductor that connects to
+        /// nothing (an open ground, an empty screw) reads 0 against anything: the meter's own resistance pulls the loose
+        /// end to the other probe.</summary>
+        public double Volts(string a, string b)
+        {
+            bool fa = Floating(a), fb = Floating(b);
+            if (fa != fb) return 0;
+            return Math.Abs(V(a) - V(b));
+        }
+
+        HashSet<int> reached;
+
+        /// <summary>The node has no path to earth or to the utility (through anything less than about 100 kilohms).</summary>
+        public bool Floating(string node)
+        {
+            if (!Net.TryIndex(node, out int i)) return true;
+            if (reached == null)
+            {
+                reached = new HashSet<int> { 0 };
+                var adj = new Dictionary<int, List<int>>();
+                foreach (var b in Net.Branches)
+                {
+                    if (b.R > 1e5) continue;
+                    if (!adj.TryGetValue(b.A, out var la)) adj[b.A] = la = new List<int>();
+                    if (!adj.TryGetValue(b.B, out var lb)) adj[b.B] = lb = new List<int>();
+                    la.Add(b.B); lb.Add(b.A);
+                }
+                var todo = new Stack<int>(); todo.Push(0);
+                while (todo.Count > 0)
+                    if (adj.TryGetValue(todo.Pop(), out var next))
+                        foreach (var x in next) if (reached.Add(x)) todo.Push(x);
+            }
+            return !reached.Contains(i);
+        }
 
         /// <summary>Signed current through every branch with this tag, summed (amps).</summary>
         public double Amps(string tag) => Net.Branches.Where(b => b.Tag == tag).Sum(b => Network.Current(b, v));
@@ -414,11 +542,32 @@ namespace PanelGame.Core
             }
             foreach (var (term, watts, _) in g.HotSpots(15))
                 list.Add($"The connection at {term} is heating up ({watts:0} W).");
+            if (job.Box != null) list.AddRange(BoxProblems(job.Box));
             if (!p.IsServiceEquipment && p.BondingScrewInstalled)
                 list.Add("The bonding screw is in, in a feeder panel: neutral current is running on the grounds and the can.");
             if (p.IsServiceEquipment && !p.BondingScrewInstalled)
                 list.Add("This service panel has no main bonding jumper: a ground fault can't trip a breaker.");
             return list;
+        }
+
+        /// <summary>A box you opened on a service call has to be put back together right: every wire under a screw (not in a
+        /// back-stab hole) and tight, nothing loose, the device screwed in and the plate on.</summary>
+        public static IEnumerable<string> BoxProblems(DeviceBox box)
+        {
+            var d = box.Current;
+            string where = "in the " + (box.Room.Contains("'") ? box.Room : box.Room.ToLowerInvariant());
+            foreach (var t in box.Terminals.Where(t => t.Landed.Count > 0 && (box.DeviceOf(t) == null || box.DeviceOf(t) == d)))
+            {
+                if (t.PushIn) yield return $"A wire is still pushed into the back-stab hole at the {t.Label} {where}. Move it under the screw.";
+                else if (!t.Tight) yield return $"The {t.Label} {where} is loose.";
+            }
+            foreach (var w in box.LooseEnds) yield return $"A {w.Color} wire's end is loose in the box {where}.";
+            if (d == null && box.Place == BoxPlace.Disconnect)
+            {
+                if (!box.PlateOn) yield return $"The junction box's cover {where} is off.";
+            }
+            else if (d == null || !d.InBox) yield return $"The device {where} is still pulled out of its box.";
+            else if (!box.PlateOn) yield return $"The plate {where} is still off.";
         }
     }
 }

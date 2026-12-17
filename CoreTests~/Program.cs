@@ -157,7 +157,8 @@ static class Program
             {
                 var r = Levels.Scrambled(ed, seed, sc);
                 var before = Repairs.Problems(r, On(r));
-                if (r.FaultTerminal != null) { r.FaultTerminal.Torqued = true; }
+                if (sc == Levels.Scenario.Backstab) FixBackstab(r);
+                else if (r.FaultTerminal != null) { r.FaultTerminal.Torqued = true; }
                 if (r.FaultCircuit != null) r.FaultCircuit.GfciTripped = false;
                 var after = Repairs.Problems(r, On(r));
                 if (!r.IsRepair || before.Count == 0 || after.Count > 0)
@@ -346,7 +347,7 @@ static class Program
         Check(p.Order(new[] { box }) && p.Truck.Count("nm10-3") == 250 && p.Money == 0 && p.Account == 330 - money, "an order is paid in cash first, the rest goes on the account");
         var huge = new OrderLine { Def = SupplyHouse.Get("nm6-3"), Count = 12 };
         Check(p.WhyCantOrder(new[] { huge }).Contains("won't fit"), "the van can't take more than its shelves hold");
-        Check(p.WhyCantOrder(new[] { new OrderLine { Def = SupplyHouse.Get("lever") } }) != null, "lever connectors aren't sold yet");
+        Check(p.WhyCantOrder(new[] { new OrderLine { Def = SupplyHouse.Get("lever") } }) == null && SupplyHouse.Get("lever").Kind == StockKind.Lever, "lever connectors are on the counter now, a box of 50");
         p.Account = Profile.CreditLimit;
         Check(p.WhyCantOrder(new[] { new OrderLine { Def = SupplyHouse.Get("vl20") } }).Contains("account"), "no cash and a maxed-out account: no order");
         p.Account = 0; p.Money = 1000;
@@ -377,6 +378,383 @@ static class Program
         Check(SupplyHouse.Items.Count(d => d.Kind == StockKind.Cable) == Catalog.Cables.Count && SupplyHouse.Items.Count(d => d.Kind == StockKind.Breaker) == Catalog.Breakers.Count,
             "the supply house stocks every cable and breaker in the catalog");
         Check(ToolTree.All.GroupBy(t => t.Branch).All(gr => gr.Select(t => t.Tier).Distinct().OrderBy(x => x).SequenceEqual(new[] { 1, 2, 3 })), "every tool branch has tiers 1, 2 and 3, so each can be bought in order");
+    }
+
+
+    // ================= v0.4: device work =================
+
+    /// Reports a refused step without stopping the run (a refused step means the solve below it is wrong too).
+    static void Ok(string why, string step)
+    {
+        if (why == null) return;
+        Console.WriteLine($"   setup refused at {step}: {why}");
+        failures++;
+    }
+
+    /// Plate off and the old device pulled out on its wires, the way you open a box.
+    static DeviceBox Open(Job j)
+    {
+        var b = j.Box;
+        Ok(b.WhyCantRemovePlate(), "plate off");
+        b.PlateOn = false;
+        if (b.Old != null) { Ok(b.WhyCantPullOut(b.Old), "pull out"); b.Old.InBox = false; }
+        return b;
+    }
+
+    static BoxDevice NewDevice(Job j, string id)
+    {
+        Ok(j.Box.WhyCantPlaceNew(Devices.Get(id)), "place " + id);
+        return j.Box.New = BoxDevice.Create(Devices.Get(id), "n");
+    }
+
+    /// Lands a wire and tightens the screw (torque: a lug tightened to its label value).
+    static void Put(Job j, Conductor w, Terminal t, bool torque = false)
+    {
+        Ok(j.Box.WhyCantLand(w, t), "land " + w.Id + " on " + t.Label);
+        j.Land(w, t);
+        if (torque) t.Torqued = true; else t.Snug = true;
+    }
+
+    /// The wire on the old device's green screw: the bundle's bare pigtail, or the cable's own ground.
+    static Conductor GroundLead(DeviceBox b) => b.Old.T("G").Landed.FirstOrDefault();
+
+    /// Old device set aside, the new one screwed in, RESET pressed on a GFCI, the plate on.
+    static void CloseUp(Job j, string plate = null)
+    {
+        var b = j.Box;
+        if (b.Old != null) { Ok(b.WhyCantRemoveOld(), "remove the old device"); b.Old = null; }
+        Ok(b.WhyCantMount(b.New), "mount");
+        b.New.InBox = true;
+        Ok(b.WhyCantPlate(plate), "plate");
+        b.NewPlateId = plate; b.PlateOn = true;
+        if (b.New.Def.Protective && BoxCheck.CanReset(BoxCheck.Live(j, reset: false), b.New)) b.New.Tripped = false;
+    }
+
+    static string PlateFor(DeviceBox b, BoxDevice d) => d.Def.PlateStyle == b.OldPlate || d.Def.PlateStyle == "cover" ? null : Devices.PlateFor(d.Def.PlateStyle);
+
+    /// Receptacle swap done right: line on the top screws (or LINE), load on the bottom (or LOAD), ground lead on green.
+    static Job SolveReceptacle(int seed, CodeEdition e = CodeEdition.NEC2026, string id = null, bool reverse = false)
+    {
+        var j = Levels.Scrambled(e, seed, Levels.Scenario.ReceptacleSwap);
+        var b = Open(j);
+        var brk = j.Panel.Circuits[b.Circuit].Slot.Breaker;
+        var d = NewDevice(j, id ?? (brk.HasArcFault ? "rec15tr" : "afci15"));
+        bool prot = d.Def.Protective;
+        Put(j, b.Line.Wire(reverse ? "N" : "H"), d.T(prot ? "LH" : "B1"));
+        Put(j, b.Line.Wire(reverse ? "H" : "N"), d.T(prot ? "LN" : "S1"));
+        if (b.Load != null)
+        {
+            Put(j, b.Load.Wire(reverse ? "N" : "H"), d.T(prot ? "OH" : "B2"));
+            Put(j, b.Load.Wire(reverse ? "H" : "N"), d.T(prot ? "ON" : "S2"));
+        }
+        Put(j, GroundLead(b), d.T("G"));
+        CloseUp(j, PlateFor(b, d));
+        return j;
+    }
+
+    static Job FindReceptacle(Func<Job, bool> want, CodeEdition e = CodeEdition.NEC2026)
+    {
+        for (int seed = 1; seed < 400; seed++)
+        {
+            var j = Levels.Scrambled(e, seed, Levels.Scenario.ReceptacleSwap);
+            if (want(j)) return j;
+        }
+        throw new Exception("no such receptacle job");
+    }
+
+    static int SeedOf(Levels.Scenario sc, Func<Job, bool> want)
+    {
+        for (int seed = 1; seed < 400; seed++) if (want(Levels.Scrambled(CodeEdition.NEC2026, seed, sc))) return seed;
+        throw new Exception("no seed for " + sc);
+    }
+
+    /// GFCI swap done right: a dual-function device where the room needs AFCI too, supply on LINE, the rest on LOAD.
+    static Job SolveGfci(int seed, CodeEdition e = CodeEdition.NEC2026, bool reversed = false, bool allOnLine = false)
+    {
+        var j = Levels.Scrambled(e, seed, Levels.Scenario.GfciSwap);
+        var b = Open(j);
+        var brk = j.Panel.Circuits[b.Circuit].Slot.Breaker;
+        bool afci = DeviceRules.AfciRoom(b.Room) && !brk.HasArcFault;
+        var d = NewDevice(j, afci ? "dfr20" : brk.Amps >= 20 ? "gfci20" : "gfci15");
+        var gl = GroundLead(b);
+        if (allOnLine && b.Load != null)
+        {
+            // both cables on LINE through pigtails: the outlets past it work but aren't protected
+            var (ha, hb) = b.AddPigtail("black"); var (na, nb) = b.AddPigtail("white");
+            foreach (var w in new[] { b.Line.Wire("H"), b.Load.Wire("H"), b.Line.Wire("N"), b.Load.Wire("N") }) j.Unland(w);
+            b.Splice(j, true, b.Line.Wire("H"), b.Load.Wire("H"), ha); b.SplicesMadeLever++;
+            b.Splice(j, true, b.Line.Wire("N"), b.Load.Wire("N"), na); b.SplicesMadeLever++;
+            Put(j, hb, d.T("LH")); Put(j, nb, d.T("LN"));
+        }
+        else
+        {
+            // reversed: the cable from the panel on LOAD and the one going on to the other outlets on LINE
+            var onLine = reversed && b.Load != null ? b.Load : b.Line;
+            var onLoad = reversed ? b.Line : b.Load;
+            if (b.Load == null) onLoad = null;
+            Put(j, onLine.Wire("H"), d.T("LH"));
+            Put(j, onLine.Wire("N"), d.T("LN"));
+            if (onLoad != null)
+            {
+                Put(j, onLoad.Wire("H"), d.T("OH"));
+                Put(j, onLoad.Wire("N"), d.T("ON"));
+            }
+        }
+        Put(j, gl, d.T("G"));
+        CloseUp(j, PlateFor(b, d));
+        return j;
+    }
+
+    static Job SolveDimmer(int seed, CodeEdition e = CodeEdition.NEC2026, bool inNeutral = false)
+    {
+        var j = Levels.Scrambled(e, seed, Levels.Scenario.DimmerSwap);
+        var b = Open(j);
+        var d = NewDevice(j, "dimmer");
+        if (inNeutral)
+        {
+            // the hots spliced together and the dimmer put in the neutrals: the light dims, but its socket stays live
+            j.Unland(b.Line.Wire("N")); j.Unland(b.LightCable.Wire("N"));
+            j.Unland(b.Line.Wire("H")); j.Unland(b.LightCable.Wire("H"));
+            b.Splice(j, false, b.Line.Wire("H"), b.LightCable.Wire("H")); b.SplicesMadeNut++;
+            Put(j, b.Line.Wire("N"), d.T("T1"));
+            Put(j, b.LightCable.Wire("N"), d.T("T2"));
+        }
+        else
+        {
+            Put(j, b.Line.Wire("H"), d.T("T1"));
+            Put(j, b.LightCable.Wire("H"), d.T("T2"));
+        }
+        Put(j, GroundLead(b), d.T("G"));
+        CloseUp(j, PlateFor(b, d));
+        return j;
+    }
+
+    /// The junction box's wire nuts off, the disconnect hung in its place: panel on L1/L2, whip on T1/T2, both grounds
+    /// on the ground bar, every lug torqued.
+    static Job SolveDisconnect(int seed, CodeEdition e = CodeEdition.NEC2026, bool swapped = false, bool torque = true)
+    {
+        var j = Levels.Scrambled(e, seed, Levels.Scenario.WhDisconnect);
+        var b = j.Box;
+        b.PlateOn = false;
+        foreach (var w in b.Wires.ToList()) j.Unland(w);
+        var d = NewDevice(j, "disc30");
+        var supply = swapped ? b.Load : b.Line;
+        var whip = swapped ? b.Line : b.Load;
+        Put(j, supply.Wire("H"), d.T("L1"), torque);
+        Put(j, supply.Wire("H2"), d.T("L2"), torque);
+        Put(j, whip.Wire("H"), d.T("T1"), torque);
+        Put(j, whip.Wire("H2"), d.T("T2"), torque);
+        Put(j, b.Line.Wire("G"), d.T("GB"), torque);
+        Put(j, b.Load.Wire("G"), d.T("GB"), torque);
+        CloseUp(j);
+        return j;
+    }
+
+    /// Moves every back-stabbed wire under its screw and tightens it.
+    static void FixBackstab(Job j)
+    {
+        var b = Open(j);
+        foreach (var t in b.Old.Terminals.Where(t => t.PushIn).ToList())
+            foreach (var w in t.Landed.ToList()) { j.Unland(w); j.Land(w, t); t.Snug = true; }
+        b.Old.InBox = true;
+        b.PlateOn = true;
+    }
+
+    static bool Works(Job j) => BoxCheck.NotWorking(j, BoxCheck.Live(j), true).Count == 0;
+
+    static void DeviceJobs()
+    {
+        // every device job starts in a working house with the old device in its box, and the right fix passes in both eras
+        foreach (var sc in Levels.DeviceScenarios)
+        foreach (var ed in new[] { CodeEdition.NEC2026, CodeEdition.NEC2023 })
+        {
+            bool ok = true;
+            for (int seed = 1; seed <= 25 && ok; seed++)
+            {
+                var start = Levels.Scrambled(ed, seed, sc);
+                var before = Repairs.Problems(start, On(start));
+                bool startOk = start.IsDeviceJob && start.Box.PlateOn && (start.Box.Old == null || start.Box.Old.InBox) && before.Count == 0
+                               && Has(start, "work-order", ed) && BoxCheck.NotWorking(start, BoxCheck.Live(start), true).Count > 0;
+                var j = sc switch
+                {
+                    Levels.Scenario.ReceptacleSwap => SolveReceptacle(seed, ed),
+                    Levels.Scenario.GfciSwap => SolveGfci(seed, ed),
+                    Levels.Scenario.DimmerSwap => SolveDimmer(seed, ed),
+                    _ => SolveDisconnect(seed, ed),
+                };
+                var report = Inspector.Inspect(j, ed);
+                var broken = BoxCheck.NotWorking(j, BoxCheck.Live(j), true);
+                var after = Repairs.Problems(j, On(j));
+                if (!startOk || !report.Passed || broken.Count > 0 || after.Count > 0)
+                {
+                    ok = false;
+                    Console.WriteLine($"   {sc} {ed} seed {seed}: start ok {startOk} [{string.Join(" | ", before)}]; red tags [{string.Join(" | ", report.Violations.Select(v => v.Section + " " + v.Message))}]; not working [{string.Join(" | ", broken)}]; problems [{string.Join(" | ", after)}]");
+                }
+            }
+            Check(ok, $"{sc} ({ed}): starts working, and the right fix works and passes, 25 scrambles");
+        }
+        int devJobs = Enumerable.Range(1, 200).Count(sd => Levels.Scrambled(CodeEdition.NEC2026, sd).IsDeviceJob);
+        Check(devJobs > 30 && devJobs < 100, $"about 3 in 10 random work orders are device jobs ({devJobs} of 200)");
+
+        // ---- receptacles ----
+        var mid = FindReceptacle(x => x.Box.Place == BoxPlace.MidRun);
+        int mk = mid.Box.Circuit;
+        var gm = BoxCheck.Live(mid);
+        var face = BoxCheck.Face(gm, mid.Box.Old);
+        Check(Diagnose.Normal(face.hn) && Diagnose.Normal(face.hg) && face.ng < 3 && Diagnose.Normal(BoxCheck.Downstream(gm, mid)),
+            "mid-run receptacle at the start: 120 V at its face and at the outlets past it");
+        var mb = Open(mid);
+        mid.Unland(mb.Line.Wire("H"));
+        var gcut = BoxCheck.Live(mid);
+        Check(BoxCheck.Face(gcut, mb.Old).hn < 1 && BoxCheck.Downstream(gcut, mid) < 1 && Math.Abs(gcut.V(Grid.BoxNode(mb.Line.Wire("H")))) > 110,
+            "pull the line's black off: the receptacle and everything past it go dead, and the loose black is still hot");
+        Check(mb.WhyCantMount(mb.Old) != null && Has(mid, "box-ends"), "a loose black: it can't be folded into the box, and it fails inspection");
+        var offMain = Grid.Build(mid, new PowerState { MainOn = false });
+        Check(Math.Abs(offMain.V(Grid.BoxNode(mb.Line.Wire("H")))) < 1, "main off: the loose black is dead");
+
+        int sPlain = SeedOf(Levels.Scenario.ReceptacleSwap, x => !x.Panel.Circuits[x.Box.Circuit].Slot.Breaker.HasArcFault);
+        int sAfci = SeedOf(Levels.Scenario.ReceptacleSwap, x => x.Panel.Circuits[x.Box.Circuit].Slot.Breaker.HasArcFault);
+        Check(Has(SolveReceptacle(sPlain, id: "rec15tr"), "afci-replacement") && Has(SolveReceptacle(sPlain, CodeEdition.NEC2023, "rec15tr"), "afci-replacement", CodeEdition.NEC2023),
+            "plain breaker: a plain TR receptacle in a bedroom or living area fails 406.12(D)(4) (406.4(D)(4) in 2023)");
+        Check(Passes(SolveReceptacle(sPlain, id: "afci15")), "plain breaker: an AFCI receptacle passes");
+        Check(Passes(SolveReceptacle(sAfci, id: "rec15tr")), "AFCI breaker: a plain TR receptacle passes");
+        Check(Has(SolveReceptacle(sAfci, id: "rec15"), "tamper-resistant"), "a receptacle without TR fails 406.26 (406.12 in 2023)");
+        int s15 = SeedOf(Levels.Scenario.ReceptacleSwap, x => x.Panel.Circuits[x.Box.Circuit].Slot.Breaker.Amps == 15 && x.Panel.Circuits[x.Box.Circuit].Slot.Breaker.HasArcFault);
+        Check(Has(SolveReceptacle(s15, id: "rec20tr"), "receptacle-rating"), "a 20 A receptacle on a 15 A circuit fails 210.21(B)(3)");
+        int sMid = SeedOf(Levels.Scenario.ReceptacleSwap, x => x.Box.Place == BoxPlace.MidRun && x.Panel.Circuits[x.Box.Circuit].Slot.Breaker.HasArcFault);
+        var rev = SolveReceptacle(sMid, id: "rec15tr", reverse: true);
+        var fr = BoxCheck.FaceToGround(BoxCheck.Live(rev), rev.Box.New);
+        Check(Has(rev, "polarity") && fr.neutral > 110 && fr.hot < 3 && Diagnose.Normal(BoxCheck.Face(BoxCheck.Live(rev), rev.Box.New).hn),
+            "hot and neutral swapped: it still reads 120 V across, but the wide slot is the live one, and it fails 200.11");
+        var two = Levels.Scrambled(CodeEdition.NEC2026, sMid, Levels.Scenario.ReceptacleSwap);
+        var tb = Open(two); var td = NewDevice(two, "rec15tr");
+        Put(two, tb.Line.Wire("H"), td.T("B1")); two.Land(tb.Load.Wire("H"), td.T("B1"));
+        Put(two, tb.Line.Wire("N"), td.T("S1")); Put(two, tb.Load.Wire("N"), td.T("S2")); Put(two, GroundLead(tb), td.T("G"));
+        CloseUp(two);
+        Check(Has(two, "one-per-screw"), "two blacks under one brass screw fails 110.3(B)");
+        var gs = Levels.Scrambled(CodeEdition.NEC2026, sMid, Levels.Scenario.ReceptacleSwap);
+        var gb = Open(gs); var gd = NewDevice(gs, "rec15tr");
+        Put(gs, gb.Line.Wire("H"), gd.T("B1")); Put(gs, gb.Line.Wire("N"), gd.T("S1"));
+        Put(gs, gb.Load.Wire("H"), gd.T("B2")); Put(gs, gb.Load.Wire("N"), gd.T("S2"));
+        gs.Unland(gb.Load.Wire("G")); gb.Load.Wire("G").Capped = true;
+        Put(gs, GroundLead(gb), gd.T("G"));
+        CloseUp(gs);
+        Check(Has(gs, "ground-splice") && !Has(gs, "device-ground"), "the outgoing cable's ground capped off by itself fails 250.148(B)");
+        var nog = Levels.Scrambled(CodeEdition.NEC2026, sMid, Levels.Scenario.ReceptacleSwap);
+        var nb = Open(nog); var nd = NewDevice(nog, "rec15tr");
+        Put(nog, nb.Line.Wire("H"), nd.T("B1")); Put(nog, nb.Line.Wire("N"), nd.T("S1"));
+        Put(nog, nb.Load.Wire("H"), nd.T("B2")); Put(nog, nb.Load.Wire("N"), nd.T("S2"));
+        var lead = GroundLead(nb); nog.Unland(lead); lead.Capped = true;
+        CloseUp(nog);
+        var gng = BoxCheck.Live(nog);
+        Check(Has(nog, "device-ground") && BoxCheck.Face(gng, nb.New).hg < 5 && BoxCheck.NotWorking(nog, gng, true).Any(m => m.Contains("ground")),
+            "no ground on the green screw: hot to ground reads nothing, and it fails 250.146");
+        var loose = Levels.Scrambled(CodeEdition.NEC2026, sMid, Levels.Scenario.ReceptacleSwap);
+        var lb = Open(loose); var ld = NewDevice(loose, "rec15tr");
+        loose.Land(lb.Line.Wire("H"), ld.T("B1"));
+        Put(loose, lb.Line.Wire("N"), ld.T("S1")); Put(loose, lb.Load.Wire("H"), ld.T("B2")); Put(loose, lb.Load.Wire("N"), ld.T("S2")); Put(loose, GroundLead(lb), ld.T("G"));
+        CloseUp(loose);
+        Check(Has(loose, "box-tight"), "a screw left loose fails 110.14");
+
+        // ---- GFCIs ----
+        int sLaundry = SeedOf(Levels.Scenario.GfciSwap, x => x.Box.ProtectDownstream);
+        int sBath = SeedOf(Levels.Scenario.GfciSwap, x => !x.Box.ProtectDownstream);
+        var lj = SolveGfci(sLaundry);
+        var lg = BoxCheck.Live(lj);
+        double onward = BoxCheck.Downstream(lg, lj);
+        lj.Box.New.Tripped = true;
+        double tripped = BoxCheck.Downstream(Grid.Build(lj, new PowerState()), lj);
+        lj.Box.New.Tripped = false;
+        Check(Passes(lj) && Diagnose.Normal(onward) && tripped < 1, "laundry GFCI with the next outlets on LOAD: they work, and they go dead when it trips");
+        var rv = SolveGfci(sLaundry, reversed: true);
+        var rg = BoxCheck.Live(rv);
+        Check(!BoxCheck.CanReset(rg, rv.Box.New) && Has(rv, "line-load") && BoxCheck.Face(rg, rv.Box.New).hn < 1
+              && BoxCheck.NotWorking(rv, rg, true).Any(m => m.Contains("won't reset")),
+            "GFCI with the panel on LOAD: it won't reset, its face is dead, and it fails");
+        var line = SolveGfci(sLaundry, allOnLine: true);
+        Check(Has(line, "gfci-downstream") && !Has(line, "line-load") && line.Box.SplicesMadeLever == 2,
+            "both cables pigtailed to LINE: the rest of the laundry stays live when it trips, and it fails 210.8(A)");
+        var bath = SolveGfci(sBath);
+        Check(Passes(bath) && bath.Box.Cables.Count == 1, "bathroom GFCI on one cable passes");
+        var plainBath = Levels.Scrambled(CodeEdition.NEC2026, sBath, Levels.Scenario.GfciSwap);
+        var pbb = Open(plainBath); var pbd = NewDevice(plainBath, "rec15tr");
+        Put(plainBath, pbb.Line.Wire("H"), pbd.T("B1")); Put(plainBath, pbb.Line.Wire("N"), pbd.T("S1")); Put(plainBath, GroundLead(pbb), pbd.T("G"));
+        CloseUp(plainBath);
+        Check(Has(plainBath, "gfci-replacement") && Has(plainBath, "work-order"), "a plain receptacle where the work order wants a GFCI fails 406.12(D)(3)");
+        var newGfci = BoxDevice.Create(Devices.Get("gfci15"), "n");
+        Check(newGfci.Tripped, "a new GFCI comes out of the box tripped");
+
+        // ---- dimmers ----
+        int sDim = 3;
+        var dj = SolveDimmer(sDim);
+        var dg = BoxCheck.Live(dj);
+        dj.Box.New.On = false;
+        double offV = BoxCheck.LightVolts(Grid.Build(dj, new PowerState()), dj);
+        dj.Box.New.On = true;
+        Check(Passes(dj) && BoxCheck.LightVolts(dg, dj) > 110 && offV < 1, "dimmer in the hot: the light comes on, and off when it's off");
+        var dn = SolveDimmer(sDim, inNeutral: true);
+        Check(Has(dn, "switch-hot") && Has(dn, "box-reidentify"), "dimmer in the neutral: the socket stays live when it's off, and it fails 406.30 (404.2 in 2023)");
+
+        // ---- water heater disconnect ----
+        var wj = SolveDisconnect(2);
+        var wd = wj.Box.New;
+        wd.On = false;
+        var woff = Grid.Build(wj, new PowerState());
+        bool deadOff = BoxCheck.Downstream(woff, wj) < 1 && Math.Abs(woff.V(Grid.NodeOf(wd.T("T1")))) < 1 && Math.Abs(woff.V(Grid.NodeOf(wd.T("L1")))) > 110;
+        wd.On = true;
+        Check(Passes(wj) && deadOff && BoxCheck.Downstream(BoxCheck.Live(wj), wj) > 225, "30 A disconnect: 240 V to the water heater, and the handle OFF kills the load side only");
+        Check(Has(SolveDisconnect(2, swapped: true), "line-load"), "panel on T1/T2: the blades stay live with the handle off, and it fails");
+        Check(Has(SolveDisconnect(2, torque: false), "box-tight"), "lugs snugged by feel instead of torqued fails 110.14(D)");
+        var un = SolveDisconnect(2);
+        un.Box.Line.Wire("H2").Reidentified = false;
+        Check(Has(un, "box-reidentify"), "the white in the 10/2 without its tape fails 200.7(C)(1)");
+        var wjb = Levels.Scrambled(CodeEdition.NEC2026, 2, Levels.Scenario.WhDisconnect);
+        wjb.Box.PlateOn = false;
+        Check(wjb.Box.WhyCantPlaceNew(Devices.Get("disc30")) != null, "the disconnect can't go up until the old wire nuts are off");
+        Check(wjb.Box.Splices.Count == 3 && wjb.Box.Splices.All(t => t.Landed.Count == 2), "the junction box has three wire nuts, two wires each");
+
+        // ---- splices ----
+        var job2 = Levels.Scrambled(CodeEdition.NEC2026, sMid, Levels.Scenario.ReceptacleSwap);
+        var b2 = Open(job2);
+        var (pa, pb) = b2.AddPigtail("black");
+        var (qa, qb) = b2.AddPigtail("black");
+        var lev = b2.Splice(job2, true, pa, qa);
+        Check(lev.Ports == 3 && b2.WhyCantLand(b2.Line.Wire("H"), lev) == null, "a lever connector takes 3 wires");
+        job2.Land(b2.Line.Wire("H"), lev);
+        Check(b2.WhyCantLand(b2.Load.Wire("H"), lev) != null, "a full lever connector refuses a 4th");
+        job2.Unland(pa); job2.Unland(qa); job2.Unland(b2.Line.Wire("H"));
+        Check(!b2.Splices.Contains(lev) && b2.TossPigtail(pa) && !b2.Pigtails.Contains(pb), "an emptied connector comes off, and a free pigtail can be thrown away");
+        Check(b2.WhyCantLand(b2.Load.Wire("H"), b2.Old.T("B1")) == null && b2.Old.InBox == false, "wires land on a device once it's pulled out");
+        b2.Old.InBox = true;
+        Check(b2.WhyCantLand(b2.Load.Wire("H"), b2.Old.T("B1")) != null, "...and not while it's screwed into the box");
+
+        // ---- back-stab service call ----
+        var bs = Levels.Scrambled(CodeEdition.NEC2026, 5, Levels.Scenario.Backstab);
+        var bg = On(bs);
+        int bk = bs.Box.Circuit;
+        var bf = BoxCheck.Face(bg, bs.Box.Old);
+        Check(bs.IsRepair && !bs.IsDeviceJob && Diagnose.Normal(bf.hn) && bg.LoadVolts(bk, bs.FaultCircuit.Loads.First(l => l.Name == "TV")) < 1,
+            "back-stab call: the box's own receptacle works and the rest of the room is dead");
+        FixBackstab(bs);
+        var bfix = On(bs);
+        Check(Repairs.Problems(bs, bfix).Count == 0 && bfix.LoadVolts(bk, bs.FaultCircuit.Loads.First(l => l.Name == "TV")) > 110,
+            "moving the wires under the screws brings the TV back");
+
+        // ---- truck and saves ----
+        var q = new Profile();
+        Check(q.Truck.Count("rec15tr") == 10 && q.Truck.Count("lever") == 50 && q.Truck.Count("plate-decora") == 10, "the starter van has receptacles, plates and lever connectors");
+        var djob = SolveDimmer(sDim);
+        djob.Box.SplicesMadeLever = 2;
+        int dimmers = q.Truck.Count("dimmer"), levers = q.Truck.Count("lever");
+        var dpay = q.CompleteJob(djob, true, null, 40);
+        Check(dimmers == 2 && q.Truck.Count("dimmer") == 1 && q.Truck.Count("lever") == levers - 2 && dpay.Notes.Any(n => n.Contains("dimmer")), "payday takes the dimmer and the lever connectors off the truck");
+        var v03 = Profile.Deserialize("money=500\ntruck=nm14-2*250,vl20*1\n");
+        Check(v03.Truck.Count("rec15tr") == 10 && v03.Truck.Count("nm14-2") == 250 && v03.DeviceKit, "a v0.3 save gets the device kit once");
+        var again = Profile.Deserialize(v03.Serialize());
+        Check(again.Truck.Count("rec15tr") == 10, "...and not again on the next load");
+        Check(Profile.Deserialize("money=500\nxp=10\n").Truck.Count("rec15tr") == 10, "a save from before v0.3 gets one kit with the starter van");
+        Check(SupplyHouse.Items.Count(d => d.Kind == StockKind.Device) == Devices.All.Count && SupplyHouse.Get("disc30") != null && SupplyHouse.Get("plate-decora") != null,
+            "the supply house sells every device and both wall plates");
     }
 
     static int Main()
@@ -539,6 +917,7 @@ static class Program
         Appliances();
         Electricity();
         Truck();
+        DeviceJobs();
 
         // ---- career ----
         var p = new Profile();

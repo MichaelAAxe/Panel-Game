@@ -158,14 +158,20 @@ namespace PanelGame.Core
             WaterHeater, AirConditioner, Dryer, Range, Dishwasher,
             // service calls: something in the house is wrong; find it with your meter and fix it
             LooseNeutral, LooseHot, ServiceNeutral, SharedNeutral, OpenGround, TrippedGfci,
+            // device work (v0.4): swap or add a device in a box out in the house
+            ReceptacleSwap, GfciSwap, DimmerSwap, WhDisconnect,
+            // device service call (v0.4)
+            Backstab,
         }
         public static readonly Scenario[] AllScenarios = (Scenario[])Enum.GetValues(typeof(Scenario));
         public static readonly Scenario[] RepairScenarios =
-            { Scenario.LooseNeutral, Scenario.LooseHot, Scenario.ServiceNeutral, Scenario.SharedNeutral, Scenario.OpenGround, Scenario.TrippedGfci };
-        public static readonly Scenario[] InstallScenarios = AllScenarios.Where(x => !RepairScenarios.Contains(x)).ToArray();
+            { Scenario.LooseNeutral, Scenario.LooseHot, Scenario.ServiceNeutral, Scenario.SharedNeutral, Scenario.OpenGround, Scenario.TrippedGfci, Scenario.Backstab };
+        public static readonly Scenario[] DeviceScenarios = { Scenario.ReceptacleSwap, Scenario.GfciSwap, Scenario.DimmerSwap, Scenario.WhDisconnect };
+        public static readonly Scenario[] InstallScenarios = AllScenarios.Where(x => !RepairScenarios.Contains(x) && !DeviceScenarios.Contains(x)).ToArray();
         public static bool IsRepair(Scenario s) => RepairScenarios.Contains(s);
-        /// <summary>How often a new work order is a service call instead of an install.</summary>
-        public const double RepairChance = 0.35;
+        public static bool IsDevice(Scenario s) => DeviceScenarios.Contains(s);
+        /// <summary>How often a new work order is a service call, and how often device work, instead of a new circuit.</summary>
+        public const double RepairChance = 0.3, DeviceChance = 0.3;
 
         static void Shuffle<T>(IList<T> list, Random rng)
         {
@@ -398,7 +404,9 @@ namespace PanelGame.Core
             if (only.HasValue) sc = only.Value;
             else
             {
-                var pool = (rng.NextDouble() < RepairChance ? RepairScenarios : InstallScenarios).Where(x => x.ToString() != avoid).ToList();
+                double roll = rng.NextDouble();
+                var pool = (roll < RepairChance ? RepairScenarios : roll < RepairChance + DeviceChance ? DeviceScenarios : InstallScenarios)
+                    .Where(x => x.ToString() != avoid).ToList();
                 sc = pool[rng.Next(pool.Count)];
             }
             var plan = Houses.Get(Houses.Ids[rng.Next(Houses.Ids.Length)]);
@@ -409,6 +417,13 @@ namespace PanelGame.Core
             {
                 SetUpServiceCall(job, sc, rng, edition, plan);
                 job.Title = "Service call: " + job.Title;
+                ApplyEdition(job, edition);
+                return job;
+            }
+            if (IsDevice(sc))
+            {
+                SetUpDeviceJob(job, sc, rng, edition, plan);
+                job.Title = "Work order: " + job.Title;
                 ApplyEdition(job, edition);
                 return job;
             }
@@ -577,6 +592,118 @@ namespace PanelGame.Core
             _ => (10, 15),
         };
 
+        // ================= device work (v0.4) =================
+
+        static bool LivingArea(RoomUse u) => u == RoomUse.Bedroom || u == RoomUse.Living || u == RoomUse.Family || u == RoomUse.Office || u == RoomUse.Dining;
+
+        /// <summary>A device work order: a box out in the house with an old device in it, and what the owner wants instead.
+        /// The materials (device, plate, lever connectors) come off your truck.</summary>
+        static void SetUpDeviceJob(Job job, Scenario sc, Random rng, CodeEdition edition, HousePlan plan)
+        {
+            var p = job.Panel;
+            job.Kind = CircuitKind.Branch120;
+            job.Device = "";
+            job.CableRun = false;
+            job.ChangeCable(Catalog.Cable("nm14-2"));
+            p.BondingScrewInstalled = edition == CodeEdition.NEC2023;   // a lived-in house: bonded only where it's the service
+            RoomUse UseOf(string room) => plan.Rooms.FirstOrDefault(r => r.Name == room)?.Use ?? RoomUse.Living;
+            string The(string room) => "the " + (room.Contains("'") ? room : room.ToLowerInvariant());
+            HouseCircuit Pick(Func<HouseCircuit, bool> ok)
+            {
+                var list = p.Circuits.Where(ok).ToList();
+                return list.Count == 0 ? null : list[rng.Next(list.Count)];
+            }
+            switch (sc)
+            {
+                case Scenario.ReceptacleSwap:
+                {
+                    var c = Pick(x => x.Use == CircuitUse.General && !x.Gfci && x.Rooms.Any(r => LivingArea(UseOf(r))))
+                        ?? Pick(x => x.Use == CircuitUse.General && x.Rooms.Count > 0);
+                    string room = c.Rooms.Where(r => LivingArea(UseOf(r))).DefaultIfEmpty(c.Rooms[0]).OrderBy(_ => rng.Next()).First();
+                    bool mid = rng.NextDouble() < 0.55;
+                    // about half these houses had their bedroom and living area breakers swapped for AFCIs at some point
+                    if (rng.NextDouble() < 0.5) c.Slot.Breaker = Catalog.Breaker(c.Slot.Breaker.Amps >= 20 ? "vl20afci" : "vl15afci");
+                    BoxSetups.Receptacle(job, rng, p.Circuits.IndexOf(c), room, mid, c.Awg, OldReceptacle(plan, room));
+                    if (!c.Loads.Any()) c.Loads.Add(new CircuitLoad { Name = "lamps", Watts = 60 });
+                    string what = UseOf(room) switch { RoomUse.Bedroom => "by the bed", RoomUse.Office => "under the desk", RoomUse.Dining => "by the buffet", _ => "behind the couch" };
+                    job.Title = "Replace a worn receptacle in " + The(room);
+                    job.Room = room;
+                    job.WorkOrder = $"The receptacle {what} in {The(room)} is worn out: plugs fall right out of it, and the face is cracked. Replace it." +
+                        (mid ? " The outlets past it on the same circuit have to keep working." : "") +
+                        " The owner leaves the plate style up to you.";
+                    job.Fee = 145;
+                    break;
+                }
+                case Scenario.GfciSwap:
+                {
+                    bool laundry = rng.NextDouble() < 0.4 && p.Circuits.Any(x => x.Gfci && x.Rooms.Any(r => UseOf(r) == RoomUse.Laundry));
+                    var c = laundry ? Pick(x => x.Gfci && x.Rooms.Any(r => UseOf(r) == RoomUse.Laundry))
+                                    : Pick(x => x.Use == CircuitUse.General && x.Rooms.Any(r => UseOf(r) == RoomUse.Bath));
+                    string room = c.Rooms.First(r => UseOf(r) == (laundry ? RoomUse.Laundry : RoomUse.Bath));
+                    bool worn = rng.NextDouble() < 0.5;
+                    // the box is the GFCI: there's no other one upstream (an old house, or the worn one you're replacing)
+                    c.Gfci = false; c.GfciTripped = false;
+                    BoxSetups.GfciHead(job, rng, p.Circuits.IndexOf(c), room, c.Awg, worn, laundry);
+                    if (laundry && !c.Loads.Any()) c.Loads.Add(new CircuitLoad { Name = "washer", Watts = 500 });
+                    job.Title = (worn ? "Replace the GFCI in " : "GFCI protection for ") + The(room);
+                    job.Room = room;
+                    job.WorkOrder = (worn
+                            ? $"The GFCI receptacle in {The(room)} doesn't trip anymore when the owner presses TEST. Replace it with a new one."
+                            : $"{The(room).Substring(0, 1).ToUpperInvariant() + The(room).Substring(1)} has no GFCI protection. Replace the receptacle with a GFCI.")
+                        + (laundry ? " It's the first receptacle on the laundry circuit: the new GFCI has to protect the others in the room too." : "");
+                    job.Fee = laundry ? 210 : 185;
+                    break;
+                }
+                case Scenario.DimmerSwap:
+                {
+                    var rooms = new[] { "Kid's bedroom", "Main bedroom", "Office", "Dining room" };
+                    var c = Pick(x => x.LightRooms.Any(r => rooms.Contains(r))) ?? Pick(x => x.LightRooms.Count > 0);
+                    string room = c.LightRooms.Where(r => rooms.Contains(r)).DefaultIfEmpty(c.LightRooms[0]).OrderBy(_ => rng.Next()).First();
+                    BoxSetups.SwitchBox(job, rng, p.Circuits.IndexOf(c), room, c.Awg, 60);
+                    job.Title = "Put a dimmer on the light in " + The(room);
+                    job.Room = room;
+                    job.WorkOrder = $"The owner wants to dim the LED ceiling light in {The(room)}. Replace its light switch with an LED dimmer. The light is about 60 W of LED.";
+                    job.Fee = 165;
+                    break;
+                }
+                default: // WhDisconnect
+                {
+                    var c = p.Circuits.FirstOrDefault(x => x.Use == CircuitUse.Fixed240 && x.Label == "Water heater") ?? AddWaterHeaterCircuit(p, rng);
+                    c.Loads.Clear();
+                    c.Loads.Add(new CircuitLoad { Name = "water heater element", A = "H", B = "H2", Watts = 4500 });
+                    BoxSetups.WaterHeaterJBox(job, rng, p.Circuits.IndexOf(c));
+                    job.Title = "30 A disconnect for the water heater";
+                    job.Room = "Garage";
+                    job.Device = "water heater";
+                    job.WorkOrder = "The garage water heater is hardwired from a junction box on the wall beside it. The plumber replacing the tank next week wants a disconnect right there, so they can lock it off themselves. Replace the junction box with a 30 A non-fused disconnect: the circuit from the panel on LINE, the whip to the tank on LOAD. (The breaker in the panel is within sight, so the code doesn't require this one: the owner does.)";
+                    job.Fee = 295;
+                    break;
+                }
+            }
+        }
+
+        /// <summary>The worn-out receptacle you find in a room: the old non-TR kind, in the room's style.</summary>
+        static string OldReceptacle(HousePlan plan, string room) => plan.Rooms.FirstOrDefault(r => r.Name == room)?.Decora == true ? "rec15d" : "rec15";
+
+        /// <summary>Puts a 30 A 2-pole water heater circuit in the panel, in the first two free spaces in a column.</summary>
+        static HouseCircuit AddWaterHeaterCircuit(Panel p, Random rng)
+        {
+            var def = Catalog.Breaker("vl30-2");
+            var top = p.Slots.First(s => s.Breaker == null && !s.Preexisting && p.SlotBelow(s) is BreakerSlot b && b.Breaker == null && !b.Preexisting);
+            var below = p.SlotBelow(top);
+            Panel.Pair(top, below, def);
+            foreach (var s in new[] { top, below })
+            {
+                s.Preexisting = true; s.ExistingLabel = "Water heater";
+                s.Lug.PreexistingConductors = 1; s.Lug.Torqued = true;
+            }
+            var g = p.GroundBar.OrderBy(t => t.PreexistingConductors).First();
+            g.PreexistingConductors++;
+            var c = new HouseCircuit { Label = "Water heater", Use = CircuitUse.Fixed240, Slot = top, Awg = 10, Meters = 6 + rng.Next(6), Ground = g };
+            p.Circuits.Add(c);
+            return c;
+        }
+
         // ================= service calls =================
 
         static (string name, int watts) Appliance(RoomUse use) => use switch
@@ -694,6 +821,27 @@ namespace PanelGame.Core
                     job.WorkOrder = job.Complaint + " Find the problem and fix it.";
                     job.FaultFix = $"The ground for \"{c.Label}\" had slipped out from under its screw on the ground bar ({t.Id}), and the {app} leaks a little current to its frame. With the ground back, that current has a path home instead of through the owner. Tell them to get the {app} looked at.";
                     job.Fee = 250;
+                    break;
+                }
+                case Scenario.Backstab:
+                {
+                    // the last outlet that works has the wire to the rest of the room burned loose in a back-stab hole
+                    c = Pick(x => x.Use == CircuitUse.General && !x.Gfci && x.Rooms.Any(r => LivingArea(UseOf(r))))
+                        ?? Pick(x => x.Use == CircuitUse.General && x.Rooms.Count > 0);
+                    string room = c.Rooms.FirstOrDefault(r => LivingArea(UseOf(r))) ?? c.Rooms[0];
+                    var box = BoxSetups.Receptacle(job, rng, p.Circuits.IndexOf(c), room, true, c.Awg, OldReceptacle(plan, room), backstab: true);
+                    // the wire that goes on to the rest of the room: its push-in is burned open
+                    t = box.Load.Wire("H").LandedOn;
+                    t.LooseOhms = 1e6;
+                    c.Loads.Add(new CircuitLoad { Name = "corner lamp", Watts = 60 });
+                    c.Loads.Add(new CircuitLoad { Name = "TV", Watts = 150 });
+                    job.FaultTerminal = t; job.FaultCircuit = c;
+                    job.Room = room;
+                    job.Title = "half the outlets dead in " + The(room);
+                    job.Complaint = $"Half the outlets in {The(room)} quit, and the TV and the corner lamp won't come on. One outlet in there still works. No breaker is tripped.";
+                    job.WorkOrder = job.Complaint + " Find out why and fix it.";
+                    job.FaultFix = $"The last working receptacle in {The(room)} was back-stabbed, and the push-in holding the hot that feeds the rest of the room had burned open. You moved the wires under the screws.";
+                    job.Fee = 175;
                     break;
                 }
                 default: // TrippedGfci

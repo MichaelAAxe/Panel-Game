@@ -119,15 +119,37 @@ namespace PanelGame
             var t = profile.Truck;
             if (job.IsRepair) GUILayout.Label("Service call: you troubleshoot with what's on your belt. The truck's stock is here for your next install.", small);
             else if (lastPayout != null) GUILayout.Label("This job is done. Restock at the supply house, and load the table at your next work order.", small);
-            else if (NearVan) GUILayout.Label("You're at the van. Put what this job needs on the table, then head back inside.", good);
+            else if (NearVan) GUILayout.Label(job.IsDeviceJob ? "You're at the van. Put what this job needs in your bucket (it goes by the box), then head back inside."
+                                                            : "You're at the van. Put what this job needs on the table, then head back inside.", good);
             else GUILayout.Label(walkMode
                 ? "To carry things in, walk out the open garage door on the left to your van in the driveway (or use Look at: Van). You can send things back to the truck from anywhere."
                 : "Press V to walk, then go out to your van in the driveway (Look at: Van takes you there) to carry things in.", warn);
 
-            // what's on the table now
+            // what's on the table (or in your bucket by the box) now
             GUILayout.Space(4);
-            GUILayout.Label($"<b>On the table</b>     {tableBreakers.Count}/{TableBreakerRoom} breakers, {tableCables.Count}/{TableCableRoom} coils, {tableBags.Count}/{TableBagRoom} bags", wrap);
-            if (tableBreakers.Count + tableCables.Count + tableBags.Count == 0) GUILayout.Label("Nothing yet.", small);
+            if (job.IsDeviceJob)
+            {
+                GUILayout.Label($"<b>In your bucket</b> by the box     {tableDevices.Count}/{TableDeviceRoom} devices and plates, {tableBags.Count}/{TableBagRoom} boxes of connectors", wrap);
+                if (tableDevices.Count + tableBags.Count == 0) GUILayout.Label("Nothing yet.", small);
+                var b = job.Box;
+                bool devShown = false, plateShown = false;
+                foreach (var id in tableDevices.ToList())
+                {
+                    string did = id;
+                    string name = SupplyHouse.Get(id)?.Name ?? id;
+                    bool onWall = id == b.New?.Def.Id && !devShown;
+                    if (onWall) devShown = true;
+                    bool plateOn = !onWall && id == b.NewPlateId && b.PlateOn && !plateShown;
+                    if (plateOn) plateShown = true;
+                    TableRow(name, onWall ? (b.Place == BoxPlace.Disconnect ? "On the wall" : "In the box") : plateOn ? "On the box" : null,
+                        () => ReturnToTruck(tableDevices, did, name));
+                }
+            }
+            else
+            {
+                GUILayout.Label($"<b>On the table</b>     {tableBreakers.Count}/{TableBreakerRoom} breakers, {tableCables.Count}/{TableCableRoom} coils, {tableBags.Count}/{TableBagRoom} bags", wrap);
+                if (tableBreakers.Count + tableCables.Count + tableBags.Count == 0) GUILayout.Label("Nothing yet.", small);
+            }
             string installed = job.NewBreakerSlot?.Breaker.Id;
             bool shownInstalled = false;
             foreach (var id in tableBreakers.ToList())
@@ -147,7 +169,7 @@ namespace PanelGame
             {
                 string gid = id;
                 string name = SupplyHouse.Get(id)?.Name ?? id;
-                TableRow(id == "wirenut" ? "Box of wire nuts" : $"Bag of {name}s", null, () => ReturnToTruck(tableBags, gid, name));
+                TableRow(id == "wirenut" ? "Box of wire nuts" : id == "lever" ? "Box of lever connectors" : $"Bag of {name}s", null, () => ReturnToTruck(tableBags, gid, name));
             }
 
             // what's on the shelves
@@ -160,10 +182,11 @@ namespace PanelGame
             {
                 if (d.Group != group) { group = d.Group; GUILayout.Label(group, small); }
                 int n = t.Count(d.Id);
-                int onTable = d.Kind == StockKind.Breaker ? tableBreakers.Count(x => x == d.Id) : 0;
+                int onTable = d.Kind == StockKind.Breaker ? tableBreakers.Count(x => x == d.Id)
+                    : d.Kind == StockKind.Device || d.Kind == StockKind.Plate ? tableDevices.Count(x => x == d.Id) : 0;
                 GUILayout.BeginHorizontal(GUI.skin.box);
-                string extra = onTable > 0 ? $"  ({onTable} on the table)" : "";
-                if (d.IsCable && !job.IsRepair && lastPayout == null && n < job.CableFeet) extra += $"  Short: this run takes {job.CableFeet} ft";
+                string extra = onTable > 0 ? (job.IsDeviceJob ? $"  ({onTable} in your bucket)" : $"  ({onTable} on the table)") : "";
+                if (d.IsCable && !job.IsRepair && !job.IsDeviceJob && lastPayout == null && n < job.CableFeet) extra += $"  Short: this run takes {job.CableFeet} ft";
                 GUILayout.Label($"<b>{d.Name}</b>   {d.Amount(n)}{extra}", small, GUILayout.Width(470));
                 GUILayout.FlexibleSpace();
                 if (t.Has("bins") && t.Low(d.Id)) GUILayout.Label("Running low", warn, GUILayout.Width(95));
@@ -172,7 +195,7 @@ namespace PanelGame
                 else
                 {
                     var def = d;
-                    if (GUILayout.Button("Put on table", GUILayout.Width(170))) Later(() => PutOnTable(def));
+                    if (GUILayout.Button(job.IsDeviceJob ? "Put in bucket" : "Put on table", GUILayout.Width(170))) Later(() => PutOnTable(def));
                 }
                 GUILayout.EndHorizontal();
             }
@@ -194,21 +217,40 @@ namespace PanelGame
             if (job.IsRepair) return "Not for a service call";
             if (lastPayout != null) return "This job's done";
             var t = profile.Truck;
+            bool boxJob = job.IsDeviceJob;   // the materials go in a bucket by the box, not on the garage table
             switch (d.Kind)
             {
                 case StockKind.Breaker:
+                    if (boxJob) return "Not for this job";
                     if (t.Count(d.Id) - tableBreakers.Count(x => x == d.Id) <= 0) return "All on the table";
                     if (tableBreakers.Count >= TableBreakerRoom) return "No room for more breakers";
                     break;
                 case StockKind.Cable:
+                    if (boxJob) return "Not for this job";
                     if (tableCables.Contains(d.Id)) return "On the table";
                     if (tableCables.Count >= TableCableRoom) return "No room for another coil";
                     break;
                 case StockKind.Coming:
                     return "Not stocked yet";
-                default:
+                case StockKind.Device:
+                case StockKind.Plate:
+                    if (!boxJob) return "For device work";
+                    if (t.Count(d.Id) - tableDevices.Count(x => x == d.Id) <= 0) return "All in your bucket";
+                    if (tableDevices.Count >= TableDeviceRoom) return "Your bucket is full";
+                    break;
+                case StockKind.Connector:
+                    if (boxJob) return "Not for this job";
                     if (tableBags.Contains(d.Id)) return "On the table";
                     if (tableBags.Count >= TableBagRoom) return "No room for another bag";
+                    break;
+                case StockKind.Lever:
+                    if (!boxJob) return "For device work";
+                    if (tableBags.Contains(d.Id)) return "In your bucket";
+                    if (tableBags.Count >= TableBagRoom) return "Your bucket is full";
+                    break;
+                default:
+                    if (tableBags.Contains(d.Id)) return boxJob ? "In your bucket" : "On the table";
+                    if (tableBags.Count >= TableBagRoom) return boxJob ? "Your bucket is full" : "No room for another bag";
                     break;
             }
             if (!NearVan) return "Walk out to the van";
@@ -220,11 +262,13 @@ namespace PanelGame
             if (WhyCantTable(d) != null) return;
             if (d.Kind == StockKind.Breaker) tableBreakers.Add(d.Id);
             else if (d.Kind == StockKind.Cable) tableCables.Add(d.Id);
+            else if (d.Kind == StockKind.Device || d.Kind == StockKind.Plate) tableDevices.Add(d.Id);
             else tableBags.Add(d.Id);
             profile.Fatigue.Minutes += 1;   // a trip in and out
             BuildTableItems();
             Say(d.Kind == StockKind.Cable
                 ? $"You carried the {d.Name} in and set it on the table: {profile.Truck.Count(d.Id)} ft on the coil."
+                : job.IsDeviceJob ? $"You put the {d.Name} in your bucket. It's by the box" + (job.Box.Place == BoxPlace.Disconnect ? ", under the water heater's junction box." : $" in the {RoomName(job.Box.Room)}.")
                 : $"You carried the {d.Name} in and set it on the table.");
         }
 

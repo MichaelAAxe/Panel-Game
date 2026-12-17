@@ -149,8 +149,10 @@ namespace PanelGame
                 jobAvoid = job?.Scenario;
                 jobSeed = System.Environment.TickCount ^ (profile.JobsDone * 7919);
                 // whatever was left on the table goes back on the truck
-                tableBreakers.Clear(); tableCables.Clear(); tableBags.Clear();
+                tableBreakers.Clear(); tableCables.Clear(); tableBags.Clear(); tableDevices.Clear();
             }
+            if (boxView) { boxView = false; walkMode = true; cam.fieldOfView = fpFov; }   // the last job's box is gone
+            removedOld = null;
             truckOpen = false; restockFree = false; cart.Clear();
             if (root != null) Destroy(root.gameObject);
             terminalRenderers.Clear(); torqueMarks.Clear(); terminalPos.Clear(); wireEntry.Clear(); screwColor.Clear();
@@ -166,6 +168,10 @@ namespace PanelGame
             ResetLevers();
             Say(job.IsRepair
                 ? $"Service call. The owner says: {job.Complaint} The house is live. Your meter, pen and screwdrivers are on your belt."
+                : job.IsDeviceJob
+                ? (job.Box.Place == BoxPlace.Disconnect
+                    ? "Device work: the water heater's junction box is on the garage wall, left of the panel. Bring the disconnect in from your van (T beside it): it goes in a bucket by the water heater. Kill the circuit at the panel before you open anything."
+                    : $"Device work in the {RoomName(job.Box.Room)}. Bring what you need in from your van (T beside it): it goes in a bucket by the box. Kill the circuit at the panel before you open anything, or work it live with insulated tools. Look at: Box walks you there.")
                 : tableBreakers.Count + tableCables.Count > 0
                 ? "Starting over. What you brought in is still on the table, and the house is live: turning the main breaker OFF is safest."
                 : "Your van is in the driveway, out the open garage door on the left. Click it (or press T beside it) and put this job's breaker, cable and connectors on the table. The house is live: turning the main OFF before you work is safest.");
@@ -174,10 +180,12 @@ namespace PanelGame
             job.CableRun = false;   // the Romex is still on the table
             BuildRoom();
             ResetPlayer();
+            SetUpBoxSite();         // a device job: open up its box in the house (before the bucket goes beside it)
             BuildWorkspace();
             BuildPanel();
             BuildCable();
             BuildLoadDevice();
+            BuildBoxRig();
             RefreshVisuals();
         }
 
@@ -750,8 +758,8 @@ namespace PanelGame
             else if (job.Split) BuildApplianceReceptacle();
             else if (job.Device == "dishwasher") BuildDishwasherBox();
             else BuildLamp();
-            if (!job.IsRepair) return;
-            // a service call has no new circuit, so there's nothing on the wall beside the panel
+            if (!job.IsRepair && job.Box == null) return;
+            // a service call or a device job has no new circuit, so there's nothing on the wall beside the panel
             for (int i = children; i < root.childCount; i++) root.GetChild(i).gameObject.SetActive(false);
             worldLabels.RemoveRange(labels, worldLabels.Count - labels);
         }
@@ -934,8 +942,9 @@ namespace PanelGame
             {
                 var ray = cam.ScreenPointToRay(ScreenMouse());
                 var plane = new Plane(Vector3.back, new Vector3(0, 0, -0.06f));
-                if (plane.Raycast(ray, out float d)) ends[held].position = ray.GetPoint(d);
+                if (ends.TryGetValue(held, out var heldEnd) && plane.Raycast(ray, out float d)) heldEnd.position = ray.GetPoint(d);
             }
+            UpdateBoxHeld();
             foreach (var c in job.Cable.Conductors)
             {
                 ends[c].gameObject.SetActive(job.CableRun);
@@ -1098,6 +1107,16 @@ namespace PanelGame
             if (kind == HeldKind.Meter) { MeterClick(target); return; }
             if (kind == HeldKind.Pen) { PenClick(target); return; }
             if (kind == HeldKind.Clamp) { ClampClick(target); return; }
+
+            // the device box out in the house (BoxWork.cs)
+            if (IsBoxTarget(target))
+            {
+                if (held != null && !IsBoxWire(held)) { Say("That wire belongs in the panel. Right-click to let go of it."); return; }
+                BoxClick(target, kind);
+                ClearIfChanged(); RefreshVisuals(); CheckRepairAfterPower();
+                return;
+            }
+            if (held != null && IsBoxWire(held)) { Say($"You're holding the {BoxWireName(held)}: land it on a screw in the box or push it into a connector. Right-click lets go."); return; }
 
             if (target is ReceptacleRef rr)
             {
@@ -1339,7 +1358,8 @@ namespace PanelGame
             approved = lastReport.Passed;
             firstTry = lastReport.Passed && inspectionCalls == 1;
             string xpNote = lastReport.Passed ? AwardInspectionXp() : "";
-            string next = CanFinish ? " The day already ran fine: press Finish job and get paid."
+            string next = job.IsDeviceJob ? (CanFinish ? " Press F (or Finish job) to get paid." : " Next: " + DeviceBlocker())
+                : CanFinish ? " The day already ran fine: press Finish job and get paid."
                 : powered && NewCircuitOn ? " Flip your breaker off and on to run the day again, then finish the job."
                 : " Turn the main and your breaker on to run the day, then finish the job to get paid.";
             Say(lastReport.Passed ? "Inspection passed." + xpNote + next
@@ -1479,6 +1499,8 @@ namespace PanelGame
             if (c.Target as string == "charger")
                 return $"Wall charger, current switch at {job.ChargerSetting} A (the owner asked for {job.ChargerRequested} A): click to change";
             if (!string.IsNullOrEmpty(c.Tooltip) && !(c.Target is Terminal)) return c.Tooltip;
+            if (c.Target is Conductor bw && IsBoxWire(bw)) return BoxWireTip(bw);
+            if (c.Target is Terminal bt && job.Box != null && job.Box.Has(bt)) return TermTip(bt);
             if (c.Target is Conductor cd) return Describe(cd) + (cd.LandedOn != null ? $" on {cd.LandedOn.Id}" + (cd.LandedOn.Torqued ? ", torqued" : ", not torqued") : "");
             if (c.Target is Terminal t)
             {
@@ -1493,6 +1515,8 @@ namespace PanelGame
             if (cam == null) return;
             foreach (var (pos, text) in worldLabels) WorldLabel(pos, text);
             DrawPickupLabels();
+            DrawBoxLabels();
+            if (worldLabelsBucket.text != null) WorldLabel(worldLabelsBucket.at, worldLabelsBucket.text);
             if (mainHandle != null)
             {
                 mainLabel.normal.textColor = powered ? new Color(1f, 0.45f, 0.4f) : new Color(0.55f, 0.95f, 0.55f);
@@ -1522,7 +1546,9 @@ namespace PanelGame
 
         void WorldLabel(Vector3 world, string text, GUIStyle style, float width)
         {
-            if (walkMode && !InGarage && world.z > -4.1f) return;   // garage labels don't show through the house walls
+            bool inHouse = walkMode ? !InGarage : boxView && boxRoom != null;
+            if (inHouse && world.z > -4.1f) return;    // garage labels don't show through the house walls
+            if (!inHouse && world.z < -4.1f) return;   // nor the house's (the box, your bucket) through the garage wall
             var sp = cam.WorldToScreenPoint(world);
             if (sp.z < 0 || !cam.pixelRect.Contains(new Vector2(sp.x, sp.y))) return;
             var r = new Rect(sp.x - width / 2, Screen.height - sp.y - 11, width, 22);
@@ -1580,6 +1606,7 @@ namespace PanelGame
             if (GUILayout.Button("Table")) ViewTable();
             if (GUILayout.Button("Tool belt")) ViewBag();
             if (GUILayout.Button("Van")) ViewVan();
+            if (job.IsDeviceJob && GUILayout.Button("Box")) ViewBox();
             GUILayout.EndHorizontal();
             if (GUILayout.Button("Truck stock, supply house and upgrades (T)")) OpenTruck(TruckTab.Stock);
             GUILayout.BeginHorizontal();
@@ -1587,7 +1614,20 @@ namespace PanelGame
             if (walkMode && CanLockLook && GUILayout.Button("Back to walking (Tab)")) { cursorFree = false; GUIUtility.keyboardControl = 0; }
             GUILayout.EndHorizontal();
 
-            if (!job.IsRepair)
+            // the box you're working in (on a service call, once you've found it and opened it up)
+            if (job.Box != null && (job.IsDeviceJob || !job.Box.PlateOn)) DrawBoxPanel();
+            if (job.IsDeviceJob)
+            {
+                GUILayout.Space(6);
+                GUILayout.Label($"Materials off your truck: ${job.MaterialCost}", wrap);
+                GUILayout.Label(tableDevices.Count + tableBags.Count == 0
+                    ? "Your bucket is empty. Walk out to your van in the driveway and bring in what this job needs."
+                    : "In your bucket: " + BucketSummary() + ".", small);
+                GUILayout.Space(8);
+                if (GUILayout.Button(inspectionCalls == 0 ? "Call the inspector" : $"Call the inspector (call #{inspectionCalls + 1})", GUILayout.Height(34))) CallInspector();
+                if (profile.Level(Skill.CodeKnowledge) >= 2 && GUILayout.Button("Self-check against the code book")) SelfCheck();
+            }
+            else if (!job.IsRepair)
             {
                 GUILayout.Space(6);
                 GUILayout.Label("<b>Panel directory</b> for your new breaker", wrap);
@@ -1637,6 +1677,7 @@ namespace PanelGame
             bool ran = lastPower != null && lastPower.Satisfied;
             GUILayout.Label("<b>To get paid</b>", wrap);
             if (job.IsRepair) DrawRepairChecklist();
+            else if (job.IsDeviceJob) DrawDeviceChecklist();
             else
             {
                 GUILayout.Label((approved ? "[x] " : "[  ] ") + "Inspector signed off", approved ? good : small);
@@ -1665,6 +1706,7 @@ namespace PanelGame
             GUILayout.EndScrollView();
 
             GUILayout.FlexibleSpace();
+            if (job.Box != null && (job.IsDeviceJob || !job.Box.PlateOn)) { GUILayout.Label($"<b>How to play</b>   ({GameVersion.Title})\n" + BoxHowTo, small); GUILayout.EndArea(); return; }
             GUILayout.Label($"<b>How to play</b>   ({GameVersion.Title})\n" +
                 "The panel starts live. You can work hot, but slips and live terminals zap you (energy and pay). Click the main breaker's lever to turn it off, and back on when you're done. Click your breaker's lever to turn it on; a tripped lever resets by clicking it to OFF, then ON.\n" +
                 "Your van is in the driveway, out the open garage door. Click it (or press T beside it) to put this job's materials on the table, buy stock at the supply house, and upgrade the van. Each job's breaker, cable and connector come off the truck when you finish.\n" +

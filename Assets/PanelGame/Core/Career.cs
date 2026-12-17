@@ -217,6 +217,8 @@ namespace PanelGame.Core
         public Fatigue Fatigue = new Fatigue();
         /// <summary>Your service van and the stock on its shelves.</summary>
         public Truck Truck = Truck.Starter();
+        /// <summary>The van got the v0.4 device kit (new vans come with it).</summary>
+        public bool DeviceKit = true;
         /// <summary>What you owe on your supply house account.</summary>
         public int Account;
 
@@ -366,7 +368,7 @@ namespace PanelGame.Core
             // the materials were bought at the supply house: they come off the truck now
             pay.Notes.AddRange(Truck.UseJobMaterials(job));
             if (firstTry) pay.Lines.Add(("Passed inspection on the first call", 50));
-            if (power != null && power.Safe) pay.Lines.Add(("Safe power test", 25));
+            if (power != null && power.Safe) pay.Lines.Add((job.IsDeviceJob ? "Tested it and it works" : "Safe power test", 25));
             if (minutes <= 60) pay.Lines.Add(("Finished in under an hour", 30));
             int tip = 10 * Level(Skill.CustomerRelations) + 5 * Level(Skill.Workmanship);
             if (tip > 0) pay.Lines.Add(("Tip for neat work and good service", tip));
@@ -448,6 +450,7 @@ namespace PanelGame.Core
             sb.Append("truck=").Append(Truck.Serialize()).Append('\n');
             sb.Append("truckup=").Append(string.Join(",", Truck.Upgrades)).Append('\n');
             sb.Append("account=").Append(Account).Append('\n');
+            sb.Append("devkit=").Append(DeviceKit ? 1 : 0).Append('\n');
             return sb.ToString();
         }
 
@@ -455,6 +458,8 @@ namespace PanelGame.Core
         {
             var p = new Profile();
             if (string.IsNullOrEmpty(text)) return p;
+            p.DeviceKit = false;
+            bool sawTruck = false;
             foreach (var line in text.Split('\n'))
             {
                 int eq = line.IndexOf('=');
@@ -481,11 +486,15 @@ namespace PanelGame.Core
                         if (double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out double e)) p.Fatigue.Energy = e;
                         break;
                     // saves from before v0.3 have no truck line and keep the starter van
-                    case "truck": p.Truck.ParseStock(v); break;
+                    case "truck": p.Truck.ParseStock(v); sawTruck = true; break;
+                    case "devkit": p.DeviceKit = n > 0; break;
                     case "truckup": p.Truck.ParseUpgrades(v); break;
                     case "account": p.Account = Math.Max(0, n); break;
                 }
             }
+            // saves from before v0.4: the van gets its device kit once (a save with no truck line has the starter van, kit included)
+            if (!sawTruck) p.DeviceKit = true;
+            if (!p.DeviceKit) { Truck.AddDeviceKit(p.Truck); p.DeviceKit = true; }
             return p;
         }
     }

@@ -76,7 +76,7 @@ namespace PanelGame
 
         void LayOutRancher()
         {
-            rooms.Clear(); openings.Clear(); outletCounts.Clear();
+            rooms.Clear(); openings.Clear(); outletCounts.Clear(); wallDevices.Clear();
             void R(string name, float x0, float z0, float x1, float z1, Color paint, string noOutlets = "", bool decora = false)
             {
                 var r = new Room { Name = name, X0 = x0, Z0 = z0, X1 = x1, Z1 = z1, Index = rooms.Count, Layer = FirstHouseLayer + rooms.Count, NoOutlets = noOutlets, Decora = decora };
@@ -343,21 +343,38 @@ namespace PanelGame
 
         void Outlet(Room r, Side s, float along, float y, OutletStyle style, float standOff = 0f)
         {
+            int first = r.T.childCount;
+            var rr = BuildOutlet(r, s, along, y, style, standOff);
+            RegisterWallDevice(r, s, along, y, style, first, rr, null);
+        }
+
+        /// <summary>Remembers a receptacle or switch and the pieces it's made of, so a device job can open it up.</summary>
+        void RegisterWallDevice(Room r, Side s, float along, float y, OutletStyle style, int firstChild, ReceptacleRef rr, Room controls)
+        {
+            var wd = new WallDevice { Room = r, Side = s, Along = along, Y = y, Style = style, Ref = rr, Switch = controls != null, Controls = controls };
+            for (int i = firstChild; i < r.T.childCount; i++) wd.Parts.Add(r.T.GetChild(i).gameObject);
+            wallDevices.Add(wd);
+        }
+
+        ReceptacleRef BuildOutlet(Room r, Side s, float along, float y, OutletStyle style, float standOff)
+        {
             var white = HMat("device white", new Color(0.95f, 0.95f, 0.93f), 0f, 0.55f);
             var slot = HMat("slot", new Color(0.1f, 0.1f, 0.1f), 0f, 0.2f);
             float inset = WallT + 0.003f + standOff;
             if (style == OutletStyle.Dryer)
             {
                 var dplate = HB(r, "Dryer outlet plate", WP(r, s, along, FloorY + y, inset), WS(s, 0.115f, 0.115f, 0.006f), white, true);
-                MakeClickable(dplate, NextReceptacle(r.Name, style), "Dryer receptacle");
+                var dref = NextReceptacle(r.Name, style);
+                MakeClickable(dplate, dref, "Dryer receptacle");
                 HC(r, "Dryer outlet face", WP(r, s, along, FloorY + y, inset + 0.004f), 0.07f, 0.006f, white, s == Side.N || s == Side.S ? new Vector3(90, 0, 0) : new Vector3(0, 0, 90));
                 foreach (var (dx, dy) in new[] { (-0.016f, 0.008f), (0.016f, 0.008f), (0f, -0.016f), (0f, 0.024f) })
                     HB(r, "Slot", WP(r, s, along + dx, FloorY + y + dy, inset + 0.008f), WS(s, 0.004f, 0.011f, 0.002f), slot);
-                return;
+                return dref;
             }
             // the plate keeps its collider: a meter, a pen or your hand can use the receptacle
             var plate = HB(r, "Outlet plate", WP(r, s, along, FloorY + y, inset), WS(s, 0.07f, 0.115f, 0.006f), white, true);
-            MakeClickable(plate, NextReceptacle(r.Name, style), "Receptacle");
+            var rr = NextReceptacle(r.Name, style);
+            MakeClickable(plate, rr, "Receptacle");
             if (style == OutletStyle.Duplex)
             {
                 foreach (float dy in new[] { -0.019f, 0.019f })
@@ -366,7 +383,7 @@ namespace PanelGame
                     foreach (float dx in new[] { -0.006f, 0.006f })
                         HB(r, "Slot", WP(r, s, along + dx, FloorY + y + dy + 0.003f, inset + 0.0065f), WS(s, 0.0025f, 0.008f, 0.001f), slot);
                 }
-                return;
+                return rr;
             }
             HB(r, "Decora face", WP(r, s, along, FloorY + y, inset + 0.004f), WS(s, 0.034f, 0.067f, 0.004f), white);
             float[] faces = style == OutletStyle.Gfci ? new[] { -0.022f, 0.022f } : new[] { -0.016f, 0.016f };
@@ -378,12 +395,20 @@ namespace PanelGame
                 HB(r, "Test button", WP(r, s, along, FloorY + y + 0.004f, inset + 0.007f), WS(s, 0.012f, 0.006f, 0.002f), HMat("gfci test", new Color(0.12f, 0.12f, 0.12f), 0f, 0.5f));
                 HB(r, "Reset button", WP(r, s, along, FloorY + y - 0.005f, inset + 0.007f), WS(s, 0.012f, 0.006f, 0.002f), white);
             }
+            return rr;
         }
 
         /// <summary>A rocker switch that turns the room's ceiling lights on and off.</summary>
         void LightSwitch(Room r, Side s, float along, Room controls = null)
         {
             controls = controls ?? r;
+            int first = r.T.childCount;
+            BuildLightSwitch(r, s, along, controls);
+            RegisterWallDevice(r, s, along, 1.2f, OutletStyle.Decora, first, null, controls);
+        }
+
+        void BuildLightSwitch(Room r, Side s, float along, Room controls)
+        {
             var white = HMat("device white", new Color(0.95f, 0.95f, 0.93f), 0f, 0.55f);
             var plate = HB(r, "Switch plate", WP(r, s, along, FloorY + 1.2f, WallT + 0.003f), WS(s, 0.07f, 0.115f, 0.006f), white, true);
             var rocker = HB(r, "Rocker", WP(r, s, along, FloorY + 1.2f, WallT + 0.008f), WS(s, 0.033f, 0.066f, 0.006f), white);

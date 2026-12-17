@@ -10,7 +10,9 @@ namespace PanelGame.Core
 
     public enum ConductorRole { Hot, Neutral, Ground }
 
-    public enum TerminalKind { BreakerLug, NeutralBar, GroundBar }
+    /// <summary>Panel terminals, then the ones in a device box (v0.4): a device's hot (brass) and neutral (silver) screws,
+    /// its green ground screw (or a disconnect's ground bar), and a splice (a wire nut or a lever connector).</summary>
+    public enum TerminalKind { BreakerLug, NeutralBar, GroundBar, DeviceHot, DeviceNeutral, DeviceGround, Splice }
 
     /// <summary>NM-B (Romex) is limited to its 60 C ampacity (334.80). MC cable with THHN conductors can use the 75 C
     /// column when the breaker and equipment terminals are rated 75 C (110.14(C)(1)).</summary>
@@ -82,16 +84,28 @@ namespace PanelGame.Core
         public int PreexistingConductors; // wires from the house's existing circuits
         public bool Torqued;   // tightened to the label value with a torque screwdriver (NEC 110.14(D))
         public bool Snug;      // tightened by hand with a plain screwdriver: holds, but not verified to spec
+        /// <summary>What to call it in a device box, e.g. "new GFCI's LINE brass screw" (null on panel terminals).</summary>
+        public string Label;
+        /// <summary>How many conductors it's listed for: 1 for a device screw, more for a splice or a ground bar (0 = not
+        /// checked here; the panel rules check the panel).</summary>
+        public int Ports;
+        /// <summary>A splice made with a lever connector (false: a twist-on wire nut).</summary>
+        public bool Lever;
+        /// <summary>The wire is pushed into the back-stab hole beside the screw instead of under it. Tightening the screw does
+        /// nothing for it, and old ones burn loose.</summary>
+        public bool PushIn;
 
         /// <summary>Electrically tight: no arcing. Torqued or at least snugged down.</summary>
-        public bool Tight => Torqued || Snug;
+        public bool Tight => !PushIn && (Torqued || Snug);
+        public bool IsSplice => Kind == TerminalKind.Splice;
+        public bool InBox => Kind >= TerminalKind.DeviceHot;
 
         /// <summary>Contact resistance when the screw is not tight, in ohms. A freshly landed wire that was never tightened
         /// is about 0.8; a burned, loose old connection can be several ohms, and an open one is effectively infinite.</summary>
         public double LooseOhms = 0.8;
 
         /// <summary>Resistance of the connection under this screw, in ohms.</summary>
-        public double ContactOhms => Torqued ? 0.0005 : Snug ? 0.002 : LooseOhms;
+        public double ContactOhms => PushIn ? LooseOhms : Torqued ? 0.0005 : Snug ? 0.002 : LooseOhms;
 
         public int ConductorCount => Landed.Count + PreexistingConductors;
     }
@@ -106,6 +120,8 @@ namespace PanelGame.Core
         public bool Reidentified;
         /// <summary>A wire nut twisted onto the end of a spare conductor that isn't landed anywhere.</summary>
         public bool Capped;
+        /// <summary>A pigtail's other end: a short piece of wire has two ends you land separately (null for cable wires).</summary>
+        public Conductor Mate;
         public bool IsWhite => Color == "white";
     }
 
@@ -304,6 +320,11 @@ namespace PanelGame.Core
         public string FaultFix = "";      // what the fix was, for the payday screen
         public string HouseId = "rancher";
         public readonly List<List<Load>> DayPhases = new List<List<Load>>(); // cumulative loads through a simulated day
+        // ---- device work (v0.4) ----
+        /// <summary>The box you work in on a device job or a device service call (null on panel work).</summary>
+        public DeviceBox Box;
+        /// <summary>A device work order: swap or add a device in a box out in the house. No new circuit.</summary>
+        public bool IsDeviceJob => Box != null && !IsRepair;
 
         public BreakerSlot NewBreakerSlot =>
             Panel.Slots.FirstOrDefault(s => !s.Preexisting && s.Breaker != null && s.PrimaryPole == null);
@@ -341,15 +362,29 @@ namespace PanelGame.Core
             t.Landed.Add(c);
             t.Torqued = false;
             t.Snug = false;
+            // a lever connector holds as soon as its lever snaps down; a wire nut is twisted back on with the new wire
+            if (t.IsSplice) t.Snug = true;
         }
 
         public void Unland(Conductor c)
         {
             if (c.LandedOn == null) return;
-            c.LandedOn.Landed.Remove(c);
-            c.LandedOn.Torqued = false;
-            c.LandedOn.Snug = false;
+            var t = c.LandedOn;
+            t.Landed.Remove(c);
+            t.Torqued = false;
+            t.Snug = false;
             c.LandedOn = null;
+            if (t.PushIn)
+            {
+                // pulled out of the back-stab hole: whatever was burned there is gone with it
+                t.PushIn = false;
+                t.LooseOhms = 0.8;
+            }
+            if (t.IsSplice)
+            {
+                t.Snug = t.Landed.Count > 0;
+                if (t.Landed.Count == 0) Box?.Splices.Remove(t);   // an empty connector comes off and goes back in your pocket
+            }
         }
 
         /// <summary>Installs the breaker. Returns false (and installs nothing) if it doesn't fit there.</summary>
@@ -426,6 +461,7 @@ namespace PanelGame.Core
                     cost += 0.15 * Cable.Conductors.Count(c => c.Capped);
                     if (Cable.Conductors.Any(c => c.Reidentified)) cost += 0.25;
                 }
+                if (Box != null) cost += Box.MaterialCost;
                 return (int)System.Math.Round(cost);
             }
         }

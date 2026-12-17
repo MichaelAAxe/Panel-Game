@@ -9,7 +9,7 @@ using System.Linq;
 
 namespace PanelGame.Core
 {
-    public enum StockKind { Cable, Breaker, Connector, WireNut, Coming }
+    public enum StockKind { Cable, Breaker, Connector, WireNut, Coming, Device, Plate, Lever }
 
     /// <summary>Something the supply house sells. Cable is counted in feet, everything else in pieces.</summary>
     public sealed class StockDef
@@ -96,14 +96,44 @@ namespace PanelGame.Core
             Add("nmc34", "3/4 in Romex connector", "Connectors", StockKind.Connector, 10, 15, "bag of 10", 1, "NM cable 8 and 6 AWG");
             Add("mcc38", "3/8 in MC connector", "Connectors", StockKind.Connector, 25, 22, "bag of 25", 1, "MC cable 14 through 10 AWG");
             Add("mcc34", "3/4 in MC connector", "Connectors", StockKind.Connector, 10, 25, "bag of 10", 1, "MC cable 8 and 6 AWG");
-            Add("wirenut", "Wirewell twist-on wire nut", "Wire nuts and splicing", StockKind.WireNut, 100, 15, "box of 100", 1, "Cap a spare conductor; splices in later builds");
-            Add("lever", "Latchway lever connector", "Wire nuts and splicing", StockKind.Coming, 50, 24, "box of 50", 1, "Splices in boxes", "v0.4");
+            Add("wirenut", "Wirewell twist-on wire nut", "Wire nuts and splicing", StockKind.WireNut, 100, 15, "box of 100", 1, "Cap a spare conductor, or splice wires in a box");
+            Add("lever", "Latchway 3-port lever connector", "Wire nuts and splicing", StockKind.Lever, 50, 24, "box of 50", 1, "Splices and pigtails in device boxes: lift the lever, push the wire in, snap it down");
+            // devices (v0.4): each, or a contractor 10-pack of the everyday receptacle
+            foreach (var d in Devices.All)
+            {
+                bool pack = d.Id == "rec15tr";
+                list.Add(new StockDef
+                {
+                    Id = d.Id, Name = d.Name, Group = d.Kind == DeviceKind.Disconnect ? "Disconnects" : d.IsSwitch ? "Switches and dimmers" : "Receptacles",
+                    Kind = StockKind.Device, PackQty = pack ? 10 : 1, PackPrice = Math.Round(d.Price * (pack ? 10 : 1), 2), PackName = pack ? "contractor 10-pack" : "each",
+                    PackBulk = d.Kind == DeviceKind.Disconnect ? 3 : pack ? 2 : 0.3,
+                    UsedFor = DeviceUse(d),
+                });
+            }
+            foreach (var (id, name, _, price) in Devices.Plates)
+                list.Add(new StockDef { Id = id, Name = name, Group = "Wall plates", Kind = StockKind.Plate, PackQty = 10, PackPrice = Math.Round(price * 10, 2), PackName = "pack of 10", PackBulk = 0.5,
+                    UsedFor = id == "plate-duplex" ? "Round-slot duplex receptacles" : "Decorator devices: GFCI, AFCI, rocker switches, dimmers" });
             Add("staples", "Cable staples", "Rough-in", StockKind.Coming, 500, 9, "box of 500", 1, "Securing Romex to studs (334.30)", "v0.5");
             Add("thhn", "THHN stranded wire on spools", "Rough-in", StockKind.Coming, 500, 0, "500 ft spool", 4, "Pulling through conduit", "v0.5");
             Add("pvc", "3/4 in PVC conduit and fittings", "Rough-in", StockKind.Coming, 10, 0, "10 ft sticks", 3, "Outdoor runs", "v0.5");
-            Add("devices", "Receptacles, switches and boxes", "Devices", StockKind.Coming, 10, 0, "box of 10", 2, "Device work orders", "v0.4");
+            Add("boxes", "Old-work boxes, fan boxes and 2-gang boxes", "Rough-in", StockKind.Coming, 10, 0, "box of 10", 2, "Adding outlets and switches in finished walls", "v0.5");
             return list;
         }
+
+        static string DeviceUse(DeviceDef d) => d.Id switch
+        {
+            "rec15tr" => "Everyday receptacle swaps (tamper-resistant: required in houses)",
+            "rec15trd" => "Same, in decorator style",
+            "rec20tr" => "20 A circuits that need a 20 A receptacle",
+            "rec15" => "Not tamper-resistant: not allowed in a house (406.12)",
+            "gfci15" => "Baths, garages, outdoors: protects what's on its LOAD side",
+            "gfci20" => "20 A GFCI: baths, laundry, kitchens",
+            "afci15" => "Replacing receptacles in bedrooms and living areas on a plain breaker (406.4(D)(4))",
+            "dfr20" => "Laundry and kitchen replacements: AFCI and GFCI in one",
+            "rocker" => "Plain on/off for lights",
+            "dimmer" => "Dimming LED and incandescent lights",
+            _ => "Water heaters and other 240 V appliances: a disconnect within sight",
+        };
 
         static string CableUse(CableDef c)
         {
@@ -191,7 +221,16 @@ namespace PanelGame.Core
                 t.Add(b, 1);
             t.Add("nmc38", 25);
             t.Add("wirenut", 100);
+            AddDeviceKit(t);
             return t;
+        }
+
+        /// <summary>v0.4: the boss stocked every van for device work (saves from before v0.4 get it once, on load).</summary>
+        public static void AddDeviceKit(Truck t)
+        {
+            t.Add("rec15tr", 10); t.Add("gfci15", 2); t.Add("rocker", 2); t.Add("dimmer", 2);
+            t.Add("plate-duplex", 10); t.Add("plate-decora", 10);
+            t.Add("lever", 50);
         }
 
         /// <summary>Takes a finished job's materials off the truck. Returns what came off, for the payday screen.</summary>
@@ -212,6 +251,14 @@ namespace PanelGame.Core
                     Use(SupplyHouse.ConnectorFor(job.Cable.ConnectorKind, job.Cable.ConnectorLarge), 1, "Cable connector");
                 int caps = job.Cable.Conductors.Count(c => c.Capped);
                 if (caps > 0) Use("wirenut", caps, "Wire nuts");
+            }
+            var box = job.Box;
+            if (box != null)
+            {
+                if (box.New != null) Use(box.New.Def.Id, 1, box.New.Def.Name);
+                if (box.NewPlateId != null) Use(box.NewPlateId, 1, SupplyHouse.Get(box.NewPlateId)?.Name ?? "Wall plate");
+                if (box.SplicesMadeLever > 0) Use("lever", box.SplicesMadeLever, "Lever connectors");
+                if (box.SplicesMadeNut > 0) Use("wirenut", box.SplicesMadeNut, "Wire nuts");
             }
             return used;
         }

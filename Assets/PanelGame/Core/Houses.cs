@@ -12,6 +12,8 @@ namespace PanelGame.Core
         public string Name;
         public RoomUse Use;
         public int Floor;   // 0 main floor, 1 second, 2 third, -1 basement
+        /// <summary>Its devices are decorator style (rectangular faces, Decora-type plates).</summary>
+        public bool Decora;
     }
 
     public sealed class HousePlan
@@ -41,15 +43,15 @@ namespace PanelGame.Core
             var h = new HousePlan { Id = "rancher", Name = "a 1970s ranch with a crawl space", Stories = 1, Attic = true, Crawl = true };
             h.Add("Kid's bedroom", RoomUse.Bedroom);
             h.Add("Utility room", RoomUse.Utility);
-            h.Add("Laundry room", RoomUse.Laundry);
-            h.Add("Kitchen", RoomUse.Kitchen);
-            h.Add("Dining room", RoomUse.Dining);
+            h.Add("Laundry room", RoomUse.Laundry).Decora = true;
+            h.Add("Kitchen", RoomUse.Kitchen).Decora = true;
+            h.Add("Dining room", RoomUse.Dining).Decora = true;
             h.Add("Hallway", RoomUse.Hall);
-            h.Add("Main bedroom", RoomUse.Bedroom);
-            h.Add("Main bathroom", RoomUse.Bath);
+            h.Add("Main bedroom", RoomUse.Bedroom).Decora = true;
+            h.Add("Main bathroom", RoomUse.Bath).Decora = true;
             h.Add("Hall bathroom", RoomUse.Bath);
             h.Add("Office", RoomUse.Office);
-            h.Add("Living room", RoomUse.Living);
+            h.Add("Living room", RoomUse.Living).Decora = true;
             h.Add("Garage", RoomUse.Garage);
             return h;
         }

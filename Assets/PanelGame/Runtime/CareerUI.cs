@@ -31,6 +31,7 @@ namespace PanelGame
                 var t = c.LandedOn;
                 sb.Append(c.Id).Append(':').Append(t?.Id).Append(t != null && t.Torqued ? "T" : t != null && t.Snug ? "S" : "").Append(c.Reidentified ? "R" : "").Append(c.Capped ? "C" : "").Append(';');
             }
+            sb.Append(BoxFingerprint());
             return sb.ToString();
         }
         bool firstTry;
@@ -64,13 +65,15 @@ namespace PanelGame
         // ================= fatigue =================
 
         /// <summary>Spends energy and time on a task. Returns false (and says so) if tired hands fumbled it.</summary>
-        bool Work(WorkAction a)
+        /// <param name="live">Is what you're working on live? Default: the panel (the main is ON).</param>
+        /// <param name="slip">What a slip touches when it's live.</param>
+        bool Work(WorkAction a, bool? live = null, string slip = null)
         {
             if (profile.Fatigue.Work(a, profile)) return true;
             // a slip in a live panel can find the bus; insulated screwdrivers save you on screw work
             bool screw = a == WorkAction.Torque || a == WorkAction.Snug || a == WorkAction.BondScrew;
             bool risky = screw || a == WorkAction.LandWire || a == WorkAction.InstallBreaker || a == WorkAction.RemoveBreaker;
-            if (powered && risky && !(screw && Insulated)) { Zap("You slipped and touched the live bus."); return false; }
+            if ((live ?? powered) && risky && !(screw && Insulated)) { Zap(slip ?? "You slipped and touched the live bus."); return false; }
             Say(a switch
             {
                 WorkAction.Torque or WorkAction.Snug or WorkAction.BondScrew => "Your hands slipped and the screwdriver jumped out of the screw. Try again.",
@@ -164,12 +167,14 @@ namespace PanelGame
         }
 
         bool CanFinish => job.IsRepair ? lastPayout == null && RepairBlocker() == null
+            : job.IsDeviceJob ? lastPayout == null && DeviceBlocker() == null
             : lastPayout == null && approved && powered && NewCircuitOn && lastPower != null && lastPower.Satisfied;
 
         /// <summary>The next thing to do before you can finish and get paid, or null when you can finish now.</summary>
         string FinishBlocker()
         {
             if (job.IsRepair) return RepairBlocker();
+            if (job.IsDeviceJob) return DeviceBlocker();
             if (lastPayout != null) return "You've been paid for this job. Pick the next work order.";
             if (job.NewBreakerSlot == null)
                 return tableBreakers.Count == 0 ? "Bring a breaker in from your van in the driveway: click the van, or press T beside it." : "Install your new breaker in the panel.";
@@ -200,8 +205,10 @@ namespace PanelGame
 
         void FinishJob()
         {
+            if (job.Box != null) RebuildBoxRig();   // counts the connectors you used, so they come off the truck
             lastPayout = job.IsRepair ? profile.CompleteRepair(job, diagnosed, zaps == 0, profile.Fatigue.Minutes)
-                                      : profile.CompleteJob(job, firstTry, lastPower, profile.Fatigue.Minutes);
+                       : job.IsDeviceJob ? profile.CompleteJob(job, firstTry, new EnergizeResult { LightOn = true }, profile.Fatigue.Minutes)
+                       : profile.CompleteJob(job, firstTry, lastPower, profile.Fatigue.Minutes);
             if (zaps > 0)
             {
                 lastPayout.Lines.Add(($"Zapped working live x{zaps} (first aid, lost time)", -ZapCost * zaps));

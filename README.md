@@ -1,6 +1,6 @@
-# Panel wiring game: prototype (v0.3)
+# Panel wiring game: prototype (v0.4)
 
-An electrician game built on the US NEC and real US materials. Add new circuits to a lived-in house's 200 A panel and pass the inspector, or take service calls where something in the house is really wrong and track it down with your meter. Electricity is simulated for real: current goes out on the hot and comes back on the neutral (or, when something's wrong, the ground), so every meter reading is the real one.
+An electrician game built on the US NEC and real US materials. Add new circuits to a lived-in house's 200 A panel and pass the inspector, swap receptacles, GFCIs and switches out in the house, or take service calls where something in the house is really wrong and track it down with your meter. Electricity is simulated for real: current goes out on the hot and comes back on the neutral (or, when something's wrong, the ground), so every meter reading is the real one.
 
 See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
 
@@ -23,7 +23,7 @@ You're standing in the owner's garage in first person, facing the panel. Your to
 | 1-7 | Grab a tool from your belt (or look down and click it) |
 | Scroll | Lean in (zoom) on small terminals |
 | Tab | Free the mouse to use the menus on the sides; Tab again to walk |
-| V | Switch to the inspect camera (right-drag to orbit, scroll to zoom) and back |
+| V | Switch to the inspect camera (right-drag to orbit, scroll to zoom) and back. Standing at a device job's box, V gets you up close to it |
 | M | Switch the multimeter between volts and ohms (while you hold it) |
 | I | Call the inspector |
 | T | Truck screen: what's on the van, the supply house, van upgrades, tool tree |
@@ -57,11 +57,23 @@ The garage is attached to a furnished single-story rancher. The doorway at the b
 - Attic: click the hatch in the hallway ceiling (or press E) to pull down the ladder and climb up. You crouch lower toward the eaves. Click the hatch panel to climb back down.
 - Crawl space: click the hatch in the utility room floor to drop down. Look up at the light from the hatch and click it to climb out.
 - A flashlight comes on in the attic and crawl space.
-- "Look at panel" and "Look at table" walk you straight back to the garage. The inspect view (V) only works in the garage.
+- "Look at panel" and "Look at table" walk you straight back to the garage. The inspect view (V) works in the garage, and up close at the box on a device job.
 
 Every receptacle in the house and garage is fed by a real breaker in that job's panel, and every room's lights run on a real circuit: they dim on a bad neutral, get too bright on a lost service neutral, and go dark with the main off (your flashlight comes on in a dark room). Service calls send you into the house to test them.
 
-Device work (swapping receptacles and switches), fans and in-wall work come in later builds.
+Fans and in-wall work come in later builds.
+
+## Device work
+
+About 3 in 10 work orders are device jobs out in the house: replace a worn receptacle, put in a GFCI, put a dimmer on a room's light, or put a 30 A disconnect on the garage water heater. The job's receptacle or switch is cut into the drywall as a real box you can open up. Look at: Box walks you there; press V beside it to get up close and V again to walk.
+
+- Bring the device (and a plate, lever connectors or wire nuts if you want them) in from the van. On a device job they go in a bucket by the box, not on the garage table.
+- Turn the circuit's breaker off at the panel first, or work it live with insulated screwdrivers and risk a zap on a fumble.
+- Screwdriver: on the plate's screw takes the plate off; on the mounting screws pulls the device out of the box on its wires (or screws it back in); on a terminal screw tightens it. Use the torque screwdriver on the disconnect's lugs.
+- Empty hand: click a wire's end to take it off its screw (or out of a back-stab hole or a lever connector), then click a screw to wrap it under. Click the old device to set it aside once its wires are off.
+- Device or plate in hand: click the box. Lever connectors or wire nuts in hand: click wire ends to join them. The buttons in the left panel cut pigtails.
+- Receptacle: hot on brass, neutral on silver, ground on green, one wire per screw. Two cables come in on a receptacle in the middle of a run: keep both on it (or pigtail them) so the outlets past it keep working. A GFCI's supply goes on LINE, and LOAD feeds the outlets past it; press TEST, then RESET, before you finish.
+- Put the plate back on, turn the breaker on, check that it works (your meter or pen reads the box live), call the inspector (I) and finish (F).
 
 ## Meters and real electricity
 
@@ -73,7 +85,7 @@ Device work (swapping receptacles and switches), fans and in-wall work come in l
 
 ## Service calls
 
-About a third of the work orders are service calls in a lived-in house. The owner tells you what's wrong; you find it, fix it, and turn everything back on. There's no inspector and no materials.
+About 3 in 10 work orders are service calls in a lived-in house. The owner tells you what's wrong; you find it, fix it, and turn everything back on. There's no inspector and no materials.
 
 - Dim lights in a room (a loose neutral): about 40 V neutral to ground at the receptacles while the heater runs.
 - Flickering power (a loose hot at the breaker terminal): low hot to neutral with nothing on the neutral.
@@ -81,6 +93,7 @@ About a third of the work orders are service calls in a lived-in house. The owne
 - Toaster weak, mixer smoking (a lost shared neutral on a multi-wire kitchen circuit): the two counters end up in series across 240 V.
 - A tingle from a metal lamp or computer (an open ground with a leaky appliance): the frame reads line voltage.
 - Dead outlets, no breaker tripped (a tripped GFCI): find the GFCI receptacle (its RESET button is popped out) and press it with an empty hand.
+- Half the outlets in a room dead, the TV and lamp won't come on (a back-stabbed receptacle whose push-in burned open): the last receptacle that still works has the wire to the rest of the room in a back-stab hole. Open it up, pull the wires out of the holes, wrap them under the screws and close it back up.
 
 Tighten the bad connection with a screwdriver (turn its breaker off first, or wear insulated drivers). Finding the problem with your meter before you fix it pays a bonus.
 
@@ -104,7 +117,7 @@ Every job is a random work order on a freshly scrambled panel: different existin
 Press T (or click the van) for the truck screen. Its tabs:
 
 - On the truck: everything on the van's shelves. Standing at the van, put things on the table: up to 7 breakers, 3 coils and 3 bags. Anything on the table can go back on the truck. What you used comes off the truck when you get paid.
-- Supply house: Bus Bar Electric Supply. Open a section, add boxes, coils or breakers to your order and buy it. Cash goes first and the rest goes on your account (up to $750), which comes out of your next payday. A run in the middle of a job takes 40 minutes and 8 energy; the "Restock the truck" button on the payday screen is free.
+- Supply house: Bus Bar Electric Supply. Open a section, add boxes, coils, breakers, devices or plates to your order and buy it. Cash goes first and the rest goes on your account (up to $750), which comes out of your next payday. A run in the middle of a job takes 40 minutes and 8 energy; the "Restock the truck" button on the payday screen is free.
 - Van upgrades: more shelf room (steel shelving, stacking bins, a high-roof van) and racks (ladder, conduit tube, wire reels). Paid in cash.
 - Tool tree: the same as on the career screen.
 
