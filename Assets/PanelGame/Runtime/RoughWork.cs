@@ -600,14 +600,24 @@ namespace PanelGame
         {
             var s = Site;
             float dia = p.Cable.Awg <= 10 ? 0.013f : 0.0105f;
-            foreach (var g in p.Path)
-                MakeClickable(Rod("Cable", U(g.A), U(g.B), dia, mat, roughLive, true), new CableSpan { Pull = p, Seg = g }, "");
+            // cables that share a hole or a stud face lie side by side instead of on top of each other
+            var off = new Vector3[p.Path.Count];
+            for (int i = 0; i < off.Length; i++) off[i] = LaneOffset(p, i, dia);
+            for (int i = 0; i < p.Path.Count; i++)
+            {
+                var g = p.Path[i];
+                MakeClickable(Rod("Cable", U(g.A) + off[i], U(g.B) + off[i], dia, mat, roughLive, true), new CableSpan { Pull = p, Seg = g }, "");
+                // a short jog where one lane meets the next (or the box it starts or ends at)
+                var prevOff = i == 0 ? Vector3.zero : off[i - 1];
+                if ((prevOff - off[i]).sqrMagnitude > 1e-8f) Rod("Cable jog", U(g.A) + prevOff, U(g.A) + off[i], dia, mat, roughLive);
+                if (i == p.Path.Count - 1 && off[i].sqrMagnitude > 1e-8f) Rod("Cable jog", U(g.B) + off[i], U(g.B), dia, mat, roughLive);
+            }
             // round the bends
             for (int i = 1; i < p.Path.Count; i++)
             {
                 var j = GameObject.CreatePrimitive(PrimitiveType.Sphere);
                 j.transform.SetParent(roughLive, false);
-                j.transform.localPosition = U(p.Path[i].A);
+                j.transform.localPosition = U(p.Path[i].A) + off[i];
                 j.transform.localScale = Vector3.one * dia;
                 j.GetComponent<Renderer>().sharedMaterial = mat;
                 j.layer = AdditionLayer;
@@ -633,16 +643,43 @@ namespace PanelGame
                 }
         }
 
-        static (Vector3 at, Vector3 dir) PointOn(Pull p, double s)
+        /// <summary>Where lane k of a shared line sits: 0 on the line, then alternately to one side and the other. Along a
+        /// stud or joist run the cables fan out through the wall's thickness; in a level run they stack up.</summary>
+        Vector3 LaneOffset(Pull p, int i, float dia)
         {
-            foreach (var g in p.Path)
+            int lane = Site.Lane(p, i);
+            if (lane == 0) return Vector3.zero;
+            float k = ((lane + 1) / 2) * dia * 1.05f * (lane % 2 == 1 ? 1f : -1f);
+            var g = p.Path[i];
+            var d = U(g.B) - U(g.A);
+            if (d.sqrMagnitude < 1e-8f) return Vector3.zero;
+            d.Normalize();
+            if (Mathf.Abs(d.y) < 0.7f) return Vector3.up * k;   // a level run: stack
+            // a vertical run: fan out through the nearest wall's thickness
+            FrameWall best = null; double bestD = double.MaxValue;
+            foreach (var w in Site.Walls)
+            {
+                double dn = (g.A.X - w.X0) * -w.Dz + (g.A.Z - w.Z0) * w.Dx;
+                if (System.Math.Abs(dn) < bestD) { bestD = System.Math.Abs(dn); best = w; }
+            }
+            var n = best == null ? Vector3.forward : new Vector3((float)-best.Dz, 0f, (float)best.Dx);
+            return n * k;
+        }
+
+        (Vector3 at, Vector3 dir) PointOn(Pull p, double s)
+        {
+            for (int i = 0; i < p.Path.Count; i++)
+            {
+                var g = p.Path[i];
                 if (s >= g.S0 - 1e-9 && s <= g.S1 + 1e-9)
                 {
                     double f = g.S1 - g.S0 < 1e-9 ? 0 : (s - g.S0) / (g.S1 - g.S0);
-                    var a = U(g.A); var b = U(g.B);
+                    var o = LaneOffset(p, i, p.Cable.Awg <= 10 ? 0.013f : 0.0105f);
+                    var a = U(g.A) + o; var b = U(g.B) + o;
                     var d = b - a;
                     return (Vector3.Lerp(a, b, (float)f), d.sqrMagnitude > 1e-8f ? d.normalized : Vector3.up);
                 }
+            }
             var last = p.Path[p.Path.Count - 1];
             return (U(last.B), Vector3.up);
         }

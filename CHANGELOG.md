@@ -2,6 +2,10 @@
 
 Each tested build gets a version number. It shows in the game (bottom right while walking, and at the top of "How to play"), and the commit on GitHub starts with it.
 
+## v0.5.3: cables no longer overlap (Dec 17, 2026)
+
+- Rough-in cables that share a hole or run along the same stud face now lie side by side (stacked in a level run, fanned through the wall's thickness on a vertical one) instead of drawing on top of each other. Staples follow their cable. Not yet checked on screen in Unity: the lane spacing (about one cable width) is a guess.
+
 ## v0.5.2: hammering staples (Dec 17, 2026)
 
 - Stapling with the hammer now takes hits instead of a random chance: the first click starts a staple, the third sets it, the fourth is snug, and the fifth crushes the jacket. Hover a staple to see its hit count. A started staple (1 or 2 hits) stands proud of the cable, doesn't hold it, and gets written up at the rough inspection. The staple gun still sets a staple in one shot and never crushes.

@@ -3,11 +3,12 @@
 A note for whoever picks this project up next (a new collaborator, or a new Claude project). Read this, then
 [README.md](README.md) for how to play and [CHANGELOG.md](CHANGELOG.md) for what each build added.
 
-Last updated with v0.5.2 (Dec 17, 2026).
+Last updated with v0.5.3 (Dec 17, 2026).
 
 ## Status
 
-- Latest build: **v0.5.2**: hammer staples take 3 hits to set and the 5th crushes the jacket (person's rule).
+- Latest build: **v0.5.3**: rough-in cables that share a hole or stud face fan out side by side (RoughSite.Lane in Core, LaneOffset in RoughWork.cs).
+- v0.5.2: hammer staples take 3 hits to set and the 5th crushes the jacket (person's rule).
 - v0.5.1: a small fix on v0.5: every label in the world is blue except the breakers' amps
   (white) and MAIN ON/OFF (red/green), and the bucket on device jobs has a "Your bucket" label (the person couldn't
   find it while testing). The person has started testing in Unity: expect reports.

@@ -663,6 +663,15 @@ static class Program
         Check(Fails(j, "rough-damage"), "a staple that crushed the jacket: the cable has to be replaced");
         p1.Crushed.Clear();
 
+        // cables through the same hole or along the same stud face fan out instead of overlapping
+        {
+            int maxLane = 0; bool lone = true;
+            foreach (var pp in r.Pulls) for (int ii = 0; ii < pp.Path.Count; ii++) { int ln = r.Lane(pp, ii); maxLane = Math.Max(maxLane, ln); }
+            lone = r.Pulls.Count > 0 && r.Lane(r.Pulls[0], 0) == 0;
+            Check(lone, "the first cable on a line has it to itself");
+            Check(maxLane >= 1, "the chain's cables share a box's stud and holes: a later one gets its own lane");
+        }
+
         // the hammer: 3 hits set a staple, the 5th crushes the jacket
         var pHit = r.Pulls.First(p => !p.HomeRun);
         double spot = Enumerable.Range(1, 400).Select(i => i * 0.01).First(x => x < pHit.Length && r.WhyCantStaple(pHit, x) == null);

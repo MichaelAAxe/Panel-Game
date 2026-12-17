@@ -373,6 +373,33 @@ namespace PanelGame.Core
         int nextId;
 
         public double AtticY => CeilingY + Framing.JoistDepth + 0.015;
+        /// <summary>How many earlier cables already run along the same line as this cable's segment i (through the same
+        /// hole or bay, on the same stud face). 0 = it has the line to itself; the drawing fans the others out beside it
+        /// so cables never overlap.</summary>
+        public int Lane(Pull p, int i)
+        {
+            var g = p.Path[i];
+            double dx = g.B.X - g.A.X, dy = g.B.Y - g.A.Y, dz = g.B.Z - g.A.Z, L = Math.Sqrt(dx * dx + dy * dy + dz * dz);
+            if (L < 1e-6) return 0;
+            double ux = dx / L, uy = dy / L, uz = dz / L;
+            double Off(P3 q) { double ax = q.X - g.A.X, ay = q.Y - g.A.Y, az = q.Z - g.A.Z;
+                double t = ax * ux + ay * uy + az * uz; double px = ax - t * ux, py = ay - t * uy, pz = az - t * uz;
+                return Math.Sqrt(px * px + py * py + pz * pz); }
+            double Along(P3 q) => (q.X - g.A.X) * ux + (q.Y - g.A.Y) * uy + (q.Z - g.A.Z) * uz;
+            int n = 0;
+            foreach (var q in Pulls)
+            {
+                if (q == p) break;
+                foreach (var h in q.Path)
+                {
+                    if (Off(h.A) > 0.006 || Off(h.B) > 0.006) continue;
+                    double a0 = Math.Min(Along(h.A), Along(h.B)), a1 = Math.Max(Along(h.A), Along(h.B));
+                    if (Math.Min(a1, L) - Math.Max(a0, 0) > 0.01) { n++; break; }
+                }
+            }
+            return n;
+        }
+
         public FrameWall Wall(string id) => Walls.FirstOrDefault(w => w.Id == id);
         public RoughBox BoxAt(PlannedBox p) => Boxes.FirstOrDefault(b => b.Plan == p);
         public RoughBox Box(string id) => Boxes.FirstOrDefault(b => b.Id == id);
