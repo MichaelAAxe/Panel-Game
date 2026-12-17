@@ -2,6 +2,10 @@
 
 Each tested build gets a version number. It shows in the game (bottom right while walking, and at the top of "How to play"), and the commit on GitHub starts with it.
 
+## v0.5.5: rounded cable bends (Dec 17, 2026)
+
+- Pulled cables now sweep round their corners (a curve about 2 in in radius, drawn as a short arc) instead of turning in a sharp point with a ball at the joint. Where a cable jogs between lanes at a shared hole it still has a joint. Look, not rules: the inspector doesn't check bend radius yet (NM's minimum is 5 times its diameter, 334.24). Not yet seen in Unity.
+
 ## v0.5.4: second hammer hit (Dec 17, 2026)
 
 - Fix: the second and later hammer hits on a staple were refused with "There's already a staple there", so a staple stayed at one hit. Hits 2 to 5 now count.

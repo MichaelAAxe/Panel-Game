@@ -603,18 +603,51 @@ namespace PanelGame
             // cables that share a hole or a stud face lie side by side instead of on top of each other
             var off = new Vector3[p.Path.Count];
             for (int i = 0; i < off.Length; i++) off[i] = LaneOffset(p, i, dia);
-            for (int i = 0; i < p.Path.Count; i++)
+            // Romex doesn't turn a sharp corner: it sweeps round a bend about 2 in in radius (4-1/2 in is the minimum for NM, 334.24,
+            // but a bay corner is drawn tighter than that to stay inside the stud bay)
+            int n = p.Path.Count;
+            var dirs = new Vector3[n];
+            for (int i = 0; i < n; i++) { var d0 = U(p.Path[i].B) - U(p.Path[i].A); dirs[i] = d0.sqrMagnitude > 1e-8f ? d0.normalized : Vector3.up; }
+            var cutIn = new float[n]; var cutOut = new float[n];   // how much of each segment's start and end the bend at its vertex takes
+            for (int i = 1; i < n; i++)
+            {
+                if (Vector3.Dot(dirs[i - 1], dirs[i]) > 0.98f || (off[i] - off[i - 1]).sqrMagnitude > 1e-8f) continue;   // straight on, or a jog between lanes
+                float lenPrev = (U(p.Path[i - 1].B) - U(p.Path[i - 1].A)).magnitude, lenNext = (U(p.Path[i].B) - U(p.Path[i].A)).magnitude;
+                float r = Mathf.Min(0.05f, lenPrev * 0.45f, lenNext * 0.45f);
+                cutOut[i - 1] = r; cutIn[i] = r;
+            }
+            for (int i = 0; i < n; i++)
             {
                 var g = p.Path[i];
-                MakeClickable(Rod("Cable", U(g.A) + off[i], U(g.B) + off[i], dia, mat, roughLive, true), new CableSpan { Pull = p, Seg = g }, "");
+                var a0 = U(g.A) + off[i] + dirs[i] * cutIn[i];
+                var b0 = U(g.B) + off[i] - dirs[i] * cutOut[i];
+                var span = new CableSpan { Pull = p, Seg = g };
+                MakeClickable(Rod("Cable", a0, b0, dia, mat, roughLive, true), span, "");
                 // a short jog where one lane meets the next (or the box it starts or ends at)
                 var prevOff = i == 0 ? Vector3.zero : off[i - 1];
                 if ((prevOff - off[i]).sqrMagnitude > 1e-8f) Rod("Cable jog", U(g.A) + prevOff, U(g.A) + off[i], dia, mat, roughLive);
-                if (i == p.Path.Count - 1 && off[i].sqrMagnitude > 1e-8f) Rod("Cable jog", U(g.B) + off[i], U(g.B), dia, mat, roughLive);
+                if (i == n - 1 && off[i].sqrMagnitude > 1e-8f) Rod("Cable jog", U(g.B) + off[i], U(g.B), dia, mat, roughLive);
+                // the bend into the next segment: a curve from the end of this one to the start of the next
+                if (i + 1 < n && cutOut[i] > 0f)
+                {
+                    var v = U(g.B) + off[i];
+                    var from = v - dirs[i] * cutOut[i];
+                    var to = v + dirs[i + 1] * cutIn[i + 1];
+                    var last = from;
+                    const int steps = 6;
+                    for (int k = 1; k <= steps; k++)
+                    {
+                        float t = k / (float)steps;
+                        var q = (1 - t) * (1 - t) * from + 2 * (1 - t) * t * v + t * t * to;   // a quadratic curve with the corner as its control point
+                        MakeClickable(Rod("Cable bend", last, q, dia, mat, roughLive, true), span, "");
+                        last = q;
+                    }
+                }
             }
-            // round the bends
-            for (int i = 1; i < p.Path.Count; i++)
+            // sharp corners (a jog between lanes) still get a ball at the joint
+            for (int i = 1; i < n; i++)
             {
+                if (cutIn[i] > 0f) continue;
                 var j = GameObject.CreatePrimitive(PrimitiveType.Sphere);
                 j.transform.SetParent(roughLive, false);
                 j.transform.localPosition = U(p.Path[i].A) + off[i];
