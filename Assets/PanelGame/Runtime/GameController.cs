@@ -813,6 +813,7 @@ namespace PanelGame
             else if (job.Kind == CircuitKind.AirConditioner) BuildAcDisconnect();
             else if (job.Split) BuildApplianceReceptacle();
             else if (job.Device == "dishwasher") BuildDishwasherBox();
+            else if (job.Device == "gas tankless water heater") BuildGasTankless();
             else BuildLamp();
             if (!job.IsRepair && job.Box == null && !job.IsRoughJob) return;
             // a service call, a device job or a rough-in has no new circuit to power, so there's nothing on the wall beside the panel
@@ -862,11 +863,47 @@ namespace PanelGame
         void BuildWaterHeaterDevice()
         {
             var at = new Vector3(-2.05f, FloorY + 1.4f, 0.0f);
-            var g = BuildBoxDevice("Water heater disconnect", at, new Vector3(0.13f, 0.19f, 0.07f), new Color(0.55f, 0.56f, 0.55f),
-                "Water heater disconnect (240 V)", "Water heater disconnect: your circuit ends here (put your meter on it)");
+            bool tankless = !job.ContinuousLoad;
+            string what = tankless ? "Tankless water heater disconnect" : "Water heater disconnect";
+            var g = BuildBoxDevice(what, at, new Vector3(0.13f, 0.19f, 0.07f), new Color(0.55f, 0.56f, 0.55f),
+                what + " (240 V)", what + ": your circuit ends here (put your meter on it)");
+            if (tankless) BuildTanklessUnit(at + new Vector3(-0.32f, -0.1f, 0f), new Color(0.93f, 0.93f, 0.91f), "Electric tankless water heater");
             NoCollider(Box("Handle", new Vector3(0.05f, 0.0f, -0.04f), new Vector3(0.015f, 0.06f, 0.012f), M.Black, g));
             // flexible conduit down to the tank's junction box
             StaticTube(new List<Vector3> { at + new Vector3(0, -0.095f, -0.035f), at + new Vector3(0, -0.3f, -0.08f), at + new Vector3(-0.3f, -0.55f, -0.25f) }, 0.008f, M.Armor);
+        }
+
+        /// <summary>A gas tankless water heater hung on the garage wall, plugged into the 15 A receptacle your circuit feeds.
+        /// The receptacle box is what you meter; its pilot light comes on when the power test runs.</summary>
+        void BuildGasTankless()
+        {
+            var at = new Vector3(-2.05f, FloorY + 1.0f, 0.0f);
+            var g = BuildBoxDevice("Tankless receptacle", at, new Vector3(0.075f, 0.12f, 0.045f), new Color(0.93f, 0.93f, 0.9f),
+                "Tankless water heater receptacle (120 V, 15 A)", "Dedicated receptacle for the gas tankless: your circuit ends here (put your meter on it)");
+            NoCollider(Box("Slot L", new Vector3(-0.008f, 0.012f, -0.024f), new Vector3(0.003f, 0.012f, 0.002f), M.SlotDark, g));
+            NoCollider(Box("Slot R", new Vector3(0.008f, 0.012f, -0.024f), new Vector3(0.003f, 0.012f, 0.002f), M.SlotDark, g));
+            var unit = BuildTanklessUnit(at + new Vector3(-0.3f, 0.45f, 0f), new Color(0.9f, 0.9f, 0.88f), "Gas tankless water heater");
+            // vent pipe up through the wall and the gas line coming in underneath
+            var vent = Disk("Vent", new Vector3(0, 0.37f, 0), 0.08f, 0.18f, PanelArt.Mat(new Color(0.85f, 0.85f, 0.83f), 0.1f, 0.4f), unit);
+            vent.transform.localRotation = Quaternion.identity;
+            NoCollider(vent);
+            StaticTube(new List<Vector3> { at + new Vector3(-0.36f, 0.12f, -0.06f), at + new Vector3(-0.36f, -0.3f, -0.06f), at + new Vector3(-0.36f, -0.9f, -0.06f) }, 0.012f, PanelArt.Mat(new Color(0.75f, 0.62f, 0.15f), 0.6f, 0.5f));
+            // cord from the unit down to the receptacle
+            StaticTube(new List<Vector3> { at + new Vector3(-0.24f, 0.12f, -0.06f), at + new Vector3(-0.12f, 0.02f, -0.05f), at + new Vector3(0f, 0.0f, -0.03f) }, 0.004f, M.Black);
+        }
+
+        /// <summary>The wall-hung body of a tankless water heater with a small control display.</summary>
+        Transform BuildTanklessUnit(Vector3 at, Color body, string name)
+        {
+            var u = new GameObject(name).transform;
+            u.SetParent(root, false);
+            u.localPosition = at;
+            NoCollider(Box("Cabinet", Vector3.zero, new Vector3(0.36f, 0.56f, 0.2f), PanelArt.Mat(body, 0.15f, 0.55f), u));
+            NoCollider(Box("Display", new Vector3(0, 0.08f, -0.101f), new Vector3(0.09f, 0.05f, 0.003f), PanelArt.Mat(new Color(0.08f, 0.1f, 0.12f), 0.2f, 0.9f), u));
+            NoCollider(Box("Pipe cold", new Vector3(-0.07f, -0.32f, 0), new Vector3(0.022f, 0.1f, 0.022f), PanelArt.Mat(new Color(0.72f, 0.45f, 0.3f), 0.8f, 0.5f), u));
+            NoCollider(Box("Pipe hot", new Vector3(0.07f, -0.32f, 0), new Vector3(0.022f, 0.1f, 0.022f), PanelArt.Mat(new Color(0.72f, 0.45f, 0.3f), 0.8f, 0.5f), u));
+            worldLabels.Add((at + new Vector3(0, 0.31f, -0.1f), name));
+            return u;
         }
 
         /// <summary>Stand-in for the condenser's disconnect: a gray pull-out box on the wall by the panel.</summary>

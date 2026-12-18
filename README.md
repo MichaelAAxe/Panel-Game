@@ -121,6 +121,8 @@ Every job is a random work order on a freshly scrambled panel: different existin
 - Central A/C: size the wire to the nameplate's minimum circuit amps and the breaker to its max fuse/breaker (440). The breaker can be bigger than the wire's usual limit (240.4(G)). It needs a 2-pole GFCI breaker: the HVAC exception in 210.8(F) expired Sept 1, 2026.
 - Dryer (30 A) and range (40 or 50 A): 4-wire circuits (250.140) with a neutral for the 120 V parts, on a 2-pole GFCI breaker (210.8(A)).
 - Dishwasher: its own 120 V circuit, GFCI (210.8(D)) and AFCI.
+- Gas tankless water heater: a dedicated 15 A, 120 V receptacle in the garage for the unit's controls, igniter and freeze protection. 15 A because the manual says so (a 20 A breaker fails), GFCI because it's a garage receptacle (210.8(A)).
+- Electric tankless water heater: 11 kW on a 50 A or 13 kW on a 60 A 2-pole, 6 AWG copper, to a disconnect beside the unit. Sized by the manual's breaker, not 125%: it only heats while water runs, so it isn't a continuous load like a tank.
 - A 2-pole breaker fills the space you click and the one below it.
 
 ## Your van and the supply house

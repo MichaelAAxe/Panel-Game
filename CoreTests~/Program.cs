@@ -334,6 +334,21 @@ static class Program
         Check(Passes(dw) && Simulator.Energize(dw).Satisfied, "dishwasher: 15 A dual function and 14/2 pass");
         var dwA = Solve(Levels.Scenario.Dishwasher, 7); SwapBreaker(dwA, "vl15afci");
         Check(Inspector.Inspect(dwA, CodeEdition.NEC2026).Violations.Any(v => v.RuleId == "gfci" && v.Message.Contains("210.8(D)")), "dishwasher without GFCI fails 210.8(D)");
+
+        // ---- v1.2 tankless water heaters ----
+        var gt = Solve(Levels.Scenario.GasTankless, 7);
+        Check(Passes(gt) && Simulator.Energize(gt).Satisfied, "gas tankless: 15 A GFCI and 14/2 to a dedicated receptacle pass");
+        var gt20 = Solve(Levels.Scenario.GasTankless, 7, CodeEdition.NEC2026, "nm12-2"); SwapBreaker(gt20, "vl20gfci");
+        Check(Has(gt20, "appliance-rating"), "gas tankless on a 20 A breaker fails the 15 A the unit asks for");
+        var gtA = Solve(Levels.Scenario.GasTankless, 7); SwapBreaker(gtA, "vl15afci");
+        Check(Has(gtA, "gfci"), "gas tankless receptacle in the garage needs GFCI");
+        foreach (int seed in new[] { 3, 7, 11, 19 })
+        {
+            var et = Solve(Levels.Scenario.ElectricTankless, seed);
+            Check(Passes(et) && Simulator.Energize(et).Satisfied, $"electric tankless seed {seed}: the manual's breaker on 6/2 passes, not upsized 125%");
+        }
+        var etS = Solve(Levels.Scenario.ElectricTankless, 7); SwapBreaker(etS, "vl30-2");
+        Check(!Passes(etS), "electric tankless on a 30 A breaker fails");
     }
 
     /// v0.3: the service truck, the supply house and the payday.

@@ -430,17 +430,18 @@ namespace PanelGame.Core
                     r.FireHazard = true;
                     return r;
                 }
-                if (amps * 1.25 > b.Amps + 0.01)
+                bool steady = job.ContinuousLoad || !wh;   // a tankless heater only fires while hot water runs
+                if (steady && amps * 1.25 > b.Amps + 0.01)
                 {
                     r.Add(EventSeverity.Warning, $"{what}: {amps:0.0} A is more than 80% of the {b.Amps} A breaker. After a couple of hours of steady load the breaker heats up and trips.");
                     r.BreakerTripped = true;
                     return r;
                 }
-                if (amps * 1.25 > ampacity + 0.01)
+                if (steady && amps * 1.25 > ampacity + 0.01)
                     r.Add(EventSeverity.Warning, $"{what}: {amps:0.0} A for hours keeps {cable.Def.Short} warm. It holds, but the wire is undersized for a continuous load.");
                 r.Add(EventSeverity.Good, (ev
                     ? $"{what} overnight: {amps * 240 / 1000:0.0} kW on a {b.Amps} A 2-pole breaker. The charger's light glows green."
-                    : $"{what}: {amps:0.0} A on a {b.Amps} A 2-pole breaker. " + (ac ? "Cold air pours out of the vents." : wh ? "The tank heats up." : "The room warms up."))
+                    : $"{what}: {amps:0.0} A on a {b.Amps} A 2-pole breaker. " + (ac ? "Cold air pours out of the vents." : wh ? (job.ContinuousLoad ? "The tank heats up." : "Hot water comes out the other side in seconds.") : "The room warms up."))
                     + Measure(job, phase.Sum(l => l.Watts)));
             }
 

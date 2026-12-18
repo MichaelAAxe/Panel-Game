@@ -172,6 +172,8 @@ namespace PanelGame.Core
             Service,
             // panel swaps (v1.1): the garage subpanel, and its feeder when it's the old 3-wire kind
             Subpanel,
+            // tankless water heaters (v1.2): a gas one's 15 A dedicated receptacle, or an electric one's big 240 V circuit
+            GasTankless, ElectricTankless,
         }
         public static readonly Scenario[] AllScenarios = (Scenario[])Enum.GetValues(typeof(Scenario));
         public static readonly Scenario[] RepairScenarios =
@@ -528,6 +530,29 @@ namespace PanelGame.Core
                     phases.Add(new List<Load> { new Load { Name = "Upper element", Watts = 4500 } });
                     Table("vl20-2 vl25-2 vl30-2 vl40-2 vl30-2gfci vl20", "nm12-2 nm10-2 nm10-3", "vl30-2", "nm10-2");
                     break;
+                case Scenario.GasTankless:
+                    job.Title = "Gas tankless water heater receptacle"; job.Room = "Garage"; job.Device = "gas tankless water heater";
+                    job.RoomRequiresGfci = true; job.ApplianceMaxBreaker = 15; job.Fee = 285;
+                    job.RatingNote = "The tankless heater's installation manual: 120 V on a dedicated 15 A circuit";
+                    job.WorkOrder = "The plumber is hanging a new gas tankless water heater on the garage wall beside the old tank. It plugs in: run a dedicated 15 A, 120 V circuit to a single receptacle under it. It draws little (controls, the blower, the igniter), plus its freeze-protection heaters in winter.";
+                    Day(("Controls and blower", 80), ("Igniter and blower at full fire", 150), ("Freeze-protection heaters", 120));
+                    Table("vl15 vl20 vl15gfci vl20gfci vl15afci vl15df", "nm14-2 nm12-2", "vl15gfci", "nm14-2");
+                    break;
+                case Scenario.ElectricTankless:
+                {
+                    bool big = rng.NextDouble() < 0.5;
+                    int kw = big ? 13 : 11, brk = big ? 60 : 50;
+                    double amps = kw * 1000.0 / 240;
+                    job.Title = "Electric tankless water heater circuit"; job.Room = "Garage"; job.Device = "tankless water heater";
+                    job.Kind = CircuitKind.WaterHeater; job.ContinuousLoad = false; job.Fee = 575;
+                    job.MinBreakerAmps = brk; job.ApplianceMaxBreaker = brk;
+                    job.RatingNote = $"The tankless heater's nameplate and manual: {kw} kW at 240 V ({amps:0.#} A), one {brk} A 2-pole breaker, 6 AWG copper";
+                    job.WorkOrder = $"The owner wants endless hot water: a {kw} kW electric tankless water heater goes on the garage wall where the tank was. Its manual calls for one {brk} A 2-pole breaker and 6 AWG copper. Run its 240 V circuit to the disconnect beside it. (It isn't a storage heater, so 422.13's 125% doesn't apply: size it by the manual.)";
+                    phases.Add(new List<Load> { new Load { Name = "Elements at a trickle (one faucet)", Watts = kw * 400 } });
+                    phases.Add(new List<Load> { new Load { Name = "Elements at full fire (shower and the sink)", Watts = kw * 1000 } });
+                    Table("vl40-2 vl50-2 vl60-2 vl30-2 vl50-2gfci vl20-2", "nm10-2 nm6-2 mc6-2", $"vl{brk}-2", "nm6-2");
+                    break;
+                }
                 case Scenario.AirConditioner:
                 {
                     var plates = new[] { (18.6, 30), (21.6, 35), (26.3, 45) };
@@ -605,6 +630,8 @@ namespace PanelGame.Core
             Scenario.Garage => (4, 8),
             Scenario.EvCharger => (4, 9),
             Scenario.WaterHeater => (3, 5),
+            Scenario.GasTankless => (3, 6),
+            Scenario.ElectricTankless => (3, 5),
             Scenario.AirConditioner => (6, 12),
             Scenario.Dryer => (6, 12),
             Scenario.Range => (10, 16),

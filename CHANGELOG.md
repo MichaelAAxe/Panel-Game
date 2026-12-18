@@ -2,6 +2,16 @@
 
 Each tested build gets a version number. It shows in the game (bottom right while walking, and at the top of "How to play"), and the commit on GitHub starts with it.
 
+## v1.2: tankless water heaters (Dec 18, 2026)
+
+Asked for by the person: tankless water heaters, and gas units that just need a dedicated 15 A receptacle, as job scopes.
+- New install job: "Gas tankless water heater receptacle". The plumber hung a gas tankless on the garage wall; it needs a dedicated 120 V receptacle for its controls, igniter and freeze-protection heaters (about 350 W at most). The manual asks for a 15 A circuit: a 20 A breaker fails, and the receptacle is in a garage, so it needs GFCI (210.8(A)). 14/2 NM, a 15 A GFCI breaker. Fee $285.
+- New install job: "Electric tankless water heater". An 11 kW (50 A) or 13 kW (60 A) whole-house unit at 240 V, 6 AWG copper (NM or MC) to a disconnect beside it. Fee $575.
+- Sizing rule: a tank water heater is a continuous load (422.13: breaker at 125% of the nameplate). A tankless only heats while water runs, so it's sized by the breaker its manual asks for, and the simulator no longer flags it for running near 80% of its breaker.
+- In the garage: a white tankless cabinet with a display, copper pipes, a vent (gas) or a disconnect (electric), and the receptacle or disconnect you meter.
+- Guesses: the gas unit's loads, the fees, and treating an electric tankless as not continuous (true for the units' manuals we know of; check the nameplate). Big electric units that need two or three 40 A circuits aren't in yet.
+- Not yet seen in Unity: the tankless units are drawn blind.
+
 ## v1.1.1: purple van fixed (Dec 18, 2026)
 
 Reported by the person: the service van's textures turned purple.
