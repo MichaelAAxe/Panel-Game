@@ -111,9 +111,16 @@ namespace PanelGame
             cam.backgroundColor = SkyColor;   // you see sky out the open garage door
             cam.allowHDR = true;
 
-            // the whole scene is about a meter across, so keep shadows short and sharp
-            QualitySettings.shadowDistance = 5f;
+            // quality for a decent PC: sharp soft shadows across the garage and the rooms, 4x anti-aliasing, crisp
+            // textures at a glancing angle, and lights that light per pixel
+            QualitySettings.shadows = ShadowQuality.All;
+            QualitySettings.shadowDistance = 14f;
+            QualitySettings.shadowCascades = 4;
             QualitySettings.shadowResolution = ShadowResolution.VeryHigh;
+            QualitySettings.antiAliasing = 4;
+            QualitySettings.anisotropicFiltering = AnisotropicFiltering.ForceEnable;
+            QualitySettings.pixelLightCount = Mathf.Max(QualitySettings.pixelLightCount, 8);
+            cam.allowMSAA = true;
 
             foreach (var l in FindObjectsByType<Light>(FindObjectsSortMode.None)) if (l.type == LightType.Directional) l.enabled = false;
             var key = new GameObject("Shop light").AddComponent<Light>();
@@ -190,6 +197,34 @@ namespace PanelGame
             BuildLoadDevice();
             BuildBoxRig();
             RefreshVisuals();
+            BuildReflections();
+        }
+
+        /// <summary>Reflection probes in the garage and the bonus room, so metal (the panel, the bus, conduit, boxes,
+        /// tools) reflects the room it's in instead of a flat gray. Rendered once when the job is built.</summary>
+        void BuildReflections()
+        {
+            void Probe(string name, Vector3 center, Vector3 size)
+            {
+                var go = new GameObject(name);
+                go.transform.SetParent(root, false);
+                go.transform.position = center;
+                var p = go.AddComponent<ReflectionProbe>();
+                p.mode = UnityEngine.Rendering.ReflectionProbeMode.Realtime;
+                p.refreshMode = UnityEngine.Rendering.ReflectionProbeRefreshMode.ViaScripting;
+                p.timeSlicingMode = UnityEngine.Rendering.ReflectionProbeTimeSlicingMode.AllFacesAtOnce;
+                p.size = size;
+                p.boxProjection = true;
+                p.resolution = 256;
+                p.hdr = true;
+                p.nearClipPlane = 0.05f;
+                p.farClipPlane = 15f;
+                p.clearFlags = UnityEngine.Rendering.ReflectionProbeClearFlags.SolidColor;
+                p.backgroundColor = SkyColor;
+                p.RenderProbe();
+            }
+            Probe("Garage reflections", new Vector3(0f, FloorY + 1.4f, -2f), new Vector3(6f, 2.8f, 4f));
+            if (job.IsRoughJob) Probe("Bonus room reflections", new Vector3(0f, FloorY + 1.4f, 2.3f), new Vector3(5.9f, 2.9f, 4.3f));
         }
 
         // ---------- primitives ----------
@@ -202,6 +237,7 @@ namespace PanelGame
             go.transform.localPosition = pos;
             go.transform.localScale = size;
             go.GetComponent<Renderer>().sharedMaterial = mat;
+            if (mat != null && Surfaces.WorldMeters.TryGetValue(mat, out float meters)) Surfaces.WorldUV(go, size, meters);   // real-size texture
             return go;
         }
 
@@ -270,8 +306,8 @@ namespace PanelGame
                 BreakerFace = PanelArt.Mat(new Color(0.09f, 0.09f, 0.095f), 0f, 0.55f);
                 Handle = PanelArt.Mat(new Color(0.03f, 0.03f, 0.035f), 0f, 0.7f);
                 GameController.M.Copper = PanelArt.Mat(GameController.Copper, 1f, 0.65f);
-                Drywall = PanelArt.Mat(GameController.Drywall, 0f, 0.08f, true, 6f);
-                Stud = PanelArt.Mat(new Color(0.78f, 0.62f, 0.42f), 0f, 0.15f, true, 2f);
+                Drywall = Surfaces.Dress(PanelArt.Mat(GameController.Drywall, 0f, 0.08f), Surface.Drywall, 1.2f);
+                Stud = Surfaces.Dress(PanelArt.Mat(new Color(0.86f, 0.7f, 0.5f), 0f, 0.15f), Surface.Wood, 0.9f);
                 Zinc = PanelArt.Mat(new Color(0.72f, 0.73f, 0.72f), 0.8f, 0.4f, true, 1f);
                 Black = PanelArt.Mat(new Color(0.03f, 0.03f, 0.03f), 0f, 0.65f);
                 White = PanelArt.Mat(new Color(0.92f, 0.92f, 0.9f), 0f, 0.6f);

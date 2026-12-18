@@ -97,16 +97,16 @@ namespace PanelGame
             public static void Make()
             {
                 jackets.Clear();
-                Lumber = PanelArt.Mat(new Color(0.86f, 0.72f, 0.52f), 0f, 0.12f, true, 3f);   // kiln-dried SPF studs
-                Osb = PanelArt.Mat(new Color(0.76f, 0.62f, 0.42f), 0f, 0.1f, true, 9f);
-                Felt = PanelArt.Mat(new Color(0.17f, 0.17f, 0.18f), 0f, 0.2f, true, 6f);
+                Lumber = Surfaces.Dress(PanelArt.Mat(new Color(0.93f, 0.8f, 0.6f), 0f, 0.12f), Surface.Wood, 0.9f);   // kiln-dried SPF studs
+                Osb = Surfaces.Dress(PanelArt.Mat(new Color(0.86f, 0.7f, 0.48f), 0f, 0.1f), Surface.Osb, 0.6f);
+                Felt = Surfaces.Dress(PanelArt.Mat(new Color(0.17f, 0.17f, 0.18f), 0f, 0.2f), Surface.Felt, 0.5f);
                 BoxBlue = PanelArt.Mat(new Color(0.16f, 0.33f, 0.72f), 0f, 0.45f);        // PVC nail-on boxes
                 Steel = PanelArt.Mat(new Color(0.7f, 0.71f, 0.7f), 0.8f, 0.45f, true, 1f);
                 Glass = PanelArt.Mat(new Color(0.55f, 0.68f, 0.78f), 0.2f, 0.95f);
                 PanelArt.SetEmission(Glass, new Color(0.3f, 0.38f, 0.46f));                  // daylight outside
                 Frame = PanelArt.Mat(new Color(0.95f, 0.95f, 0.93f), 0f, 0.5f);
-                Concrete = PanelArt.Mat(new Color(0.6f, 0.59f, 0.56f), 0f, 0.2f, true, 6f);
-                Paper = PanelArt.Mat(new Color(0.64f, 0.57f, 0.46f), 0f, 0.1f, true, 6f);    // the back of the garage drywall
+                Concrete = Surfaces.Dress(PanelArt.Mat(new Color(0.68f, 0.67f, 0.64f), 0f, 0.2f), Surface.Concrete, 1.6f);
+                Paper = Surfaces.Dress(PanelArt.Mat(new Color(0.68f, 0.6f, 0.48f), 0f, 0.1f), Surface.Cardboard, 0.5f);    // the back of the garage drywall
                 Mark = PanelArt.Mat(new Color(1f, 0.45f, 0.1f), 0f, 0.3f);                  // the builder's lumber crayon
                 PanelArt.SetEmission(Mark, new Color(0.35f, 0.12f, 0.02f));
                 Hole = PanelArt.Mat(new Color(0.18f, 0.13f, 0.08f), 0f, 0.1f);
@@ -114,7 +114,7 @@ namespace PanelGame
                 Gray = PanelArt.Mat(new Color(0.28f, 0.29f, 0.3f), 0.3f, 0.4f);
                 Lens = PanelArt.Mat(new Color(1f, 0.98f, 0.92f), 0f, 0.9f);
                 PanelArt.SetEmission(Lens, new Color(1f, 0.95f, 0.85f) * 1.4f);
-                Cardboard = PanelArt.Mat(new Color(0.66f, 0.53f, 0.36f), 0f, 0.15f, true, 2f);
+                Cardboard = Surfaces.Dress(PanelArt.Mat(new Color(0.7f, 0.56f, 0.38f), 0f, 0.15f), Surface.Cardboard, 0.4f);
             }
         }
 

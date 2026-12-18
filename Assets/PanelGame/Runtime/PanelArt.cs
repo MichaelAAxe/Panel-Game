@@ -35,6 +35,9 @@ namespace PanelGame
             {
                 m.mainTexture = Noise;
                 m.mainTextureScale = new Vector2(tiling, tiling);
+                m.SetTexture("_BumpMap", Surfaces.Normal(metallic > 0.5f ? Surface.Brushed : Surface.Paint));   // orange peel, or brushed metal
+                m.SetFloat("_BumpScale", 0.6f);
+                m.EnableKeyword("_NORMALMAP");
             }
             return m;
         }

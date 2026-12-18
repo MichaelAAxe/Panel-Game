@@ -80,7 +80,8 @@ namespace PanelGame
             void R(string name, float x0, float z0, float x1, float z1, Color paint, string noOutlets = "", bool decora = false)
             {
                 var r = new Room { Name = name, X0 = x0, Z0 = z0, X1 = x1, Z1 = z1, Index = rooms.Count, Layer = FirstHouseLayer + rooms.Count, NoOutlets = noOutlets, Decora = decora };
-                r.Paint = HMat("paint " + name, paint, 0f, 0.12f, PanelArt.Noise, 3f);
+                r.Paint = HMat("paint " + name, paint, 0f, 0.12f);
+                Surfaces.Dress(r.Paint, Surface.Paint, 1.2f, 0.8f);
                 rooms.Add(r);
             }
             R("Kid's bedroom", -7f, -7f, -3f, -4f, new Color(0.7f, 0.8f, 0.9f));            // 0
@@ -165,7 +166,8 @@ namespace PanelGame
                 HMat("floor carpet gray", new Color(0.55f, 0.55f, 0.55f), 0f, 0.05f, Carpet, 0f),
                 HMat("floor oak", new Color(0.78f, 0.6f, 0.42f), 0f, 0.5f, Planks, 0f),
             };
-            var ceiling = HMat("ceiling", new Color(0.95f, 0.95f, 0.93f), 0f, 0.05f, PanelArt.Noise, 6f);
+            var ceiling = HMat("ceiling", new Color(0.95f, 0.95f, 0.93f), 0f, 0.05f);
+            Surfaces.Dress(ceiling, Surface.Drywall, 1.2f, 1.5f);
             foreach (var r in rooms)
             {
                 r.T = new GameObject(r.Name).transform;
@@ -566,6 +568,7 @@ namespace PanelGame
             {
                 m.mainTexture = tex;
                 if (tiling > 0f) m.mainTextureScale = new Vector2(tiling, tiling);
+                Surfaces.BumpFromAlbedo(m, tex == Carpet ? 0.6f : 0.8f);   // board seams, grout lines and carpet pile catch the light
             }
             houseMats[key] = m;
             return m;

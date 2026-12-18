@@ -43,8 +43,8 @@ namespace PanelGame
             float roomD = 0.062f - FrontZ, midZ = (0.062f + FrontZ) / 2f, wallH = CeilingY - FloorY, wallY = FloorY + wallH / 2f;
 
             // ---- shell ----
-            var concrete = PanelArt.Mat(new Color(0.56f, 0.55f, 0.53f), 0f, 0.22f, true, 12f);
-            var drywall = PanelArt.Mat(new Color(0.84f, 0.83f, 0.8f), 0f, 0.08f, true, 6f);
+            var concrete = Surfaces.Dress(PanelArt.Mat(new Color(0.64f, 0.63f, 0.6f), 0f, 0.22f), Surface.Concrete, 1.6f);
+            var drywall = Surfaces.Dress(PanelArt.Mat(new Color(0.86f, 0.85f, 0.82f), 0f, 0.08f), Surface.Drywall, 1.2f);
             var dark = PanelArt.Mat(new Color(0.18f, 0.18f, 0.18f), 0f, 0.3f);
             G("Floor", new Vector3(0, FloorY - 0.01f, midZ), new Vector3(RoomHalfW * 2, 0.02f, roomD), concrete, true);
             foreach (float z in new[] { -1.35f, -2.7f })   // saw-cut control joints
@@ -193,7 +193,7 @@ namespace PanelGame
 
         void BuildWorkbench()
         {
-            var wood = PanelArt.Mat(new Color(0.62f, 0.46f, 0.3f), 0f, 0.3f, true, 2f);
+            var wood = Surfaces.Dress(PanelArt.Mat(new Color(0.7f, 0.52f, 0.34f), 0f, 0.3f), Surface.Plywood, 1.2f);
             var steel = PanelArt.Mat(new Color(0.25f, 0.27f, 0.3f), 0.6f, 0.4f);
             float bx = RoomHalfW - 0.32f, by = FloorY + 0.9f, bz = -2.1f, len = 1.8f;
             G("Bench top", new Vector3(bx, by, bz), new Vector3(0.6f, 0.05f, len), wood);

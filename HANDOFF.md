@@ -3,11 +3,12 @@
 A note for whoever picks this project up next (a new collaborator, or a new Claude project). Read this, then
 [README.md](README.md) for how to play and [CHANGELOG.md](CHANGELOG.md) for what each build added.
 
-Last updated with v0.5.8 (Dec 17, 2026).
+Last updated with v0.5.9 (Dec 17, 2026).
 
 ## Status
 
-- Latest build: **v0.5.8** (rough-in: no room cap on materials, return to truck always allowed; the person's rules).
+- Latest build: **v0.5.9**, graphics pass 1 (person chose 'upgrade in place first', URP maybe later): procedural PBR surfaces with normal maps in Runtime/Surfaces.cs, real-size box UVs (Surfaces.WorldMeters + WorldUV, hooked in GameController.Box), higher quality settings, reflection probes. Next graphics ideas: bevelled/rounded lumber and box edges, better models for the van, devices and tools, post-processing once on URP.
+- v0.5.8 (rough-in: no room cap on materials, return to truck always allowed; the person's rules).
 - v0.5.7 (fix: blank van screen on rough-in jobs; Catalog.Cable(id) throws for non-cable ids, use Catalog.IsCable first).
 - v0.5.6 (rough-in: carry in several coils/stacks/cartons of one material; Units/Carried in RoughWork.cs).
 - v0.5.5 (cable corners are drawn as arcs, BuildPull in RoughWork.cs).

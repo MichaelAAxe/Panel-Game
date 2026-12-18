@@ -795,6 +795,7 @@ namespace PanelGame
             var m = PanelArt.Mat(c, 0f, smooth);
             m.mainTexture = tex;
             m.mainTextureScale = new Vector2(Mathf.Max(0.05f, u), Mathf.Max(0.05f, v));
+            Surfaces.BumpFromAlbedo(m, 0.8f);   // siding laps, shingle courses and fence boards catch the light
             return m;
         }
 

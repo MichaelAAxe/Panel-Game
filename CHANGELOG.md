@@ -2,6 +2,16 @@
 
 Each tested build gets a version number. It shows in the game (bottom right while walking, and at the top of "How to play"), and the commit on GitHub starts with it.
 
+## v0.5.9: graphics pass 1 (Dec 17, 2026)
+
+Picked by the person: upgrade the look in place first (same renderer), URP later.
+- New realistic surfaces made in code (Runtime/Surfaces.cs, no texture files): SPF lumber with grain, growth rings and knots; OSB flakes; drywall; orange-peel paint; troweled concrete with pinholes and hairline cracks; roofing felt; kraft cardboard; brushed metal. Each has a matching bump (normal) map, so light rakes across the grain, the flakes and the pores.
+- Real-size textures: boxes made with these materials get UVs in meters, so a stud and a whole wall show the same grain size instead of stretching, wood grain runs along the board, and neighboring boards are offset so they don't match.
+- Bump maps added to the house's oak floors, tile, carpet, the siding, shingles and fence, and to every painted or metal part (the panel, boxes, conduit).
+- Quality: shadows reach 14 m with 4 cascades at very high resolution, 4x anti-aliasing, anisotropic filtering, 8 per-pixel lights.
+- Reflection probes in the garage and the bonus room, so metal reflects the room around it.
+- Not yet seen in Unity: the texture look (colors, scale, bump strength) is tuned blind and may need a pass once you've played it.
+
 ## v0.5.8: no room limit, send it back anytime (Dec 17, 2026)
 
 - Rough-in: no limit on how much you carry into the bonus room. The only limit is what's on your van. Everything is laid out in rows across the floor, a row further in as each one fills.
