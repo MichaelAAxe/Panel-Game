@@ -49,7 +49,7 @@ namespace PanelGame
         readonly HashSet<Terminal> mySplices = new HashSet<Terminal>();   // connectors you put on (they come off the truck)
         Terminal workingSplice;           // the connector you're filling while you hold lever connectors or wire nuts
         bool oldPlateOff;                 // the plate you took off is lying by your bucket
-        bool gfciTestArmed, gfciTested;   // TEST pressed on the new GFCI (or AFCI) with power on, then RESET
+        bool gfciTestArmed, gfciTested, bellTested;   // TEST pressed on the new GFCI (or AFCI) with power on, then RESET
         bool bucketDirty;
         Conductor boxHeldShown;           // the box wire you were holding last frame
         Vector3 heldPoint;                // where the held box wire's end is, box-local
@@ -69,7 +69,7 @@ namespace PanelGame
             public Material White, Ivory, NewBack, OldBack, Yoke, Brass, Nickel, GreenScrew, Slot, Copper, Burnt,
                 InsBlack, InsWhite, InsRed, InsGreen, Tape, BoxBlue, Steel, SteelDark, Lever, LeverTab, NutYellow, NutRed,
                 JacketWhite, JacketYellow, JacketOrange, Flex, Label, Handle, Bucket, BucketIn, Insulator, Tin, LedGreen, LedRed, Sticker,
-                WpGray, FuseBody, Condenser, CondenserDark, Pad, Bubble, Copper2, Armaflex;
+                WpGray, FuseBody, Condenser, CondenserDark, Pad, Bubble, Copper2, Armaflex, BellJacket, Xfmr, XfmrDark;
         }
 
         static Material Glow(Color c) { var m = PanelArt.Mat(c, 0f, 0.6f); PanelArt.SetEmission(m, c * 1.4f); return m; }
@@ -123,6 +123,9 @@ namespace PanelGame
                 Bubble = PanelArt.Mat(new Color(0.72f, 0.74f, 0.76f), 0f, 0.85f),         // the in-use cover's hood
                 Copper2 = PanelArt.Mat(new Color(0.78f, 0.47f, 0.28f), 0.9f, 0.55f),
                 Armaflex = PanelArt.Mat(new Color(0.05f, 0.05f, 0.05f), 0f, 0.2f),
+                BellJacket = PanelArt.Mat(new Color(0.86f, 0.8f, 0.66f), 0f, 0.3f),      // 18/2 bell wire
+                Xfmr = PanelArt.Mat(new Color(0.62f, 0.6f, 0.56f), 0.2f, 0.4f),
+                XfmrDark = PanelArt.Mat(new Color(0.2f, 0.21f, 0.22f), 0.2f, 0.4f),
             };
         }
 
@@ -139,7 +142,7 @@ namespace PanelGame
         {
             RestoreBoxWall();
             boxWall = null; boxRoom = null; boxRig = null;
-            mySplices.Clear(); workingSplice = null; oldPlateOff = false; gfciTestArmed = gfciTested = false;
+            mySplices.Clear(); workingSplice = null; oldPlateOff = false; gfciTestArmed = gfciTested = false; bellTested = false;
             boxHeldShown = null; bucketDirty = false;
             foreach (var m in boxMeshes) if (m != null) Destroy(m);   // the last job's wires
             boxMeshes.Clear();
@@ -167,6 +170,15 @@ namespace PanelGame
                 boxRot = Quaternion.LookRotation(Vector3.right);
                 boxLayer = 0;
                 bucketPos = new Vector3(-3.8f, FloorY, 0.15f);
+                return;
+            }
+            if (b.Place == BoxPlace.Doorbell)
+            {
+                // the garage's back wall, high up to the right of the panel
+                boxPos = new Vector3(0.75f, FloorY + 1.95f, 0.056f);
+                boxRot = Quaternion.identity;
+                boxLayer = 0;
+                bucketPos = new Vector3(-0.55f, FloorY, -0.4f);
                 return;
             }
             if (b.Place == BoxPlace.Disconnect)
@@ -210,6 +222,7 @@ namespace PanelGame
         string BoxWhere(DeviceBox b) =>
             b.Site == "ac" ? "outside on the garage wall, by the A/C condenser"
             : b.Site == "outdoor" ? "outside on the garage wall, beside the big door"
+            : b.Site == "bell" ? "on the garage's back wall, right of the panel"
             : b.Place == BoxPlace.Disconnect ? "above the water heater"
             : "in the " + RoomName(b.Room);
 
@@ -291,9 +304,10 @@ namespace PanelGame
             b.SplicesMadeNut = mySplices.Count(s => !s.Lever && b.Splices.Contains(s));
 
             if (b.Place == BoxPlace.Disconnect) BuildDisconnectSite(b);
+            else if (b.Place == BoxPlace.Doorbell) BuildDoorbellSite(b);
             else BuildWallBox(b);
             foreach (var d in b.Devices)
-                if (d.Def.Kind != DeviceKind.Disconnect) BuildDeviceModel(d, DevicePos(b, d));
+                if (!d.Def.WallMounted) BuildDeviceModel(d, DevicePos(b, d));
             BuildSplices(b);
             BuildBoxWires(b);
             SetLayer(boxRig, boxLayer);
@@ -306,7 +320,7 @@ namespace PanelGame
         }
 
         /// <summary>The box is open: the device is out on its wires (or there's no device in it yet).</summary>
-        static bool BoxOpen(DeviceBox b) => b.Place == BoxPlace.Disconnect ? !b.PlateOn : b.Current == null || !b.Current.InBox;
+        static bool BoxOpen(DeviceBox b) => b.JBoxSite ? !b.PlateOn : b.Current == null || !b.Current.InBox;
 
         static Vector3 DevicePos(DeviceBox b, BoxDevice d)
         {
@@ -457,6 +471,63 @@ namespace PanelGame
                 lid.AddComponent<BoxCollider>();
                 if (old) Cube("Crack", t, new Vector3(0.006f, y + 0.004f, -0.0112f), new Vector3(0.03f, 0.0012f, 0.0004f), bm.Slot, Quaternion.Euler(0, 0, 28f));
             }
+        }
+
+        // ---------- the doorbell transformer on its junction box ----------
+
+        void BuildDoorbellSite(DeviceBox b)
+        {
+            var t = boxRig;
+            const float h = 0.052f, d = 0.054f;
+            // a 4 in square box on the wall, the 14/2 into its back
+            Cube("Junction box back", t, new Vector3(0, 0, -0.001f), new Vector3(h * 2f, h * 2f, 0.002f), bm.Steel);
+            Cube("Junction box side", t, new Vector3(-h, 0, -d / 2f), new Vector3(0.002f, h * 2f, d), bm.Steel);
+            Cube("Junction box side", t, new Vector3(h, 0, -d / 2f), new Vector3(0.002f, h * 2f, d), bm.Steel);
+            Cube("Junction box top", t, new Vector3(0, h, -d / 2f), new Vector3(h * 2f, 0.002f, d), bm.Steel);
+            Cube("Junction box bottom", t, new Vector3(0, -h, -d / 2f), new Vector3(h * 2f, 0.002f, d), bm.Steel);
+            Hit(t, new Vector3(0, 0, -0.004f), new Vector3(h * 2f, h * 2f, 0.004f), new BoxPart { What = "jbox" }, "Junction box (a new transformer in your hand mounts on its knockout)");
+            if (b.PlateOn)
+            {
+                var cover = Cube("Blank cover", t, new Vector3(0, 0, -d - 0.001f), new Vector3(h * 2f + 0.002f, h * 2f + 0.002f, 0.0015f), bm.Steel);
+                MakeClickable(cover, new BoxPart { What = "jcover" }, "Junction box cover (a screwdriver takes it off)");
+                cover.AddComponent<BoxCollider>();
+                foreach (var (sx, sy) in new[] { (-0.038f, 0.038f), (0.038f, -0.038f) })
+                    Rod("Cover screw", t, new Vector3(sx, sy, -d - 0.0025f), Vector3.back, 0.006f, 0.0015f, bm.Nickel);
+            }
+            LineFromBack(b, new Vector3(-0.025f, 0.02f, 0f));
+
+            // the transformer hangs off the box's right side; the bell wire comes down the wall from the attic to its screws
+            var xp = new Vector3(h + 0.034f, -0.008f, -0.03f);
+            var bell = b.Cables.FirstOrDefault(c => c.Role == CableRole.Bell);
+            if (bell != null)
+            {
+                var drop = new Vector3(xp.x + 0.004f, 0.034f, -0.052f);
+                StaticBoxTube("Bell wire", new[] { new Vector3(xp.x + 0.004f, 0.9f, -0.004f), new Vector3(xp.x + 0.004f, 0.07f, -0.004f), drop + new Vector3(0, 0.01f, 0.004f), drop }, 0.0026f, bm.BellJacket);
+                for (int k = 0; k < bell.Wires.Count; k++)
+                    boxAnchor[bell.Wires[k]] = drop + new Vector3((k - 0.5f) * 0.0034f, -0.002f, 0);
+            }
+            var dev = b.Current;
+            if (dev == null || dev.Def.Kind != DeviceKind.Transformer) return;
+            var body = Cube("Transformer", t, xp, new Vector3(0.05f, 0.056f, 0.05f), dev.Def.SecVolts > 16 ? bm.XfmrDark : bm.Xfmr);
+            MakeClickable(body, new BoxPart { What = "body", Device = dev },
+                $"{Cap(dev.Name)} ({dev.Def.SecVolts:0} V, {dev.Def.VA:0} VA). Empty hand takes it off the box once its wires are off.");
+            body.AddComponent<BoxCollider>();
+            Cube("Label", t, xp + new Vector3(0, 0.012f, -0.0255f), new Vector3(0.036f, 0.02f, 0.001f), bm.Label);
+            boxLabels.Add((xp + new Vector3(0, 0.04f, -0.03f), $"{dev.Def.SecVolts:0} V {dev.Def.VA:0} VA"));
+            Rod("Nipple", t, new Vector3(h + 0.004f, xp.y, xp.z), Vector3.right, 0.014f, 0.01f, bm.Steel);
+            // the two low-voltage screws on its face, wires coming in from above
+            for (int k = 0; k < 2; k++)
+            {
+                var term = dev.T(k == 0 ? "S1" : "S2");
+                var at = xp + new Vector3(k == 0 ? -0.012f : 0.012f, -0.014f, -0.026f);
+                Rod("Screw", t, at, Vector3.back, 0.0065f, 0.002f, bm.Brass);
+                boxTerm[term] = at;
+                boxTermFrom[term] = Vector3.up;
+                Hit(t, at, new Vector3(0.01f, 0.01f, 0.008f), term, TermTip(term));
+            }
+            // its leads come through the nipple into the box
+            for (int k = 0; k < dev.Leads.Wires.Count; k++)
+                boxAnchor[dev.Leads.Wires[k]] = new Vector3(h - 0.006f, xp.y + (k - 1) * 0.0035f, xp.z);
         }
 
         // ---------- the appliance's junction box, or the disconnect that replaces it ----------
@@ -822,8 +893,8 @@ namespace PanelGame
         {
             int i = b.Splices.IndexOf(s), n = b.Splices.Count;
             float x = (i - (n - 1) / 2f);
-            if (b.Place == BoxPlace.Disconnect)
-                return b.New == null ? new Vector3(x * 0.03f, -0.012f, -0.032f) : new Vector3(x * 0.026f + 0.02f, DiscGeom(b.New.Def).Bot + 0.027f, -0.05f);
+            if (b.JBoxSite)
+                return b.New == null || b.Place == BoxPlace.Doorbell ? new Vector3(x * 0.03f, -0.012f, -0.032f) : new Vector3(x * 0.026f + 0.02f, DiscGeom(b.New.Def).Bot + 0.027f, -0.05f);
             return BoxOpen(b) ? new Vector3(x * 0.024f, -0.082f, -0.036f) : new Vector3(x * 0.013f, -0.026f, 0.046f);
         }
 
@@ -879,7 +950,7 @@ namespace PanelGame
         {
             int awg = job.Box.AwgOf(w);
             bool bare = w.Color == "bare";
-            float r = awg <= 10 ? 0.0019f : awg == 12 ? 0.0016f : 0.00135f;
+            float r = awg <= 10 ? 0.0019f : awg == 12 ? 0.0016f : awg >= 18 ? 0.0009f : 0.00135f;
             return bare ? r * 0.62f : r;
         }
 
@@ -900,8 +971,8 @@ namespace PanelGame
                 return p + (from == Vector3.down ? new Vector3(0, -0.001f, 0) : from * 0.0014f) + new Vector3(0, k * 0.0025f, 0);
             }
             bool open = BoxOpen(b);
-            if (b.Place == BoxPlace.Disconnect)
-                return b.New == null ? new Vector3(-0.045f + (looseIndex % 6) * 0.018f, -0.075f - (looseIndex / 6) * 0.015f, -0.07f)
+            if (b.JBoxSite)
+                return b.New == null || b.Place == BoxPlace.Doorbell ? new Vector3(-0.045f + (looseIndex % 6) * 0.018f, -0.075f - (looseIndex / 6) * 0.015f, -0.07f)
                                      : new Vector3(-0.05f + (looseIndex % 6) * 0.02f, -0.06f, -0.06f);
             return open ? new Vector3(-0.045f + (looseIndex % 6) * 0.018f, -0.05f - (looseIndex / 6) * 0.016f, -0.05f)
                         : new Vector3(-0.015f + (looseIndex % 4) * 0.01f, -0.03f, 0.03f);
@@ -972,8 +1043,8 @@ namespace PanelGame
             {
                 if (!boxAnchor.TryGetValue(w, out var a)) a = new Vector3(0, 0.03f, 0.03f);
                 pts.Add(a);
-                bool folded = !BoxOpen(b) && b.Place != BoxPlace.Disconnect && w.LandedOn != null && w != held;
-                if (b.Place == BoxPlace.Disconnect)
+                bool folded = !BoxOpen(b) && !b.JBoxSite && w.LandedOn != null && w != held;
+                if (b.JBoxSite)
                 {
                     bool fromTop = a.y > 0;
                     pts.Add(a + new Vector3(0, 0, -0.012f));
@@ -1138,7 +1209,12 @@ namespace PanelGame
                 var def = Devices.Get(id);
                 if (def == null) continue;
                 var go = At(def.Short, at);
-                if (def.Kind == DeviceKind.Disconnect)
+                if (def.Kind == DeviceKind.Transformer)
+                {
+                    Cube("Transformer", go, new Vector3(0, 0.028f, 0), new Vector3(0.055f, 0.056f, 0.06f), def.SecVolts > 16 ? bm.XfmrDark : bm.Xfmr);
+                    Cube("Label", go, new Vector3(0, 0.0565f, 0), new Vector3(0.04f, 0.002f, 0.03f), bm.Label);
+                }
+                else if (def.Kind == DeviceKind.Disconnect)
                 {
                     Cube("Disconnect", go, new Vector3(0, 0.045f, 0), new Vector3(0.17f, 0.09f, 0.25f), bm.SteelDark);
                     Cube("Label", go, new Vector3(0, 0.091f, 0.04f), new Vector3(0.09f, 0.002f, 0.05f), bm.Label);
@@ -1170,10 +1246,11 @@ namespace PanelGame
             if (oldPlateOff && b.Place != BoxPlace.Disconnect)
             {
                 var g = At("Old plate", bucketPos + toward * 0.05f - right * 0.24f);
-                if (b.Outdoor) Cube("Cover", g, new Vector3(0, 0.005f, 0), new Vector3(0.08f, 0.008f, 0.125f), bm.WpGray);
+                if (b.Place == BoxPlace.Doorbell) Cube("Cover", g, new Vector3(0, 0.002f, 0), new Vector3(0.106f, 0.003f, 0.106f), bm.Steel);
+                else if (b.Outdoor) Cube("Cover", g, new Vector3(0, 0.005f, 0), new Vector3(0.08f, 0.008f, 0.125f), bm.WpGray);
                 else Cube("Plate", g, new Vector3(0, 0.003f, 0), new Vector3(0.07f, 0.005f, 0.115f), DevColor(b.OldPlateColor));
                 var col = g.gameObject.AddComponent<BoxCollider>(); col.center = new Vector3(0, 0.01f, 0); col.size = new Vector3(0.08f, 0.03f, 0.12f);
-                AddPickup(g.gameObject, new Pickup { Kind = HeldKind.Plate, StockId = null, Name = b.Outdoor ? "The old flat weatherproof cover" : $"The old {b.OldPlate} plate", Label = b.Outdoor ? "Old cover" : "Old plate", LabelOffset = new Vector3(0, 0.05f, 0) },
+                AddPickup(g.gameObject, new Pickup { Kind = HeldKind.Plate, StockId = null, Name = b.Place == BoxPlace.Doorbell ? "The junction box's blank cover" : b.Outdoor ? "The old flat weatherproof cover" : $"The old {b.OldPlate} plate", Label = b.Outdoor ? "Old cover" : "Old plate", LabelOffset = new Vector3(0, 0.05f, 0) },
                     b.Outdoor ? "The old flat cover you took off (its lids are cracked)" : $"The {b.OldPlate} plate you took off (it fits a device with a {b.OldPlate} face)");
             }
             if (removedOld != null)
@@ -1313,12 +1390,12 @@ namespace PanelGame
         {
             var b = job.Box;
             var reach = b.WhyCantReach();
-            if (reach != null) { Say(reach); return; }
+            if (reach != null && !b.OutsideBox(c)) { Say(reach); return; }
             var t = c.LandedOn;
             var d = t != null ? b.DeviceOf(t) : null;
-            if (d != null && d.InBox && d.Def.Kind != DeviceKind.Disconnect)
+            if (d != null && d.InBox && !d.Def.WallMounted)
             { Say($"The {d.Name} is screwed into the box. Back its mounting screws out with a screwdriver and pull it out first."); return; }
-            if (t != null && !Work(WorkAction.LandWire, BoxLive, BoxSlip)) return;
+            if (t != null && !Work(WorkAction.LandWire, BoxLive && !b.OutsideBox(c), BoxSlip)) return;
             if (t != null && t.IsSplice && !t.Lever)
             {
                 // a wire nut comes off the whole bundle, and the ends hang loose
@@ -1352,7 +1429,7 @@ namespace PanelGame
             if (t == null) { Say("Land the wire on a screw, or push it into a connector."); return; }
             var why = b.WhyCantLand(held, t);
             if (why != null) { Say(why); return; }
-            if (!Work(WorkAction.LandWire, BoxLive, BoxSlip)) return;
+            if (!Work(WorkAction.LandWire, BoxLive && !(b.OutsideBox(t) && b.OutsideBox(held)), BoxSlip)) return;
             var w = held;
             job.Land(w, t);
             held = null;
@@ -1384,12 +1461,12 @@ namespace PanelGame
                 {
                     if (t.IsSplice) { Say(t.Lever ? "A lever connector doesn't need a screwdriver: its levers clamp the wires." : "A wire nut is twisted on by hand, and that one's on tight."); return; }
                     var reach = b.WhyCantReach();
-                    if (reach != null) { Say(reach); return; }
+                    if (reach != null && !b.OutsideBox(t)) { Say(reach); return; }
                     if (t.Landed.Count == 0) { Say($"Nothing is under the {t.Label}."); return; }
                     if (!DriverFits(dk, t, out var why)) { Say(why); return; }
                     if (LiveAt(t) && !Insulated) { Zap($"Your screwdriver's bare shank touched the live {t.Label}."); return; }
                     bool torque = dk == DriverKind.Torque;
-                    if (!Work(torque ? WorkAction.Torque : WorkAction.Snug, BoxLive, BoxSlip)) return;
+                    if (!Work(torque ? WorkAction.Torque : WorkAction.Snug, BoxLive && !b.OutsideBox(t), BoxSlip)) return;
                     if (t.PushIn)
                     {
                         Say($"That wire is pushed into the back-stab hole beside the {t.Label}, not under it: the screw never touches it. Pull it out (empty hand) and wrap it under the screw.");
@@ -1422,6 +1499,12 @@ namespace PanelGame
                 Say($"You took the junction box's cover off: {b.Splices.Count} wire nuts inside, joining the cable from the panel to the {b.Appliance}'s whip.");
                 return;
             }
+            if (b.Place == BoxPlace.Doorbell)
+            {
+                oldPlateOff = true;
+                Say($"You took the junction box's blank cover off and set it by your bucket: {b.Splices.Count} wire nuts inside join the circuit to the transformer's leads.");
+                return;
+            }
             if (b.NewPlateId != null)
             {
                 string id = b.NewPlateId;
@@ -1441,6 +1524,7 @@ namespace PanelGame
             var b = job.Box;
             if (d == null) { Say(DeviceBlocker() ?? "There's no device here."); return; }
             if (d.Def.Kind == DeviceKind.Disconnect) { Say("The disconnect is screwed to the wall. Land the wires on its lugs, torque them, then close its cover."); return; }
+            if (d.Def.Kind == DeviceKind.Transformer) { Say("The transformer is held in the box's knockout by its own locknut: you take it off or put it on by hand (empty hand on it). Its low-voltage screws do take a screwdriver."); return; }
             if (d.InBox)
             {
                 var why = b.WhyCantPullOut(d);
@@ -1465,7 +1549,7 @@ namespace PanelGame
             var b = job.Box;
             if (d == null) return;
             if (d.Def.Kind == DeviceKind.Disconnect) { Say("The disconnect stays on the wall."); return; }
-            if (d.InBox) { Say($"The {d.Name} is screwed into the box. A screwdriver on its mounting screws pulls it out."); return; }
+            if (d.InBox && !d.Def.WallMounted) { Say($"The {d.Name} is screwed into the box. A screwdriver on its mounting screws pulls it out."); return; }
             if (d == b.Old)
             {
                 var why = b.WhyCantRemoveOld();
@@ -1473,7 +1557,8 @@ namespace PanelGame
                 b.Old = null;
                 removedOld = Devices.Get(d.Def.Id).Short;
                 bucketDirty = true;
-                Say($"You set the old {d.Def.Short} aside. It goes in the trash on your way out.");
+                Say(d.Def.Kind == DeviceKind.Transformer ? "You spun the locknut off and pulled the old transformer out of the knockout. It goes in the trash on your way out."
+                    : $"You set the old {d.Def.Short} aside. It goes in the trash on your way out.");
             }
             else
             {
@@ -1496,7 +1581,12 @@ namespace PanelGame
             var d = b.New = BoxDevice.Create(def, "n");
             heldItem.Consumed = true;
             heldItem = null;
-            if (def.Kind == DeviceKind.Disconnect)
+            if (def.Kind == DeviceKind.Transformer)
+            {
+                d.InBox = true;
+                Say($"You pushed the {def.Short}'s nipple through the box's knockout and spun its locknut on. Its black, white and green leads hang in the box: wire-nut them to the circuit's black, white and bare. The red and white bell wire goes on its two low-voltage screws (either way: it's AC)." + (b.PlateOn ? "" : ""));
+            }
+            else if (def.Kind == DeviceKind.Disconnect)
             {
                 d.InBox = true;   // screwed to the wall where the junction box was
                 d.On = false;     // it comes out of the carton OFF
@@ -1550,7 +1640,7 @@ namespace PanelGame
             heldItem.Consumed = true;
             heldItem = null;
             bucketDirty = true;
-            Say("Plate on and screwed down. " + (BoxCircuitOn ? "Check that it works." : "Turn the power back on and check that it works."));
+            Say((b.Place == BoxPlace.Doorbell ? "Blank cover on and screwed down. " : "Plate on and screwed down. ") + (BoxCircuitOn ? "Check that it works." : "Turn the power back on and check that it works."));
         }
 
         void BoxSplice(object target, bool lever)
@@ -1658,6 +1748,59 @@ namespace PanelGame
             Say($"TEST: the {noun} clicks off" + (job.Box.ProtectDownstream && job.Box.Load != null ? " and the outlets past it go dead too" : "") + ". Press RESET to bring it back.");
         }
 
+        void PressDoorbell()
+        {
+            var b = job.Box;
+            if (lastPayout != null) { Say("Ding-dong. The customer's got their doorbell back."); PlayChime(false); return; }
+            double v = BoxCheck.ChimeVolts(BoxCheck.Pressed(job));
+            var d = b.Current;
+            if (!Work(WorkAction.Test)) return;
+            if (v < BoxCheck.ChimeMin)
+            {
+                Say(b.VideoDoorbell ? $"You pressed the video doorbell: its light ring stays dark, and inside the chime is silent ({v:0.0} V at the chime)."
+                                    : $"You pressed the button by the front door: nothing. The chime in the hallway is silent ({v:0.0} V across it).");
+                return;
+            }
+            if (v > BoxCheck.ChimeMax)
+            {
+                PlayChime(true);
+                Say($"DING-DONG, hard, with a buzz behind it: the chime's plungers slam. It's getting {v:0} V, and it's made for 16 V. The coil will cook.");
+                return;
+            }
+            PlayChime(false);
+            bool weak = b.VideoDoorbell && d != null && d.Def.VA < 30;
+            Say($"Ding-dong! The chime in the hallway rings ({v:0.0} V across it)." + (weak ? " Then the video doorbell's light blinks and it reboots: it isn't getting enough power." : ""));
+            if (b.New != null && b.Old == null && !weak && b.PlateOn) bellTested = true;
+        }
+
+        AudioSource chimeSource;
+        AudioClip chimeClip;
+
+        /// <summary>A two-note "ding-dong", made in code (E5 then C5, each ringing out like a struck bar).</summary>
+        void PlayChime(bool harsh)
+        {
+            if (cam == null) return;
+            if (chimeSource == null) { chimeSource = cam.gameObject.AddComponent<AudioSource>(); chimeSource.playOnAwake = false; chimeSource.spatialBlend = 0f; }
+            if (chimeClip == null)
+            {
+                const int rate = 22050;
+                int n = (int)(rate * 2.2f);
+                var data = new float[n];
+                for (int i = 0; i < n; i++)
+                {
+                    float t = i / (float)rate, s = 0f;
+                    s += Mathf.Sin(2f * Mathf.PI * 659.25f * t) * Mathf.Exp(-t * 2.2f) * (t < 0.6f ? 1f : Mathf.Exp(-(t - 0.6f) * 12f));
+                    if (t > 0.6f) { float u = t - 0.6f; s += Mathf.Sin(2f * Mathf.PI * 523.25f * u) * Mathf.Exp(-u * 2.2f); }
+                    data[i] = 0.3f * s;
+                }
+                chimeClip = AudioClip.Create("Ding dong", n, 1, rate, false);
+                chimeClip.SetData(data, 0);
+            }
+            chimeSource.pitch = harsh ? 1.15f : 1f;
+            chimeSource.volume = harsh ? 1f : 0.8f;
+            chimeSource.PlayOneShot(chimeClip);
+        }
+
         void SetDimmer(BoxDevice d)
         {
             if (d == null || d.Def.Kind != DeviceKind.Dimmer) return;
@@ -1755,6 +1898,17 @@ namespace PanelGame
                 _ => d.Kind == b.Want,
             };
             bool onHand = tableDevices.Select(Devices.Get).Any(d => d != null && Fits(d));
+            if (b.New == null && b.Place == BoxPlace.Doorbell)
+            {
+                var o = b.Old;
+                if (o != null && o.Leads.Wires.Any(w => w.LandedOn != null))
+                    return b.PlateOn ? "Find out why it's dead: your meter on the transformer's low-voltage screws, and on its leads once the box is open. To replace it, kill the circuit and take the junction box's cover off (screwdriver)."
+                                     : "Untwist the three wire nuts (empty hand on each) to free the old transformer's leads.";
+                if (o != null && o.Wires.Any()) return "Take the bell wires off the old transformer's screws (empty hand on each).";
+                if (o != null) return "Take the old transformer off the box: empty hand on it.";
+                if (!onHand) return "Bring a doorbell transformer in from your van: 16 V for the chime (30 VA if there's a video doorbell). Not on the truck? Order one at the supply house.";
+                return "Pick up the new transformer from your bucket and click the junction box.";
+            }
             if (b.New == null)
             {
                 if (b.Place == BoxPlace.Disconnect)
@@ -1775,7 +1929,12 @@ namespace PanelGame
             if (b.Old != null)
                 return b.Old.Wires.Any() ? $"Move the wires from the old {BoxDevice.Noun(b.Old.Def)} to the new one: empty hand on a wire, then a screw, and tighten each screw with a screwdriver."
                                          : $"Set the old {BoxDevice.Noun(b.Old.Def)} aside: empty hand on it.";
-            if (d.Def.Kind == DeviceKind.Disconnect)
+            if (d.Def.Kind == DeviceKind.Transformer)
+            {
+                if (b.LooseEnds.Any()) return "Wire-nut the new transformer's leads to the circuit (black to black, white to white, green to the bare ground; wire nuts from your bucket), and land the red and white bell wires on its low-voltage screws. Tighten the screws.";
+                if (!b.PlateOn) return "Put the junction box's blank cover back on: pick it up by your bucket and click the box.";
+            }
+            else if (d.Def.Kind == DeviceKind.Disconnect)
             {
                 if (b.LooseEnds.Any()) return "Land every wire in the disconnect: the panel's black and taped white on L1 and L2, the whip's black and red on T1 and T2, both grounds on the ground bar.";
                 if (d.Def.Fusible && d.Fuses.Any(f => f == 0)) return $"Fuse it: pick up a fuse from your bucket and click each pair of empty clips (at or under MAX FUSE {b.UnitMocp} A, at or over MCA {b.UnitMca:0.#} A).";
@@ -1791,6 +1950,7 @@ namespace PanelGame
             if (!BoxCircuitOn) return powered ? $"Turn the \"{BoxSlot.ExistingLabel}\" breaker (space {BoxSlot.Index}) back ON." : "Turn the main breaker back ON.";
             var nw = BoxNotWorking();
             if (nw.Count > 0) return nw[0];
+            if (d.Def.Kind == DeviceKind.Transformer && !bellTested) return "Press the doorbell (the button on the left panel) and listen for the chime.";
             if (d.Def.Protective && !gfciTested) return $"Press TEST on the new {BoxDevice.Noun(d.Def)} (empty hand), then RESET, to make sure it trips and resets.";
             if (!approved)
                 return lastReport != null && !lastReport.Passed && !lastReportIsSelfCheck
@@ -1804,10 +1964,11 @@ namespace PanelGame
         {
             var b = job.Box;
             var d = b.New;
-            bool inPlace = d != null && b.Old == null && (d.InBox || d.Def.Kind == DeviceKind.Disconnect) && b.PlateOn && !b.LooseEnds.Any();
+            bool inPlace = d != null && b.Old == null && (d.InBox || d.Def.WallMounted) && b.PlateOn && !b.LooseEnds.Any();
             bool works = inPlace && BoxCircuitOn && BoxNotWorking().Count == 0;
             GUILayout.Label((inPlace ? "[x] " : "[  ] ") + $"New {BoxCheck.Noun(b.Want)} in and closed up", inPlace ? good : small);
             GUILayout.Label((works ? "[x] " : "[  ] ") + "Power back on and it works", works ? good : small);
+            if (d != null && d.Def.Kind == DeviceKind.Transformer) GUILayout.Label((bellTested ? "[x] " : "[  ] ") + "Pressed the doorbell: the chime rings", bellTested ? good : small);
             if (d != null && d.Def.Protective) GUILayout.Label((gfciTested ? "[x] " : "[  ] ") + "Tested: TEST trips it, RESET brings it back", gfciTested ? good : small);
             GUILayout.Label((approved ? "[x] " : "[  ] ") + "Inspector signed off", approved ? good : small);
         }
@@ -1862,6 +2023,7 @@ namespace PanelGame
             "Empty hand: click a wire's end to take it off its screw (or out of a back-stab hole or a lever connector), then click a screw to wrap it under. Click the old device to set it aside once its wires are off.\n" +
             "From your bucket: a device or a plate goes on the box. Lever connectors or wire nuts: click the wire ends to join (a nut on one wire caps it). The buttons on the left cut pigtails.\n" +
             "Fusible disconnect: with the handle OFF and the cover open, a fuse from your bucket snaps into each pair of clips. Size them from the unit's nameplate: at or under MAX FUSE, never under MCA.\n" +
+            "Doorbell: the transformer's black, white and green leads wire-nut to the circuit inside its junction box; the red and white bell wire goes on its two low-voltage screws outside the box. Then press the doorbell (left panel).\n" +
             "Receptacle: hot (black) on brass, neutral (white) on silver, ground on green. GFCI: the supply from the panel goes on LINE, and LOAD feeds the outlets past it. Press TEST, then RESET, before you finish.\n" +
             "Your meter or pen reads the box live: a receptacle's slots, any screw or wire end. Then breaker on, check it works, call the inspector (I) and finish (F).";
 
@@ -1872,11 +2034,13 @@ namespace PanelGame
             GUILayout.Space(6);
             GUILayout.Label($"<b>The box</b> ({BoxWhere(b)})", wrap);
             var d = b.Current;
-            string inside = b.Place == BoxPlace.Disconnect && b.New == null ? $"Junction box, {b.Splices.Count} wire nut splices" + (b.PlateOn ? ", cover on." : ", cover off.")
+            string inside = b.Place == BoxPlace.Doorbell ? $"Junction box, {b.Splices.Count} wire nut splices, cover {(b.PlateOn ? "on" : "off")}. " + (d != null ? $"{Cap(d.Name)} on its knockout." : "No transformer on it.")
+                : b.Place == BoxPlace.Disconnect && b.New == null ? $"Junction box, {b.Splices.Count} wire nut splices" + (b.PlateOn ? ", cover on." : ", cover off.")
                 : d == null ? "Empty: nothing mounted." : $"{Cap(d.Name)}{(d.InBox || d.Def.Kind == DeviceKind.Disconnect ? ", mounted" : ", pulled out")}{(b.PlateOn ? (d.Def.Kind == DeviceKind.Disconnect ? ", cover closed." : ", plate on.") : (d.Def.Kind == DeviceKind.Disconnect ? ", cover open." : ", plate off."))}";
-            if (b.Old != null && b.New != null) inside += $" The old {b.Old.Def.Short} is out here too.";
+            if (b.Old != null && b.New != null && b.Place != BoxPlace.Doorbell) inside += $" The old {b.Old.Def.Short} is out here too.";
             if (b.New != null && b.New.Def.Fusible) inside += " Fuses: " + string.Join(" and ", b.New.Fuses.Select(f => f > 0 ? f + " A" : "empty")) + ".";
             GUILayout.Label(inside, small);
+            if (b.Place == BoxPlace.Doorbell && GUILayout.Button(b.VideoDoorbell ? "Press the video doorbell at the front door" : "Press the doorbell button at the front door")) PressDoorbell();
             if (b.WhyCantReach() == null)
             {
                 GUILayout.Label("Cut a pigtail from scrap wire:", small);

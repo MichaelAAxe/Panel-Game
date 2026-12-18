@@ -104,7 +104,7 @@ namespace PanelGame.Core
                 bool pack = d.Id == "rec15tr";
                 list.Add(new StockDef
                 {
-                    Id = d.Id, Name = d.Name, Group = d.Kind == DeviceKind.Disconnect ? "Disconnects" : d.WeatherResistant ? "Outdoor" : d.IsSwitch ? "Switches and dimmers" : "Receptacles",
+                    Id = d.Id, Name = d.Name, Group = d.Kind == DeviceKind.Disconnect ? "Disconnects" : d.Kind == DeviceKind.Transformer ? "Doorbells and low voltage" : d.WeatherResistant ? "Outdoor" : d.IsSwitch ? "Switches and dimmers" : "Receptacles",
                     Kind = StockKind.Device, PackQty = pack ? 10 : 1, PackPrice = Math.Round(d.Price * (pack ? 10 : 1), 2), PackName = pack ? "contractor 10-pack" : "each",
                     PackBulk = d.Kind == DeviceKind.Disconnect ? 3 : pack ? 2 : 0.3,
                     UsedFor = DeviceUse(d),
@@ -124,7 +124,7 @@ namespace PanelGame.Core
             foreach (var (code, cname) in Devices.Colors.Where(c => c.code != ""))
             {
                 string grp = char.ToUpperInvariant(cname[0]) + cname.Substring(1) + " devices and plates";
-                foreach (var d in Devices.All.Where(x => x.Kind != DeviceKind.Disconnect))
+                foreach (var d in Devices.All.Where(x => x.Colorable))
                 {
                     var v = Devices.Get(Devices.Colored(d.Id, code));
                     list.Add(new StockDef { Id = v.Id, Name = v.Name, Group = grp, Kind = StockKind.Device, PackQty = 1, PackPrice = Math.Round(v.Price, 2), PackName = "each", PackBulk = 0.3, UsedFor = DeviceUse(v) });
@@ -171,6 +171,9 @@ namespace PanelGame.Core
             "dfr20" => "Laundry and kitchen replacements: AFCI and GFCI in one",
             "rocker" => "Plain on/off for lights",
             "dimmer" => "Dimming LED and incandescent lights",
+            "bell16-10" => "Plain doorbell chimes: 16 V",
+            "bell16-30" => "Video doorbells (and chimes): 16 V at 30 VA",
+            "xfmr24-40" => "Furnaces and thermostats: 24 V is too much for a 16 V chime",
             _ => "Water heaters and other 240 V appliances: a disconnect within sight",
         };
 

@@ -172,6 +172,8 @@ namespace PanelGame.Core
         };
         /// <summary>A box conductor's end, in the box.</summary>
         public static string BoxNode(Conductor c) => "bx:" + c.Id;
+        /// <summary>The doorbell chime's TRANS and FRONT terminals, and the button's far side of the bell wire.</summary>
+        public const string BellTrans = "bell:trans", BellFront = "bell:front", BellButton = "bell:btn";
         /// <summary>The light fixture a switch box controls: "H" its hot (the switch leg), "N" its neutral, "G" its metal.</summary>
         public static string LightNode(int circuit, string which) => "lt" + which + ":" + circuit;
         /// <summary>A device's face: the narrow (hot) slot, the wide (neutral) slot and the ground hole. A GFCI's face sits
@@ -224,11 +226,30 @@ namespace PanelGame.Core
                     .Select(b => b.slot.Primary).Distinct().ToList();
                 if (shorted.Count > 0) { foreach (var s in shorted) open.Add(s); continue; }
                 if (!mainOpen && g.mains.Any(b => Math.Abs(Network.Current(b, g.v)) > 10 * job.Panel.MainAmps)) { mainOpen = true; continue; }
+                if (g.AddSecondaries()) g.v = g.Net.Solve();
                 break;
             }
             g.Tripped.AddRange(open);
             g.MainTripped = mainOpen;
             return g;
+        }
+
+        /// <summary>A doorbell transformer's secondary: once the house is solved, the volts across its primary leads set its
+        /// output (16/120 of them for a 16 V one), behind its winding's resistance. Isolated: it doesn't touch ground.</summary>
+        bool AddSecondaries()
+        {
+            var box = Job.Box;
+            if (box == null || box.Place != BoxPlace.Doorbell) return false;
+            bool any = false;
+            foreach (var d in box.Devices.Where(d => d.Def.Kind == DeviceKind.Transformer && !d.WornOut))
+            {
+                double vp = Math.Abs(V(BoxNode(d.Leads.Wire("H"))) - V(BoxNode(d.Leads.Wire("N"))));
+                if (vp < 1) continue;
+                double rint = d.Def.SecVolts * d.Def.SecVolts / d.Def.VA * 0.3;
+                Net.Source(NodeOf(d.T("S1")), NodeOf(d.T("S2")), vp * d.Def.SecVolts / 120.0, rint, "xfmr secondary");
+                any = true;
+            }
+            return any;
         }
 
         void Wire(HashSet<BreakerSlot> open, bool mainOpen)
@@ -332,8 +353,18 @@ namespace PanelGame.Core
                         case CableRole.Light:
                             n.R(node, LightNode(k, which), ohms, "wire:" + node);
                             break;
+                        case CableRole.Bell:
+                            // red up to the chime's TRANS, white out to the button (the button's other wire goes on to FRONT)
+                            n.R(node, which == "R" ? BellTrans : BellButton, ohms, "wire:" + node);
+                            break;
                     }
                 }
+            }
+            if (box.Place == BoxPlace.Doorbell)
+            {
+                n.R(BellTrans, BellFront, 16, "load:chime");                       // the chime's coil
+                if (box.BellPressed) n.R(BellButton, BellFront, 0.05, "button");
+                else if (box.VideoDoorbell) n.R(BellButton, BellFront, 60, "load:video doorbell");   // it trickles through the chime to stay charged
             }
             if (box.LightCable != null && State.HouseLoads)
                 n.R(LightNode(k, "H"), LightNode(k, "N"), 120.0 * 120.0 / Math.Max(1, box.LightWatts), "load:light");
@@ -365,6 +396,10 @@ namespace PanelGame.Core
                     case DeviceKind.Switch:
                     case DeviceKind.Dimmer:
                         if (d.On) n.R(N("T1"), N("T2"), d.Def.Kind == DeviceKind.Dimmer ? 0.01 : 0.001, "switch");
+                        break;
+                    case DeviceKind.Transformer:
+                        // the primary winding across its black and white leads (a burned-out one is open)
+                        if (!d.WornOut) n.R(BoxNode(d.Leads.Wire("H")), BoxNode(d.Leads.Wire("N")), 2400, "xfmr primary");
                         break;
                     case DeviceKind.Disconnect:
                         if (d.On)

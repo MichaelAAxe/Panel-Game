@@ -164,11 +164,13 @@ namespace PanelGame.Core
             Backstab,
             // rough-in (v0.5): new work in the open framing of the bonus room going up behind the garage
             RoughReceptacles, RoughFan, RoughRoom,
+            // doorbells (v0.8): the transformer on its junction box in the garage
+            Doorbell,
         }
         public static readonly Scenario[] AllScenarios = (Scenario[])Enum.GetValues(typeof(Scenario));
         public static readonly Scenario[] RepairScenarios =
             { Scenario.LooseNeutral, Scenario.LooseHot, Scenario.ServiceNeutral, Scenario.SharedNeutral, Scenario.OpenGround, Scenario.TrippedGfci, Scenario.Backstab };
-        public static readonly Scenario[] DeviceScenarios = { Scenario.ReceptacleSwap, Scenario.GfciSwap, Scenario.DimmerSwap, Scenario.WhDisconnect, Scenario.AcDisconnect, Scenario.OutdoorReceptacle };
+        public static readonly Scenario[] DeviceScenarios = { Scenario.ReceptacleSwap, Scenario.GfciSwap, Scenario.DimmerSwap, Scenario.WhDisconnect, Scenario.AcDisconnect, Scenario.OutdoorReceptacle, Scenario.Doorbell };
         public static readonly Scenario[] RoughScenarios = { Scenario.RoughReceptacles, Scenario.RoughFan, Scenario.RoughRoom };
         public static readonly Scenario[] InstallScenarios = AllScenarios.Where(x => !RepairScenarios.Contains(x) && !DeviceScenarios.Contains(x) && !RoughScenarios.Contains(x)).ToArray();
         public static bool IsRepair(Scenario s) => RepairScenarios.Contains(s);
@@ -741,6 +743,26 @@ namespace PanelGame.Core
                     job.Room = "Outside";
                     job.WorkOrder = "The receptacle on the outside of the garage, beside the big door, quit: its GFCI won't reset, and the flat cover's lid is cracked. It's out in the weather with no roof over it. Replace it with what code wants outdoors now and close it up properly.";
                     job.Fee = 195;
+                    return;
+                }
+                case Scenario.Doorbell:
+                {
+                    var c = Pick(x => x.Use == CircuitUse.General && x.Rooms.Contains("Garage")) ?? Pick(x => x.Use == CircuitUse.General && x.Rooms.Count > 0);
+                    bool video = rng.NextDouble() < 0.5;
+                    BoxSetups.DoorbellJBox(job, rng, p.Circuits.IndexOf(c), c.Awg, video);
+                    job.Room = "Garage";
+                    if (video)
+                    {
+                        job.Title = "Power a video doorbell";
+                        job.WorkOrder = "The customer put in a video doorbell at the front door themselves. It keeps rebooting and the chime only rings now and then. The doorbell transformer is on a junction box on the garage's back wall, right of the panel: it's the old 16 V 10 VA kind. The doorbell's box says 16 V, 30 VA. Make it work.";
+                        job.Fee = 165;
+                    }
+                    else
+                    {
+                        job.Title = "Fix the doorbell";
+                        job.WorkOrder = "The doorbell stopped working: nothing happens when you push the button, and the chime in the hallway is silent. The button was replaced last year. The transformer is on a junction box on the garage's back wall, right of the panel. Find out why and fix it.";
+                        job.Fee = 145;
+                    }
                     return;
                 }
                 default: // WhDisconnect

@@ -12,7 +12,7 @@ namespace PanelGame.Core
 
     /// <summary>Panel terminals, then the ones in a device box (v0.4): a device's hot (brass) and neutral (silver) screws,
     /// its green ground screw (or a disconnect's ground bar), and a splice (a wire nut or a lever connector).</summary>
-    public enum TerminalKind { BreakerLug, NeutralBar, GroundBar, DeviceHot, DeviceNeutral, DeviceGround, Splice }
+    public enum TerminalKind { BreakerLug, NeutralBar, GroundBar, DeviceHot, DeviceNeutral, DeviceGround, Splice, LowVolt }
 
     /// <summary>NM-B (Romex) is limited to its 60 C ampacity (334.80). MC cable with THHN conductors can use the 75 C
     /// column when the breaker and equipment terminals are rated 75 C (110.14(C)(1)).</summary>

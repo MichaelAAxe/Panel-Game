@@ -10,7 +10,7 @@ using System.Linq;
 
 namespace PanelGame.Core
 {
-    public enum DeviceKind { Receptacle, Gfci, AfciReceptacle, Switch, Dimmer, Disconnect }
+    public enum DeviceKind { Receptacle, Gfci, AfciReceptacle, Switch, Dimmer, Disconnect, Transformer }
 
     /// <summary>Where the box sits on its circuit.</summary>
     public enum BoxPlace
@@ -25,10 +25,12 @@ namespace PanelGame.Core
         Switch,
         /// <summary>A 240 V disconnect beside an appliance: the circuit from the panel in, a whip out to the appliance.</summary>
         Disconnect,
+        /// <summary>A doorbell transformer on a junction box (v0.8): 120 V in on its leads, 16 V out its screws to the chime.</summary>
+        Doorbell,
     }
 
     /// <summary>Where a cable in the box goes: back toward the panel, on to more outlets, up to the light, or to the appliance.</summary>
-    public enum CableRole { Line, Load, Light, Whip }
+    public enum CableRole { Line, Load, Light, Whip, Lead, Bell }
 
     public sealed class DeviceDef
     {
@@ -47,13 +49,20 @@ namespace PanelGame.Core
         public bool Fusible;
         /// <summary>Weather-resistant (WR on its face): for damp and wet locations, 406.9.</summary>
         public bool WeatherResistant;
+        /// <summary>A transformer's secondary: volts out and its rating in volt-amps.</summary>
+        public double SecVolts, VA;
+        /// <summary>Mounted on the wall or a box and wired in place (a disconnect, a doorbell transformer): its terminals
+        /// are reached where it hangs, it never gets pulled out of a box on its wires.</summary>
+        public bool WallMounted => Kind == DeviceKind.Disconnect || Kind == DeviceKind.Transformer;
+        /// <summary>Comes in the customer's colors (receptacles, switches, dimmers).</summary>
+        public bool Colorable => !WallMounted;
 
         public bool IsReceptacle => Kind == DeviceKind.Receptacle || Kind == DeviceKind.Gfci || Kind == DeviceKind.AfciReceptacle;
         public bool IsSwitch => Kind == DeviceKind.Switch || Kind == DeviceKind.Dimmer;
         /// <summary>GFCI and AFCI receptacles have LINE and LOAD terminals, TEST and RESET buttons, and protect what's on LOAD.</summary>
         public bool Protective => Kind == DeviceKind.Gfci || Kind == DeviceKind.AfciReceptacle;
         /// <summary>The plate it needs: "duplex", "decora", or "cover" (a disconnect closes its own cover).</summary>
-        public string PlateStyle => Kind == DeviceKind.Disconnect ? "cover" : Decora ? "decora" : "duplex";
+        public string PlateStyle => WallMounted ? "cover" : Decora ? "decora" : "duplex";
     }
 
     public static class Devices
@@ -82,7 +91,14 @@ namespace PanelGame.Core
             D("gfci20wr", "20 A weather-resistant, tamper-resistant GFCI receptacle (self-test)", "20 A WR GFCI", DeviceKind.Gfci, 20, true, true, 27.90, wr: true),
             D("rec15wr", "15 A weather-resistant, tamper-resistant duplex receptacle", "15 A WR duplex", DeviceKind.Receptacle, 15, true, false, 4.10, wr: true),
             D("rec20wr", "20 A weather-resistant, tamper-resistant duplex receptacle", "20 A WR duplex", DeviceKind.Receptacle, 20, true, false, 6.30, wr: true),
+            // v0.8: doorbell transformers (Class 2, they mount through a junction box knockout), and the 24 V furnace kind
+            T("bell16-10", "Doorbell transformer, 16 V 10 VA (Class 2, mounts on a junction box)", "16 V 10 VA doorbell transformer", 16, 10, 14.50),
+            T("bell16-30", "Doorbell transformer, 16 V 30 VA (Class 2, for video doorbells)", "16 V 30 VA doorbell transformer", 16, 30, 22.90),
+            T("xfmr24-40", "Control transformer, 24 V 40 VA (Class 2, for furnaces and thermostats)", "24 V 40 VA control transformer", 24, 40, 19.50),
         };
+
+        static DeviceDef T(string id, string name, string shortName, double volts, double va, double price) =>
+            new DeviceDef { Id = id, Name = name, Short = shortName, Kind = DeviceKind.Transformer, Amps = 1, Price = price, SecVolts = volts, VA = va };
 
         static DeviceDef D(string id, string name, string shortName, DeviceKind kind, int amps, bool tr, bool decora, double price, bool afci = false, bool fusible = false, bool wr = false) =>
             new DeviceDef { Id = id, Name = name, Short = shortName, Kind = kind, Amps = amps, TamperResistant = tr, Decora = decora, Price = price, Afci = afci, Fusible = fusible, WeatherResistant = wr };
@@ -112,7 +128,7 @@ namespace PanelGame.Core
             var b = All.FirstOrDefault(d => d.Id == BaseOf(id));
             string c = ColorOf(id);
             if (b == null || c == "") return b;
-            if (b.Kind == DeviceKind.Disconnect || !IsColor(c)) return null;
+            if (!b.Colorable || !IsColor(c)) return null;
             lock (variants)
             {
                 if (variants.TryGetValue(id, out var v)) return v;
@@ -162,6 +178,10 @@ namespace PanelGame.Core
         public bool WornOut;
         /// <summary>A fusible disconnect's two fuses, in amps (0: the clip is empty).</summary>
         public readonly int[] Fuses = new int[2];
+        /// <summary>A doorbell transformer's 120 V leads (black, white, green), spliced to the circuit in the box.</summary>
+        public BoxCable Leads;
+        /// <summary>Its screws' wires and its leads that are spliced to something.</summary>
+        public IEnumerable<Conductor> AllWires => Wires.Concat(Leads != null ? Leads.Wires.Where(w => w.LandedOn != null) : Enumerable.Empty<Conductor>());
 
         public bool Old => Tag == "o";
         public Terminal T(string code) => Terminals.FirstOrDefault(t => t.Id == Tag + "." + code);
@@ -206,6 +226,11 @@ namespace PanelGame.Core
                     Add("T2", TerminalKind.DeviceHot, "LOAD lug T2");
                     Add("GB", TerminalKind.DeviceGround, "ground bar", 3);
                     break;
+                case DeviceKind.Transformer:
+                    Add("S1", TerminalKind.LowVolt, "low-voltage screw 1");
+                    Add("S2", TerminalKind.LowVolt, "low-voltage screw 2");
+                    d.Leads = BoxSetups.Leads("l" + tag);
+                    break;
             }
             return d;
         }
@@ -217,6 +242,7 @@ namespace PanelGame.Core
             DeviceKind.Switch => "switch",
             DeviceKind.Dimmer => "dimmer",
             DeviceKind.Disconnect => "disconnect",
+            DeviceKind.Transformer => "transformer",
             _ => "receptacle",
         };
     }
@@ -269,6 +295,13 @@ namespace PanelGame.Core
         /// <summary>What the disconnect feeds, for messages: "water heater" or "condenser".</summary>
         public string Appliance => Site == "ac" ? "condenser" : "water heater";
         public bool? WantDecora;
+        /// <summary>Doorbell jobs: the customer put in a video doorbell (it needs 16 V at 30 VA), and you're pressing the button right now.</summary>
+        public bool VideoDoorbell, BellPressed;
+        /// <summary>A junction box with a blank cover: a disconnect's old J-box or a doorbell transformer's box.</summary>
+        public bool JBoxSite => Place == BoxPlace.Disconnect || Place == BoxPlace.Doorbell;
+        /// <summary>Low-voltage parts outside the box: a transformer's screws, the bell wire. Reached with the cover on.</summary>
+        public bool OutsideBox(Terminal t) => t != null && t.Kind == TerminalKind.LowVolt;
+        public bool OutsideBox(Conductor w) => CableOf(w)?.Role == CableRole.Bell;
         /// <summary>The color of the plate on the box now.</summary>
         public string PlateColor => NewPlateId != null ? PanelGame.Core.Devices.ColorOf(NewPlateId) : OldPlateColor;
         /// <summary>A plate from the truck went on (a different style than the old one).</summary>
@@ -283,13 +316,13 @@ namespace PanelGame.Core
         public static string CableId(Conductor w) => w.Id.Substring(0, w.Id.IndexOf('.'));
 
         public IEnumerable<Conductor> CableWires => Cables.SelectMany(c => c.Wires);
-        public IEnumerable<Conductor> Wires => CableWires.Concat(Pigtails);
+        public IEnumerable<Conductor> Wires => CableWires.Concat(Pigtails).Concat(Devices.Where(d => d.Leads != null).SelectMany(d => d.Leads.Wires));
         public IEnumerable<BoxDevice> Devices => new[] { Old, New }.Where(d => d != null);
         public IEnumerable<Terminal> Terminals => Devices.SelectMany(d => d.Terminals).Concat(Splices);
         public BoxCable Line => Cables.FirstOrDefault(c => c.Role == CableRole.Line);
         public BoxCable Load => Cables.FirstOrDefault(c => c.Role == CableRole.Load || c.Role == CableRole.Whip);
         public BoxCable LightCable => Cables.FirstOrDefault(c => c.Role == CableRole.Light);
-        public BoxCable CableOf(Conductor w) => Cables.FirstOrDefault(c => c.Wires.Contains(w));
+        public BoxCable CableOf(Conductor w) => Cables.Concat(Devices.Where(d => d.Leads != null).Select(d => d.Leads)).FirstOrDefault(c => c.Wires.Contains(w));
         public bool IsWire(Conductor c) => Wires.Contains(c);
         public bool Has(Terminal t) => Terminals.Contains(t);
         /// <summary>The device that's in the box (or going in): the new one once it's here, else the old one.</summary>
@@ -342,19 +375,19 @@ namespace PanelGame.Core
         /// <summary>Why you can't get at the wires in the box (the plate or cover is on), or null if you can.</summary>
         public string WhyCantReach() =>
             !PlateOn ? null
-            : Place != BoxPlace.Disconnect ? "Take the plate off first (a screwdriver on its screw)."
-            : New == null ? "Take the junction box's cover off first (a screwdriver on its screws)." : "Open the disconnect's cover first.";
+            : !JBoxSite ? "Take the plate off first (a screwdriver on its screw)."
+            : New == null || Place == BoxPlace.Doorbell ? "Take the junction box's cover off first (a screwdriver on its screws)." : "Open the disconnect's cover first.";
 
         /// <summary>Why this wire can't go on that terminal, or null if it can.</summary>
         public string WhyCantLand(Conductor w, Terminal t)
         {
             var reach = WhyCantReach();
-            if (reach != null) return reach;
+            if (reach != null && !(OutsideBox(t) && OutsideBox(w))) return reach;
             if (t.IsSplice && t.Landed.Count >= t.Ports && !t.Landed.Contains(w))
                 return t.Lever ? "That lever connector is full: it has 3 ports. Use another one." : "That wire nut can't take another wire.";
             var d = DeviceOf(t);
-            if (d != null && d.InBox && d.Def.Kind != DeviceKind.Disconnect) return $"The {d.Name} is screwed into the box. Back its screws out and pull it out first.";
-            if (d?.Def.Kind == DeviceKind.Disconnect && t.Ports == 1 && t.Landed.Count >= 1 && !t.Landed.Contains(w))
+            if (d != null && d.InBox && !d.Def.WallMounted) return $"The {d.Name} is screwed into the box. Back its screws out and pull it out first.";
+            if (d != null && d.Def.WallMounted && t.Ports == 1 && t.Landed.Count >= 1 && !t.Landed.Contains(w))
                 return $"The {t.Label} already has a wire in it. A lug takes one conductor.";
             return null;
         }
@@ -382,13 +415,15 @@ namespace PanelGame.Core
             if (d == Old && New != null) return $"Your {New.Name} is out here too: only one device goes in the box.";
             var loose = LooseEnds.FirstOrDefault();
             if (loose != null) return $"A {loose.Color} wire's end is loose. Land it, splice it or cap it before you fold the wires into the box.";
-            if (d.Def.Kind != DeviceKind.Disconnect && !d.Wires.Any()) return $"Nothing is landed on the {d.Name} yet.";
+            if (!d.Def.WallMounted && !d.Wires.Any()) return $"Nothing is landed on the {d.Name} yet.";
             return null;
         }
 
         public string WhyCantRemoveOld()
         {
             if (Old == null) return "The old device is already out.";
+            if (Old.Def.Kind == DeviceKind.Transformer)
+                return Old.AllWires.Any() ? "Untwist the wire nuts on the old transformer's leads and take the bell wires off its screws first." : null;
             if (Old.InBox) return $"The {Old.Name} is still screwed into the box.";
             if (Old.Wires.Any()) return $"Take the wires off the {Old.Name} first.";
             return null;
@@ -397,6 +432,13 @@ namespace PanelGame.Core
         public string WhyCantPlaceNew(DeviceDef def)
         {
             if (New != null) return $"Your {New.Name} is already here.";
+            if (def.Kind == DeviceKind.Transformer)
+            {
+                if (Place != BoxPlace.Doorbell) return "A transformer mounts on a junction box, not in a device box.";
+                if (Old != null) return "Take the old transformer off the box first.";
+                return null;
+            }
+            if (Place == BoxPlace.Doorbell) return "This job is the doorbell transformer.";
             if (def.Kind == DeviceKind.Disconnect)
             {
                 if (Place != BoxPlace.Disconnect) return "A disconnect doesn't go in a wall box.";
@@ -414,6 +456,8 @@ namespace PanelGame.Core
         public string WhyCantRemoveNew()
         {
             if (New == null) return "You haven't put a new device here.";
+            if (New.Def.Kind == DeviceKind.Transformer)
+                return New.AllWires.Any() ? $"Take the wires off the {New.Name} first (its leads and its screws)." : null;
             if (New.InBox) return $"The {New.Name} is screwed in. Back its screws out first.";
             if (New.Wires.Any()) return $"Take the wires off the {New.Name} first.";
             return null;
@@ -469,6 +513,42 @@ namespace PanelGame.Core
             else c.Wires.Add(W(id, "N", "white", ConductorRole.Neutral));
             c.Wires.Add(W(id, "G", whip ? "green" : "bare", ConductorRole.Ground));
             return c;
+        }
+
+        /// <summary>A doorbell transformer's 18 AWG leads: black, white and green.</summary>
+        public static BoxCable Leads(string id)
+        {
+            var c = new BoxCable { Id = id, Role = CableRole.Lead, Awg = 18, Meters = 0.15, Whip = true };
+            c.Wires.Add(W(id, "H", "black", ConductorRole.Hot));
+            c.Wires.Add(W(id, "N", "white", ConductorRole.Neutral));
+            c.Wires.Add(W(id, "G", "green", ConductorRole.Ground));
+            return c;
+        }
+
+        /// <summary>The doorbell: a 14/2 from a garage circuit into a junction box on the garage wall, the transformer
+        /// through its knockout with its leads wire-nutted in the box, and 18/2 bell wire (red to the chime's TRANS, white
+        /// to the button and on to FRONT) on its low-voltage screws.</summary>
+        public static DeviceBox DoorbellJBox(Job job, Random rng, int circuit, int awg, bool video)
+        {
+            var box = new DeviceBox { Room = "Garage", Circuit = circuit, Place = BoxPlace.Doorbell, Want = DeviceKind.Transformer, OldPlate = "cover", OldPlateColor = "", Site = "bell", VideoDoorbell = video };
+            job.Box = box;
+            var line = Cable("a", CableRole.Line, awg, 4 + rng.Next(6));
+            box.Cables.Add(line);
+            var bell = new BoxCable { Id = "b", Role = CableRole.Bell, Awg = 18, Meters = 9 + rng.Next(6) };
+            bell.Wires.Add(W("b", "R", "red", ConductorRole.Hot));
+            bell.Wires.Add(W("b", "W", "white", ConductorRole.Neutral));
+            box.Cables.Add(bell);
+            var old = box.Old = BoxDevice.Create(PanelGame.Core.Devices.Get("bell16-10"), "o");
+            old.InBox = true;
+            old.WornOut = !video;   // the dead-doorbell call: its primary winding burned open
+            box.Splice(job, false, line.Wire("H"), old.Leads.Wire("H"));
+            box.Splice(job, false, line.Wire("N"), old.Leads.Wire("N"));
+            box.Splice(job, false, line.Wire("G"), old.Leads.Wire("G"));
+            bool swap = rng.NextDouble() < 0.5;   // AC: either wire on either screw
+            job.Land(bell.Wire(swap ? "W" : "R"), old.T("S1"));
+            job.Land(bell.Wire(swap ? "R" : "W"), old.T("S2"));
+            Tight(old);
+            return box;
         }
 
         static void Tight(BoxDevice d) { foreach (var t in d.Terminals) if (t.Landed.Count > 0) t.Snug = true; }
@@ -680,6 +760,17 @@ namespace PanelGame.Core
             return job.Box.Is240 ? g.Volts(Grid.FarEnd(k, "H"), Grid.FarEnd(k, "H2")) : g.Volts(Grid.FarEnd(k, "H"), Grid.FarEnd(k, "N"));
         }
 
+        /// <summary>Volts across the doorbell chime's coil (TRANS to FRONT).</summary>
+        public static double ChimeVolts(Grid g) => g.Volts(Grid.BellTrans, Grid.BellFront);
+
+        /// <summary>The house live with someone holding the doorbell button.</summary>
+        public static Grid Pressed(Job job)
+        {
+            bool was = job.Box.BellPressed;
+            job.Box.BellPressed = true;
+            try { return Live(job); } finally { job.Box.BellPressed = was; }
+        }
+
         public static double LightVolts(Grid g, Job job) => g.Volts(Grid.LightNode(job.Box.Circuit, "H"), Grid.LightNode(job.Box.Circuit, "N"));
 
         /// <summary>Groups of box conductors that are connected without going through a device (splices and pigtails).</summary>
@@ -708,7 +799,7 @@ namespace PanelGame.Core
             string room = box.Room.Contains("'") ? box.Room : box.Room.ToLowerInvariant();
             if (d == null || d != box.New) { list.Add($"Install the new {Noun(box.Want)}."); return list; }
             if (!d.InBox) list.Add($"Fold the wires in and screw the {d.Name} into the box.");
-            else if (!box.PlateOn) list.Add(d.Def.Kind == DeviceKind.Disconnect ? "Close the disconnect's cover." : "Put a plate on.");
+            else if (!box.PlateOn) list.Add(d.Def.Kind == DeviceKind.Disconnect ? "Close the disconnect's cover." : d.Def.Kind == DeviceKind.Transformer ? "Put the junction box's cover back on." : "Put a plate on.");
             if (!circuitOn) { list.Add("Turn the main and the circuit's breaker back ON."); return list; }
             switch (d.Def.Kind)
             {
@@ -724,7 +815,15 @@ namespace PanelGame.Core
                 {
                     double v = Downstream(g, job);
                     if (!d.On) list.Add("Turn the disconnect's handle ON.");
-                    else if (v < 216) list.Add($"The water heater gets {v:0} V instead of 240 V.");
+                    else if (v < 216) list.Add($"The {box.Appliance} gets {v:0} V instead of 240 V.");
+                    break;
+                }
+                case DeviceKind.Transformer:
+                {
+                    double v = ChimeVolts(Pressed(job));
+                    if (v < ChimeMin) list.Add($"Press the doorbell: the chime doesn't ring ({v:0} V at the chime).");
+                    else if (v > ChimeMax) list.Add($"Press the doorbell: the chime slams and buzzes. It's getting {v:0} V, and a doorbell chime is made for 16 V.");
+                    else if (box.VideoDoorbell && d.Def.VA < 30) list.Add($"The video doorbell keeps rebooting: the {d.Def.Short} can't keep it powered. It wants 16 V at 30 VA.");
                     break;
                 }
                 default:
@@ -745,8 +844,12 @@ namespace PanelGame.Core
             return list;
         }
 
+        /// <summary>A 16 V chime rings from about 9 V; much past 18 V it hammers and its coil cooks.</summary>
+        public const double ChimeMin = 9, ChimeMax = 18;
+
         public static string Noun(DeviceKind k) => k switch
         {
+            DeviceKind.Transformer => "doorbell transformer",
             DeviceKind.Gfci => "GFCI receptacle",
             DeviceKind.AfciReceptacle => "AFCI receptacle",
             DeviceKind.Switch => "switch",
@@ -896,6 +999,39 @@ namespace PanelGame.Core
             },
             new Rule
             {
+                Id = "doorbell-transformer", Title = "Doorbell transformer matches the chime and the doorbell", Sections = Both("110.3(B)"),
+                Check = j =>
+                {
+                    var b = j.Box; var d = b.New;
+                    if (d == null || d.Def.Kind != DeviceKind.Transformer) return None;
+                    var o = new List<string>();
+                    if (d.Def.SecVolts != 16) o.Add($"The chime is listed for a 16 V transformer. A {d.Def.SecVolts:0} V one overdrives its coil.");
+                    if (b.VideoDoorbell && d.Def.VA < 30) o.Add($"The video doorbell's instructions call for 16 V at 30 VA or more. The {d.Def.Short} is too small.");
+                    return o;
+                },
+            },
+            new Rule
+            {
+                Id = "class2-separation", Title = "Class 2 bell wire kept apart from the 120 V wiring", Sections = Ed("725.136(A)", "725.136(A)"),
+                Check = j =>
+                {
+                    var b = j.Box;
+                    if (b.Place != BoxPlace.Doorbell) return None;
+                    var o = new List<string>();
+                    foreach (var w in b.CableWires.Where(w => b.CableOf(w).Role == CableRole.Bell && w.LandedOn != null && !b.OutsideBox(w.LandedOn)))
+                        o.Add($"The {w.Color} bell wire is spliced in with the 120 V wiring. Bell wire lands only on the transformer's low-voltage screws, outside the box.");
+                    foreach (var w in b.Wires.Where(w => b.CableOf(w)?.Role != CableRole.Bell && w.LandedOn != null && b.OutsideBox(w.LandedOn)))
+                        o.Add($"A 120 V {w.Color} wire is on the transformer's {w.LandedOn.Label}: that puts line voltage on the doorbell wiring.");
+                    return o;
+                },
+            },
+            new Rule
+            {
+                Id = "jbox-cover", Title = "Junction box closed with its cover", Sections = Both("314.25, 314.28(C)"),
+                Check = j => j.Box.Place == BoxPlace.Doorbell && !j.Box.PlateOn ? new[] { "The junction box is open: put its blank cover back on over the splices." } : None,
+            },
+            new Rule
+            {
                 Id = "box-ends", Title = "Every conductor in the box terminated", Sections = Both("110.14(B), 110.12"),
                 Check = j => j.Box.LooseEnds.Select(w => $"A {w.Color} {(w.Mate != null ? "pigtail's" : "wire's")} bare end is loose in the box. Land it, splice it, or cap it with a wire nut."),
             },
@@ -944,6 +1080,11 @@ namespace PanelGame.Core
                 {
                     var d = j.Box.New;
                     if (d == null) return None;
+                    if (d.Def.Kind == DeviceKind.Transformer)
+                    {
+                        var lg = d.Leads.Wire("G"); var cg = j.Box.Line?.Wire("G");
+                        return cg != null && !BoxCheck.SplicedTogether(j.Box, lg, cg) ? new[] { "The transformer's green lead isn't spliced to the circuit's bare ground." } : None;
+                    }
                     var g = Grid.Build(j, new PowerState { MainOn = false });
                     double r = g.Ohms(Grid.FaceNodes(d).g, Grid.GroundBar);
                     if (d.Def.Kind == DeviceKind.Disconnect)

@@ -595,6 +595,40 @@ static class Program
         return j;
     }
 
+    /// The doorbell transformer swapped: cover off, the old one's wire nuts and bell wires off, the new one through the
+    /// knockout, its leads wire-nutted black to black, white to white, green to bare, the bell wire on its screws.
+    static Job SolveDoorbell(int seed, CodeEdition e = CodeEdition.NEC2026, string id = "bell16-30", bool lineOnScrews = false, bool groundLead = true, bool coverOn = true)
+    {
+        var j = Levels.Scrambled(e, seed, Levels.Scenario.Doorbell);
+        var b = j.Box;
+        Ok(b.WhyCantRemovePlate(), "cover off");
+        b.PlateOn = false;
+        foreach (var t in b.Splices.ToList()) foreach (var w in t.Landed.ToList()) j.Unland(w);
+        foreach (var w in b.Old.Wires.ToList()) j.Unland(w);
+        Ok(b.WhyCantRemoveOld(), "old transformer off");
+        b.Old = null;
+        var d = NewDevice(j, id);
+        d.InBox = true;
+        var bell = b.Cables.First(c => c.Role == CableRole.Bell);
+        if (lineOnScrews)
+        {
+            // the bell wire twisted straight onto the 120 V splices, the transformer's screws left empty
+            b.Splice(j, false, b.Line.Wire("H"), d.Leads.Wire("H"), bell.Wire("R"));
+            b.Splice(j, false, b.Line.Wire("N"), d.Leads.Wire("N"), bell.Wire("W"));
+        }
+        else
+        {
+            b.Splice(j, false, b.Line.Wire("H"), d.Leads.Wire("H"));
+            b.Splice(j, false, b.Line.Wire("N"), d.Leads.Wire("N"));
+            Put(j, bell.Wire("R"), d.T("S1")); Put(j, bell.Wire("W"), d.T("S2"));
+        }
+        if (groundLead) b.Splice(j, false, b.Line.Wire("G"), d.Leads.Wire("G"));
+        else { b.Line.Wire("G").Capped = true; d.Leads.Wire("G").Capped = true; }
+        b.SplicesMadeNut += 3;
+        if (coverOn) { Ok(b.WhyCantPlate(null), "cover on"); b.PlateOn = true; }
+        return j;
+    }
+
     /// Moves every back-stabbed wire under its screw and tightens it.
     static void FixBackstab(Job j)
     {
@@ -881,6 +915,7 @@ static class Program
                     Levels.Scenario.DimmerSwap => SolveDimmer(seed, ed),
                     Levels.Scenario.AcDisconnect => SolveAc(seed, ed),
                     Levels.Scenario.OutdoorReceptacle => SolveOutdoor(seed, ed),
+                    Levels.Scenario.Doorbell => SolveDoorbell(seed, ed),
                     _ => SolveDisconnect(seed, ed),
                 };
                 var report = Inspector.Inspect(j, ed);
@@ -1051,6 +1086,31 @@ static class Program
         pp.CompleteJob(payJob, true, null, 40);
         Check(pp.Truck.Count("disc60f") == 0 && pp.Truck.Count(Devices.FuseId(payJob.Box.UnitMocp)) == 0, "payday takes the fusible disconnect and both fuses off the truck");
 
+        // ---- doorbells (v0.8) ----
+        int sDead = SeedOf(Levels.Scenario.Doorbell, x => !x.Box.VideoDoorbell), sVid = SeedOf(Levels.Scenario.Doorbell, x => x.Box.VideoDoorbell);
+        var deadBell = Levels.Scrambled(CodeEdition.NEC2026, sDead, Levels.Scenario.Doorbell);
+        var deadG = BoxCheck.Pressed(deadBell);
+        var ol = deadBell.Box.Old.Leads;
+        Check(BoxCheck.ChimeVolts(deadG) < 1 && deadG.Volts(Grid.BoxNode(ol.Wire("H")), Grid.BoxNode(ol.Wire("N"))) > 110
+            && deadG.Volts(Grid.NodeOf(deadBell.Box.Old.T("S1")), Grid.NodeOf(deadBell.Box.Old.T("S2"))) < 1, "deadBell doorbell: 120 V on the old transformer's leads, 0 V out its screws: its primary is burned open");
+        var bj = SolveDoorbell(sDead, id: "bell16-10");
+        double ring = BoxCheck.ChimeVolts(BoxCheck.Pressed(bj)), idle = BoxCheck.ChimeVolts(BoxCheck.Live(bj));
+        Check(Passes(bj) && Works(bj) && ring > BoxCheck.ChimeMin && ring < BoxCheck.ChimeMax && idle < 1, $"a new 16 V 10 VA transformer: the chime rings when the button's pressed ({ring:0.0} V) and rests when it's not");
+        var vj = SolveDoorbell(sVid, id: "bell16-10");
+        Check(Has(vj, "doorbell-transformer") && !Works(vj), "video doorbell on a 10 VA transformer: it keeps rebooting, and it's written up");
+        Check(Passes(SolveDoorbell(sVid)) && Works(SolveDoorbell(sVid)), "video doorbell on a 16 V 30 VA transformer works and passes");
+        var hv = SolveDoorbell(sDead, id: "xfmr24-40");
+        Check(Has(hv, "doorbell-transformer") && BoxCheck.ChimeVolts(BoxCheck.Pressed(hv)) > BoxCheck.ChimeMax, "a 24 V furnace transformer overdrives the 16 V chime and fails");
+        var lv = SolveDoorbell(sDead, lineOnScrews: true);
+        Check(Has(lv, "class2-separation") && BoxCheck.ChimeVolts(BoxCheck.Pressed(lv)) > 100, "bell wire spliced onto the 120 V in the box: line voltage on the doorbell wiring, and it fails");
+        Check(Has(SolveDoorbell(sDead, groundLead: false), "device-ground"), "the transformer's green lead capped off instead of spliced to the ground fails");
+        Check(Has(SolveDoorbell(sDead, coverOn: false), "jbox-cover"), "the junction box left open fails");
+        var bjb = Levels.Scrambled(CodeEdition.NEC2026, sDead, Levels.Scenario.Doorbell);
+        Check(bjb.Box.WhyCantLand(bjb.Box.Cables.First(c => c.Role == CableRole.Bell).Wire("R"), bjb.Box.Old.T("S1")) == null || bjb.Box.Old.T("S1").Landed.Count > 0,
+            "the bell wire on the transformer's screws can be worked with the box's cover on");
+        Check(bjb.Box.WhyCantRemoveOld() != null && bjb.Box.WhyCantPlaceNew(Devices.Get("bell16-30")) != null, "the old transformer stays until its wires are off, and the new one waits for it");
+        Check(SupplyHouse.Get("bell16-30") != null && SupplyHouse.Get("bell16-30~iv") == null && Devices.Get("bell16-10~bk") == null, "the supply house sells doorbell transformers (no colors)");
+
         // ---- splices ----
         var job2 = Levels.Scrambled(CodeEdition.NEC2026, sMid, Levels.Scenario.ReceptacleSwap);
         var b2 = Open(job2);
@@ -1091,7 +1151,7 @@ static class Program
         var again = Profile.Deserialize(v03.Serialize());
         Check(again.Truck.Count("rec15tr") == 10, "...and not again on the next load");
         Check(Profile.Deserialize("money=500\nxp=10\n").Truck.Count("rec15tr") == 10, "a save from before v0.3 gets one kit with the starter van");
-        Check(SupplyHouse.Items.Count(d => d.Kind == StockKind.Device) == Devices.All.Count + 4 * Devices.All.Count(d => d.Kind != DeviceKind.Disconnect) && SupplyHouse.Get("disc30") != null && SupplyHouse.Get("plate-decora") != null
+        Check(SupplyHouse.Items.Count(d => d.Kind == StockKind.Device) == Devices.All.Count + 4 * Devices.All.Count(d => d.Colorable) && SupplyHouse.Get("disc30") != null && SupplyHouse.Get("plate-decora") != null
             && SupplyHouse.Get("rec15tr~iv") != null && SupplyHouse.Get("plate-decora~bk") != null && SupplyHouse.Get("disc30~iv") == null,
             "the supply house sells every device and both wall plates, in white, ivory, light almond, black and gray (no colored disconnects)");
 

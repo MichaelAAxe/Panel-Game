@@ -180,6 +180,8 @@ namespace PanelGame
                 : job.IsDeviceJob
                 ? (job.Box.Site == "ac"
                     ? "Outdoor work: the A/C condenser sits on its pad by the garage's big door, outside on the driveway wall, with the old disconnect gone and the circuit spliced in a weatherproof junction box. Bring a rainproof fusible disconnect and fuses from your van (T beside it); they go in a bucket by the condenser. Read the condenser's nameplate first. Kill the circuit at the panel before you open anything."
+                    : job.Box.Site == "bell"
+                    ? "Doorbell work: the doorbell transformer is on a junction box on the garage's back wall, right of the panel, and its bell wire runs up the wall to the chime and the button. Your meter can read its low-voltage screws with the cover on. Bring a transformer from your van (T beside it) if it needs one: it goes in a bucket by the panel. The left panel has a button to press the doorbell."
                     : job.Box.Site == "outdoor"
                     ? "Outdoor work: the receptacle is outside on the garage wall, beside the big door. Bring a weather-resistant GFCI and a weatherproof cover from your van (T beside it): they go in a bucket by the box. Kill the circuit at the panel before you open anything, or work it live with insulated tools."
                     : job.Box.Place == BoxPlace.Disconnect

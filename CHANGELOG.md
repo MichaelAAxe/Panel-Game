@@ -2,6 +2,19 @@
 
 Each tested build gets a version number. It shows in the game (bottom right while walking, and at the top of "How to play"), and the commit on GitHub starts with it.
 
+## v0.8: doorbells (Dec 18, 2026)
+
+Asked for by the person: doorbell circuits, transformers and chimes as job scopes.
+- New device job, two kinds: "Fix the doorbell" (nothing happens at the button; the transformer's primary burned open) and "Power a video doorbell" (the customer put one in and it keeps rebooting on the old 16 V 10 VA transformer).
+- The transformer hangs on a junction box on the garage's back wall, right of the panel: a 14/2 from a garage circuit into the box, the transformer through its knockout with its black, white and green leads wire-nutted to the circuit inside, and 18/2 bell wire (red to the chime's TRANS, white to the button and on to FRONT) on its two low-voltage screws outside the box.
+- Real electricity: the transformer steps the circuit's 120 V down (16/120 of whatever its leads see, behind its winding's resistance), isolated from ground. Your meter reads 120 V on a dead transformer's leads and 0 V on its screws. The chime rings at about 9 to 18 V; a 24 V furnace transformer makes it slam and buzz.
+- Press the doorbell from the left panel: you hear a two-note ding-dong (made in code), or nothing, or a harsh buzz. The job needs one good ring before the inspector.
+- The bell wire and the low-voltage screws can be worked with the box's cover on and the circuit live (no zap risk); the 120 V splices need the cover off.
+- Supply house: a "Doorbells and low voltage" section with a 16 V 10 VA and a 16 V 30 VA doorbell transformer, and a 24 V 40 VA control transformer (the wrong one for a chime).
+- Inspector: the transformer matches the chime (16 V) and the video doorbell (30 VA) (110.3(B)), bell wire never spliced in with the 120 V wiring and no 120 V on the low-voltage screws (725.136(A)), the green lead spliced to the ground, the junction box's cover back on (314.25, 314.28(C)), splices tight and no loose ends.
+- Guesses: the 2026 NEC section for Class 2 separation (725.136(A) as in 2023), transformer prices, the chime's resistance and ring range, fees.
+- Not yet seen in Unity: the transformer and bell wire are drawn blind.
+
 ## v0.7: outdoor A/C disconnects and weatherproof receptacles (Dec 18, 2026)
 
 Asked for by the person (the first part of a long list; doorbells, generators and service work come in the next builds):
