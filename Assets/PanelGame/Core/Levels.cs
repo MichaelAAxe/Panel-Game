@@ -34,6 +34,12 @@ namespace PanelGame.Core
             B("vl30-2gfci", "Sparkz 30 A 2-pole GFCI", 30, 2, Protection.GFCI, 128),
             B("vl40-2gfci", "Sparkz 40 A 2-pole GFCI", 40, 2, Protection.GFCI, 135),
             B("vl50-2gfci", "Sparkz 50 A 2-pole GFCI", 50, 2, Protection.GFCI, 142),
+            // v1.3: 2-pole GFCI breakers in every size an A/C condenser's nameplate can call for (210.8(F))
+            B("vl20-2gfci", "Sparkz 20 A 2-pole GFCI", 20, 2, Protection.GFCI, 124),
+            B("vl25-2gfci", "Sparkz 25 A 2-pole GFCI", 25, 2, Protection.GFCI, 126),
+            B("vl35-2gfci", "Sparkz 35 A 2-pole GFCI", 35, 2, Protection.GFCI, 132),
+            B("vl45-2gfci", "Sparkz 45 A 2-pole GFCI", 45, 2, Protection.GFCI, 138),
+            B("vl60-2gfci", "Sparkz 60 A 2-pole GFCI", 60, 2, Protection.GFCI, 156),
         };
 
         static BreakerDef B(string id, string name, int amps, int poles, Protection prot, int price) =>
@@ -49,6 +55,7 @@ namespace PanelGame.Core
         public static readonly List<CableDef> Cables = new List<CableDef>
         {
             NM("nm14-2", 14, 2, 0.40), NM("nm12-2", 12, 2, 0.58), NM("nm10-2", 10, 2, 0.95), NM("nm6-2", 6, 2, 2.85),
+            NM("nm8-2", 8, 2, 1.65),
             MC("mc6-2", 6, 2, 3.30),
             NM("nm14-3", 14, 3, 0.62), NM("nm12-3", 12, 3, 0.88), NM("nm10-3", 10, 3, 1.32), NM("nm8-3", 8, 3, 2.25), NM("nm6-3", 6, 3, 3.78),
             MC("mc14-2", 14, 2, 0.62), MC("mc12-2", 12, 2, 0.78), MC("mc12-3", 12, 3, 1.15), MC("mc10-2", 10, 2, 1.25),
@@ -174,6 +181,8 @@ namespace PanelGame.Core
             Subpanel,
             // tankless water heaters (v1.2): a gas one's 15 A dedicated receptacle, or an electric one's big 240 V circuit
             GasTankless, ElectricTankless,
+            // HVAC (v1.3): an air handler or electric furnace with heat strips, in the attic, the crawl space or the utility room
+            AirHandler,
         }
         public static readonly Scenario[] AllScenarios = (Scenario[])Enum.GetValues(typeof(Scenario));
         public static readonly Scenario[] RepairScenarios =
@@ -531,23 +540,31 @@ namespace PanelGame.Core
                     Table("vl20-2 vl25-2 vl30-2 vl40-2 vl30-2gfci vl20", "nm12-2 nm10-2 nm10-3", "vl30-2", "nm10-2");
                     break;
                 case Scenario.GasTankless:
-                    job.Title = "Gas tankless water heater receptacle"; job.Room = "Garage"; job.Device = "gas tankless water heater";
-                    job.RoomRequiresGfci = true; job.ApplianceMaxBreaker = 15; job.Fee = 285;
+                {
+                    bool util = HasUtility(plan) && rng.NextDouble() < 0.5;
+                    job.Location = util ? "Utility room" : "Garage";
+                    job.Title = "Gas tankless water heater receptacle"; job.Room = job.Location; job.Device = "gas tankless water heater";
+                    job.RoomRequiresGfci = !util; job.ApplianceMaxBreaker = 15; job.Fee = 285;
                     job.RatingNote = "The tankless heater's installation manual: 120 V on a dedicated 15 A circuit";
-                    job.WorkOrder = "The plumber is hanging a new gas tankless water heater on the garage wall beside the old tank. It plugs in: run a dedicated 15 A, 120 V circuit to a single receptacle under it. It draws little (controls, the blower, the igniter), plus its freeze-protection heaters in winter.";
+                    job.WorkOrder = util
+                        ? $"The plumber is hanging a new gas tankless water heater on the utility room wall, where {plan.Customer}' old tank was. It plugs in: run a dedicated 15 A, 120 V circuit to a single receptacle beside it. It draws little (controls, the blower, the igniter), plus its freeze-protection heaters in winter."
+                        : "The plumber is hanging a new gas tankless water heater on the garage wall beside the old tank. It plugs in: run a dedicated 15 A, 120 V circuit to a single receptacle under it. It draws little (controls, the blower, the igniter), plus its freeze-protection heaters in winter. It's a garage receptacle, so it needs GFCI.";
                     Day(("Controls and blower", 80), ("Igniter and blower at full fire", 150), ("Freeze-protection heaters", 120));
-                    Table("vl15 vl20 vl15gfci vl20gfci vl15afci vl15df", "nm14-2 nm12-2", "vl15gfci", "nm14-2");
+                    Table("vl15 vl20 vl15gfci vl20gfci vl15afci vl15df", "nm14-2 nm12-2", util ? "vl15" : "vl15gfci", "nm14-2");
                     break;
+                }
                 case Scenario.ElectricTankless:
                 {
+                    bool util = HasUtility(plan) && rng.NextDouble() < 0.5;
+                    job.Location = util ? "Utility room" : "Garage";
                     bool big = rng.NextDouble() < 0.5;
                     int kw = big ? 13 : 11, brk = big ? 60 : 50;
                     double amps = kw * 1000.0 / 240;
-                    job.Title = "Electric tankless water heater circuit"; job.Room = "Garage"; job.Device = "tankless water heater";
+                    job.Title = "Electric tankless water heater circuit"; job.Room = job.Location; job.Device = "tankless water heater";
                     job.Kind = CircuitKind.WaterHeater; job.ContinuousLoad = false; job.Fee = 575;
                     job.MinBreakerAmps = brk; job.ApplianceMaxBreaker = brk;
                     job.RatingNote = $"The tankless heater's nameplate and manual: {kw} kW at 240 V ({amps:0.#} A), one {brk} A 2-pole breaker, 6 AWG copper";
-                    job.WorkOrder = $"The owner wants endless hot water: a {kw} kW electric tankless water heater goes on the garage wall where the tank was. Its manual calls for one {brk} A 2-pole breaker and 6 AWG copper. Run its 240 V circuit to the disconnect beside it. (It isn't a storage heater, so 422.13's 125% doesn't apply: size it by the manual.)";
+                    job.WorkOrder = $"The owner wants endless hot water: a {kw} kW electric tankless water heater goes on the {(util ? "utility room" : "garage")} wall where the tank was. Its manual calls for one {brk} A 2-pole breaker and 6 AWG copper. Run its 240 V circuit to the disconnect beside it. (It isn't a storage heater, so 422.13's 125% doesn't apply: size it by the manual.)";
                     phases.Add(new List<Load> { new Load { Name = "Elements at a trickle (one faucet)", Watts = kw * 400 } });
                     phases.Add(new List<Load> { new Load { Name = "Elements at full fire (shower and the sink)", Watts = kw * 1000 } });
                     Table("vl40-2 vl50-2 vl60-2 vl30-2 vl50-2gfci vl20-2", "nm10-2 nm6-2 mc6-2", $"vl{brk}-2", "nm6-2");
@@ -555,16 +572,42 @@ namespace PanelGame.Core
                 }
                 case Scenario.AirConditioner:
                 {
-                    var plates = new[] { (18.6, 30), (21.6, 35), (26.3, 45) };
-                    var (mca, mocp) = plates[rng.Next(plates.Length)];
-                    job.Title = "Central air condenser circuit"; job.Room = "Back yard"; job.Device = "A/C condenser";
-                    job.Kind = CircuitKind.AirConditioner; job.RoomRequiresGfci = true; job.Fee = 500;
+                    // 1.5 to 5 ton condensers: nameplate MCA, MAX FUSE/BREAKER, the smallest NM that carries the MCA
+                    var plates = new[] { (1.5, 12.4, 20, "nm14-2"), (2.0, 15.2, 25, "nm12-2"), (2.5, 18.6, 30, "nm12-2"), (3.0, 21.6, 35, "nm10-2"),
+                                         (3.5, 24.1, 40, "nm10-2"), (4.0, 26.3, 45, "nm10-2"), (5.0, 32.0, 50, "nm8-2") };
+                    var (tons, mca, mocp, wire) = plates[rng.Next(plates.Length)];
+                    job.Location = "Outside";
+                    job.Title = $"{tons:0.#} ton A/C condenser circuit"; job.Room = "Outside"; job.Device = "A/C condenser";
+                    job.Kind = CircuitKind.AirConditioner; job.RoomRequiresGfci = true; job.Fee = 450 + (int)(tons * 40);
                     job.Mca = mca; job.Mocp = mocp;
-                    job.RatingNote = $"The condenser's nameplate: MCA {mca:0.0} A, MAX BREAKER {mocp} A";
-                    job.WorkOrder = $"New central air: the HVAC crew set the condenser on its pad out back. Its nameplate reads MIN CIRCUIT AMPS {mca:0.0}, MAX FUSE/BREAKER {mocp} A. Run its 240 V circuit to the disconnect beside it.";
+                    job.AcFused = rng.NextDouble() < 0.6;
+                    job.AcDiscAmps = mocp <= 30 ? 30 : 60;
+                    job.RatingNote = $"The condenser's nameplate: MCA {mca:0.0} A, MAX FUSE/BREAKER {mocp} A";
+                    job.WorkOrder = $"New central air: the HVAC crew set a {tons:0.#} ton condenser on its pad outside the garage. Its nameplate reads MIN CIRCUIT AMPS {mca:0.0}, MAX FUSE/BREAKER {mocp} A. Run its 240 V circuit to the "
+                        + (job.AcFused
+                            ? $"{job.AcDiscAmps} A fusible disconnect they hung on the wall beside it, and fuse it: two Ampguard fuses from your van, at or under MAX FUSE and not under MCA ({(job.AcDiscAmps <= 30 ? "30" : "60")} A class)."
+                            : "non-fused disconnect they hung on the wall beside it.");
                     phases.Add(new List<Load> { new Load { Name = "Compressor and fan on a hot afternoon", Watts = (int)System.Math.Round(mca * 0.8 * 240) } });
-                    string wire = mca > 20 ? "nm10-2" : "nm12-2";
-                    Table("vl30-2 vl35-2 vl30-2gfci vl40-2gfci vl20-2 vl50-2gfci", "nm14-2 nm12-2 nm10-2", "vl30-2gfci", wire);
+                    Table($"vl{mocp}-2gfci vl{mocp}-2 vl20-2 vl30-2gfci vl40-2gfci vl50-2gfci", "nm14-2 nm12-2 nm10-2 nm8-2", $"vl{mocp}-2gfci", wire);
+                    break;
+                }
+                case Scenario.AirHandler:
+                {
+                    // heat strip air handlers: MCA = 125% of (strips + blower), MAX = the next breaker size up
+                    var units = new[] { (5, 30.4, 35, "nm8-2"), (8, 46.0, 50, "nm6-2"), (10, 56.5, 60, "mc6-2") };
+                    var (kw, mca, mocp, wire) = units[rng.Next(units.Length)];
+                    var spots = new List<string> { "Attic", "Crawl space" };
+                    if (HasUtility(plan)) spots.Add("Utility room");
+                    job.Location = spots[rng.Next(spots.Count)];
+                    string where = job.Location == "Attic" ? "up in the attic" : job.Location == "Crawl space" ? "down in the crawl space" : "in the utility room closet";
+                    job.Title = $"Air handler heat strip feed ({kw} kW)"; job.Room = job.Location; job.Device = "air handler";
+                    job.Kind = CircuitKind.AirHandler; job.Fee = 425 + kw * 25;
+                    job.Mca = mca; job.Mocp = mocp;
+                    job.RatingNote = $"The air handler's nameplate (with its {kw} kW heat kit): MCA {mca:0.0} A, MAX FUSE/BREAKER {mocp} A";
+                    job.WorkOrder = $"The HVAC crew swapped {plan.Customer}' old furnace for a heat pump air handler {where}, with a {kw} kW electric heat strip kit for backup heat. Its nameplate reads MIN CIRCUIT AMPS {mca:0.0}, MAX FUSE/BREAKER {mocp} A. Run its 240 V circuit to the disconnect beside it. (The heat runs for hours on a cold night: size the wire for the MCA, not the breaker.)";
+                    phases.Add(new List<Load> { new Load { Name = "Blower", Watts = 840 } });
+                    phases.Add(new List<Load> { new Load { Name = "Blower", Watts = 840 }, new Load { Name = $"{kw} kW heat strips on a cold night", Watts = kw * 1000 } });
+                    Table($"vl{mocp}-2 vl30-2 vl40-2 vl50-2 vl60-2 vl{mocp}-2gfci", "nm10-2 nm8-2 nm6-2 mc6-2", $"vl{mocp}-2", wire);
                     break;
                 }
                 case Scenario.Dryer:
@@ -617,6 +660,8 @@ namespace PanelGame.Core
             return job;
         }
 
+        static bool HasUtility(HousePlan plan) => plan.Rooms.Any(r => r.Use == RoomUse.Utility);
+
         /// <summary>How far the new circuit runs from the panel, in meters (one way, up and over included).</summary>
         static (double lo, double hi) RunLength(Scenario sc) => sc switch
         {
@@ -632,6 +677,7 @@ namespace PanelGame.Core
             Scenario.WaterHeater => (3, 5),
             Scenario.GasTankless => (3, 6),
             Scenario.ElectricTankless => (3, 5),
+            Scenario.AirHandler => (10, 18),
             Scenario.AirConditioner => (6, 12),
             Scenario.Dryer => (6, 12),
             Scenario.Range => (10, 16),

@@ -254,6 +254,8 @@ namespace PanelGame
 
         void BuildWaterHeater()
         {
+            // an electric tankless job in the garage: the new unit hangs on the wall where the tank was
+            if (job != null && job.Device == "tankless water heater" && job.Location == "Garage") return;
             var white = PanelArt.Mat(new Color(0.9f, 0.9f, 0.88f), 0.1f, 0.5f);
             var copper = PanelArt.Mat(new Color(0.75f, 0.45f, 0.3f), 0.9f, 0.5f);
             var p = new Vector3(-2.5f, 0, -0.38f);

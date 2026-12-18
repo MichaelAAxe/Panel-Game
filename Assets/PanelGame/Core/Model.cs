@@ -20,7 +20,7 @@ namespace PanelGame.Core
 
     /// <summary>What the new circuit feeds: a 120 V branch circuit, a 240 V heater, a hardwired EV charger, a water heater,
     /// an A/C condenser (all 240 V with no neutral), or a dryer or range (120/240 V: two hots, a neutral and a ground).</summary>
-    public enum CircuitKind { Branch120, Heat240, EvCharger, WaterHeater, AirConditioner, Dryer, Range }
+    public enum CircuitKind { Branch120, Heat240, EvCharger, WaterHeater, AirConditioner, Dryer, Range, AirHandler }
 
     public sealed class BreakerDef
     {
@@ -293,6 +293,21 @@ namespace PanelGame.Core
         /// <summary>A/C condenser nameplate (440.4(B)): minimum circuit ampacity, and the largest breaker allowed.</summary>
         public double Mca;
         public int Mocp;
+        /// <summary>Equipment sized from its nameplate's MCA and MOCP: an A/C condenser, or an air handler with heat strips.</summary>
+        public bool Nameplate => Kind == CircuitKind.AirConditioner || Kind == CircuitKind.AirHandler;
+        /// <summary>Where the equipment is: Garage, Utility room, Attic, Crawl space or Outside (v1.3).</summary>
+        public string Location = "Garage";
+        /// <summary>The A/C circuit ends at a fusible disconnect at the condenser that you fuse from the nameplate (v1.3).</summary>
+        public bool AcFused;
+        /// <summary>The fusible disconnect's size: 30 (takes 30 A class fuses) or 60 A (60 A class).</summary>
+        public int AcDiscAmps = 30;
+        /// <summary>The two fuses you put in it, in amps (0: the clip is empty).</summary>
+        public readonly int[] AcFuses = new int[2];
+        /// <summary>Why this fuse size can't go in the disconnect, or null if it fits its clips.</summary>
+        public string WhyCantFuse(int amps) => !AcFused ? "This disconnect is non-fused." 
+            : (AcDiscAmps <= 30 ? amps <= 30 : amps > 30 && amps <= 60) ? null
+            : AcDiscAmps <= 30 ? $"A {amps} A fuse is a 60 A class fuse: it's too big for a 30 A disconnect's clips."
+            : $"A {amps} A fuse is a 30 A class fuse: it's too short for a 60 A disconnect's clips.";
         public int Fee = 400;             // what the homeowner pays for the job
         public string Device = "light";   // what the circuit feeds: light, heater, charger, water heater, A/C condenser, dryer, range, dishwasher
         public string Scenario = "";

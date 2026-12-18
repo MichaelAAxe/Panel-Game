@@ -145,6 +145,7 @@ namespace PanelGame
             RenderSettings.ambientSkyColor = new Color(0.55f, 0.55f, 0.58f);
             RenderSettings.ambientEquatorColor = new Color(0.4f, 0.39f, 0.37f);
             RenderSettings.ambientGroundColor = new Color(0.25f, 0.24f, 0.23f);
+            TuneLighting();   // v1.3 (Lighting.cs)
         }
 
         /// <param name="newOrder">false = start the same work order over on the same panel.</param>
@@ -195,7 +196,7 @@ namespace PanelGame
                     : $"Device work {BoxWhere(job.Box)}. Bring what you need in from your van (T beside it): it goes in a bucket by the box. Kill the circuit at the panel before you open anything, or work it live with insulated tools. Look at: Box walks you there.")
                 : tableBreakers.Count + tableCables.Count > 0
                 ? "Starting over. What you brought in is still on the table, and the house is live: turning the main breaker OFF is safest."
-                : "Your van is in the driveway, out the open garage door on the left. Click it (or press T beside it) and put this job's breaker, cable and connectors on the table. The house is live: turning the main OFF before you work is safest."));
+                : "Your van is in the driveway, out the open garage door on the left. Click it (or press T beside it) and put this job's breaker, cable and connectors on the table. The house is live: turning the main OFF before you work is safest." + EquipWhere()));
             profile.Fatigue.NewDay();
             root = new GameObject("Panel").transform;
             job.CableRun = false;   // the Romex is still on the table
@@ -806,14 +807,15 @@ namespace PanelGame
         /// or a white wall-mounted EV charger. lampMat is the part that glows and lampLight the light it gives off.</summary>
         void BuildLoadDevice()
         {
+            ClearEquipment();
             int children = root.childCount, labels = worldLabels.Count;
-            if (job.Kind == CircuitKind.EvCharger) BuildCharger();
+            if (BuildEquipment()) { }   // HVAC and tankless equipment, built where it really goes (Equipment.cs)
+            else if (job.Kind == CircuitKind.EvCharger) BuildCharger();
             else if (job.Kind == CircuitKind.Heat240) BuildBaseboard();
             else if (job.Kind == CircuitKind.WaterHeater) BuildWaterHeaterDevice();
             else if (job.Kind == CircuitKind.AirConditioner) BuildAcDisconnect();
             else if (job.Split) BuildApplianceReceptacle();
             else if (job.Device == "dishwasher") BuildDishwasherBox();
-            else if (job.Device == "gas tankless water heater") BuildGasTankless();
             else BuildLamp();
             if (!job.IsRepair && job.Box == null && !job.IsRoughJob) return;
             // a service call, a device job or a rough-in has no new circuit to power, so there's nothing on the wall beside the panel
@@ -852,6 +854,10 @@ namespace PanelGame
             DeviceLight(g, new Color(0.3f, 1f, 0.45f), 0.35f, 0.8f);
             lampLight.transform.localPosition = new Vector3(0, 0, -size.z);
             deviceOff = new Color(0.22f, 0.3f, 0.22f); deviceOn = new Color(0.45f, 1f, 0.55f); deviceGlow = new Color(0.2f, 1f, 0.35f) * 2.2f;
+            // v1.3 detail: cover screws in the corners and the cover's seam
+            foreach (var (sx, sy) in new[] { (-1, -1), (-1, 1), (1, -1), (1, 1) })
+                NoCollider(Disk("Cover screw", new Vector3(sx * (size.x / 2f - 0.01f), sy * (size.y / 2f - 0.01f), -size.z / 2f - 0.002f), 0.007f, 0.003f, M.Screw, g));
+            NoCollider(Box("Cover seam", new Vector3(0, 0, -size.z / 2f + 0.004f), new Vector3(size.x + 0.003f, size.y + 0.003f, 0.002f), M.SlotDark, g));
             worldLabels.Add((at + new Vector3(0, -size.y / 2f - 0.03f, -0.06f), label));
             var hit = g.gameObject.AddComponent<BoxCollider>();
             hit.size = size;
@@ -863,47 +869,11 @@ namespace PanelGame
         void BuildWaterHeaterDevice()
         {
             var at = new Vector3(-2.05f, FloorY + 1.4f, 0.0f);
-            bool tankless = !job.ContinuousLoad;
-            string what = tankless ? "Tankless water heater disconnect" : "Water heater disconnect";
-            var g = BuildBoxDevice(what, at, new Vector3(0.13f, 0.19f, 0.07f), new Color(0.55f, 0.56f, 0.55f),
-                what + " (240 V)", what + ": your circuit ends here (put your meter on it)");
-            if (tankless) BuildTanklessUnit(at + new Vector3(-0.32f, -0.1f, 0f), new Color(0.93f, 0.93f, 0.91f), "Electric tankless water heater");
+            var g = BuildBoxDevice("Water heater disconnect", at, new Vector3(0.13f, 0.19f, 0.07f), new Color(0.55f, 0.56f, 0.55f),
+                "Water heater disconnect (240 V)", "Water heater disconnect: your circuit ends here (put your meter on it)");
             NoCollider(Box("Handle", new Vector3(0.05f, 0.0f, -0.04f), new Vector3(0.015f, 0.06f, 0.012f), M.Black, g));
             // flexible conduit down to the tank's junction box
             StaticTube(new List<Vector3> { at + new Vector3(0, -0.095f, -0.035f), at + new Vector3(0, -0.3f, -0.08f), at + new Vector3(-0.3f, -0.55f, -0.25f) }, 0.008f, M.Armor);
-        }
-
-        /// <summary>A gas tankless water heater hung on the garage wall, plugged into the 15 A receptacle your circuit feeds.
-        /// The receptacle box is what you meter; its pilot light comes on when the power test runs.</summary>
-        void BuildGasTankless()
-        {
-            var at = new Vector3(-2.05f, FloorY + 1.0f, 0.0f);
-            var g = BuildBoxDevice("Tankless receptacle", at, new Vector3(0.075f, 0.12f, 0.045f), new Color(0.93f, 0.93f, 0.9f),
-                "Tankless water heater receptacle (120 V, 15 A)", "Dedicated receptacle for the gas tankless: your circuit ends here (put your meter on it)");
-            NoCollider(Box("Slot L", new Vector3(-0.008f, 0.012f, -0.024f), new Vector3(0.003f, 0.012f, 0.002f), M.SlotDark, g));
-            NoCollider(Box("Slot R", new Vector3(0.008f, 0.012f, -0.024f), new Vector3(0.003f, 0.012f, 0.002f), M.SlotDark, g));
-            var unit = BuildTanklessUnit(at + new Vector3(-0.3f, 0.45f, 0f), new Color(0.9f, 0.9f, 0.88f), "Gas tankless water heater");
-            // vent pipe up through the wall and the gas line coming in underneath
-            var vent = Disk("Vent", new Vector3(0, 0.37f, 0), 0.08f, 0.18f, PanelArt.Mat(new Color(0.85f, 0.85f, 0.83f), 0.1f, 0.4f), unit);
-            vent.transform.localRotation = Quaternion.identity;
-            NoCollider(vent);
-            StaticTube(new List<Vector3> { at + new Vector3(-0.36f, 0.12f, -0.06f), at + new Vector3(-0.36f, -0.3f, -0.06f), at + new Vector3(-0.36f, -0.9f, -0.06f) }, 0.012f, PanelArt.Mat(new Color(0.75f, 0.62f, 0.15f), 0.6f, 0.5f));
-            // cord from the unit down to the receptacle
-            StaticTube(new List<Vector3> { at + new Vector3(-0.24f, 0.12f, -0.06f), at + new Vector3(-0.12f, 0.02f, -0.05f), at + new Vector3(0f, 0.0f, -0.03f) }, 0.004f, M.Black);
-        }
-
-        /// <summary>The wall-hung body of a tankless water heater with a small control display.</summary>
-        Transform BuildTanklessUnit(Vector3 at, Color body, string name)
-        {
-            var u = new GameObject(name).transform;
-            u.SetParent(root, false);
-            u.localPosition = at;
-            NoCollider(Box("Cabinet", Vector3.zero, new Vector3(0.36f, 0.56f, 0.2f), PanelArt.Mat(body, 0.15f, 0.55f), u));
-            NoCollider(Box("Display", new Vector3(0, 0.08f, -0.101f), new Vector3(0.09f, 0.05f, 0.003f), PanelArt.Mat(new Color(0.08f, 0.1f, 0.12f), 0.2f, 0.9f), u));
-            NoCollider(Box("Pipe cold", new Vector3(-0.07f, -0.32f, 0), new Vector3(0.022f, 0.1f, 0.022f), PanelArt.Mat(new Color(0.72f, 0.45f, 0.3f), 0.8f, 0.5f), u));
-            NoCollider(Box("Pipe hot", new Vector3(0.07f, -0.32f, 0), new Vector3(0.022f, 0.1f, 0.022f), PanelArt.Mat(new Color(0.72f, 0.45f, 0.3f), 0.8f, 0.5f), u));
-            worldLabels.Add((at + new Vector3(0, 0.31f, -0.1f), name));
-            return u;
         }
 
         /// <summary>Stand-in for the condenser's disconnect: a gray pull-out box on the wall by the panel.</summary>
@@ -1030,6 +1000,7 @@ namespace PanelGame
             UpdateCameraRect();
             UpdatePower();
             UpdateFlashlight();
+            UpdateLightShadows();
             if (Site != null && Time.frameCount % 15 == 0) CheckEmpties();   // a coil you just finished goes on the pile once you let go
 
             if (held != null)
@@ -1227,6 +1198,7 @@ namespace PanelGame
                 SetCharger(Job.ChargerSettings[(i + 1) % Job.ChargerSettings.Length]);
                 return;
             }
+            if (AcFuseClick(target)) return;   // the fusible A/C disconnect's door and fuse clips (Equipment.cs)
             if (target as string == "device") { Say($"The {job.Device} your new circuit feeds. Put your meter on it to see what it's getting."); return; }
             // working live is allowed, but slips and live terminals can zap you (see Work and Zap)
 
@@ -1615,6 +1587,7 @@ namespace PanelGame
         {
             if (cam == null) return;
             foreach (var (pos, text) in worldLabels) WorldLabel(pos, text);
+            DrawEquipLabels();
             DrawPickupLabels();
             DrawBoxLabels();
             if (worldLabelsBucket.text != null) WorldLabel(worldLabelsBucket.at, worldLabelsBucket.text);

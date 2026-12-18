@@ -316,6 +316,8 @@ namespace PanelGame.Core
                 int caps = job.Cable.Conductors.Count(c => c.Capped);
                 if (caps > 0) Use("wirenut", caps, "Wire nuts");
             }
+            if (job.AcFused && job.NewBreakerSlot != null)
+                foreach (var g in job.AcFuses.Where(f => f > 0).GroupBy(f => f)) Use(Devices.FuseId(g.Key), g.Count(), $"{g.Key} A fuses");
             var site = job.Rough;
             if (site != null)
             {

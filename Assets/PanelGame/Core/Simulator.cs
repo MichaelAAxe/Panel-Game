@@ -335,7 +335,8 @@ namespace PanelGame.Core
             var cable = job.Cable;
             var lugs = job.NewBreakerLugs;
             var b = slot.Breaker;
-            bool ev = job.Kind == CircuitKind.EvCharger, ac = job.Kind == CircuitKind.AirConditioner, wh = job.Kind == CircuitKind.WaterHeater;
+            bool ev = job.Kind == CircuitKind.EvCharger, ac = job.Kind == CircuitKind.AirConditioner, wh = job.Kind == CircuitKind.WaterHeater,
+                ah = job.Kind == CircuitKind.AirHandler;
             string dev = job.Device;
             bool OnBreaker(Conductor c) => c.LandedOn != null && lugs.Contains(c.LandedOn);
             var hots = new[] { cable.Hot, cable.Hot2 };
@@ -401,6 +402,24 @@ namespace PanelGame.Core
                 return r;
             }
 
+            if (ac && job.AcFused)
+            {
+                // the fuses in the disconnect at the condenser: an empty clip opens that leg, a small fuse blows on the start
+                int f0 = job.AcFuses[0], f1 = job.AcFuses[1];
+                if (f0 == 0 || f1 == 0)
+                {
+                    r.Add(EventSeverity.Info, f0 == 0 && f1 == 0
+                        ? "The breaker is on, but the fusible disconnect at the condenser has no fuses in it. The condenser gets nothing."
+                        : "One fuse clip in the disconnect is empty, so the condenser only gets one leg. The compressor hums, won't start, and its overload clicks off.");
+                    return r;
+                }
+                if (System.Math.Min(f0, f1) < job.Mca - 0.01)
+                {
+                    r.Add(EventSeverity.Warning, $"The compressor kicks on and a {System.Math.Min(f0, f1)} A fuse at the disconnect blows within seconds: the nameplate's minimum circuit ampacity is {job.Mca:0.0} A.");
+                    return r;
+                }
+            }
+
             var phases = ev
                 ? new List<List<Load>> { new List<Load> { new Load { Name = $"Car charging at {job.ChargerSetting} A", Watts = job.ChargerSetting * 240, Charger = true } } }
                 : job.DayPhases;
@@ -441,7 +460,7 @@ namespace PanelGame.Core
                     r.Add(EventSeverity.Warning, $"{what}: {amps:0.0} A for hours keeps {cable.Def.Short} warm. It holds, but the wire is undersized for a continuous load.");
                 r.Add(EventSeverity.Good, (ev
                     ? $"{what} overnight: {amps * 240 / 1000:0.0} kW on a {b.Amps} A 2-pole breaker. The charger's light glows green."
-                    : $"{what}: {amps:0.0} A on a {b.Amps} A 2-pole breaker. " + (ac ? "Cold air pours out of the vents." : wh ? (job.ContinuousLoad ? "The tank heats up." : "Hot water comes out the other side in seconds.") : "The room warms up."))
+                    : $"{what}: {amps:0.0} A on a {b.Amps} A 2-pole breaker. " + (ac ? "Cold air pours out of the vents." : ah ? (phase.Count > 1 ? "Warm air pours out of every register." : "The blower hums and air moves through the ducts.") : wh ? (job.ContinuousLoad ? "The tank heats up." : "Hot water comes out the other side in seconds.") : "The room warms up."))
                     + Measure(job, phase.Sum(l => l.Watts)));
             }
 

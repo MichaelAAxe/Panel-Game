@@ -100,17 +100,34 @@ namespace PanelGame.Core
             },
             new Rule
             {
-                Id = "ac-nameplate", Title = "A/C circuit sized from the nameplate",
-                Sections = Both("440.4(B), 440.22, 440.32"),
+                Id = "ac-nameplate", Title = "HVAC circuit sized from the nameplate",
+                Sections = Both("440.4(B), 440.22, 440.32, 424.3(B), 110.3(B)"),
                 Check = j =>
                 {
                     var b = j.NewBreakerSlot?.Breaker;
                     var msgs = new List<string>();
-                    if (b == null || j.Cable == null || j.Kind != CircuitKind.AirConditioner) return msgs;
+                    if (b == null || j.Cable == null || !j.Nameplate) return msgs;
                     if (b.Amps > j.Mocp)
                         msgs.Add($"{j.RatingNote}: a {b.Amps} A breaker is bigger than the nameplate's maximum of {j.Mocp} A.");
                     if (j.Cable.Def.Ampacity < j.Mca - 0.01)
                         msgs.Add($"{j.RatingNote}: the wire must carry at least {j.Mca:0.0} A, but {j.Cable.Def.Short} is good for {j.Cable.Def.Ampacity} A.");
+                    return msgs;
+                },
+            },
+            new Rule
+            {
+                Id = "ac-fuses", Title = "Fusible disconnect fused from the nameplate",
+                Sections = Both("440.22, 240.6, 110.3(B)"),
+                Check = j =>
+                {
+                    var msgs = new List<string>();
+                    if (!j.Nameplate || !j.AcFused) return msgs;
+                    int a = j.AcFuses[0], c = j.AcFuses[1];
+                    if (a == 0 || c == 0) { msgs.Add("A fuse clip in the disconnect is empty: that leg of the condenser gets no power. Fuse both legs."); return msgs; }
+                    if (a != c) msgs.Add($"The two fuses don't match ({a} A and {c} A).");
+                    int hi = Math.Max(a, c), lo = Math.Min(a, c);
+                    if (hi > j.Mocp) msgs.Add($"{j.RatingNote}: {hi} A fuses are bigger than its MAX FUSE of {j.Mocp} A.");
+                    if (lo < j.Mca - 0.01) msgs.Add($"{j.RatingNote}: {lo} A fuses are under its minimum circuit ampacity. They'll blow when the compressor starts.");
                     return msgs;
                 },
             },

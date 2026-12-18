@@ -46,6 +46,7 @@ static class Program
         WireUp(j);
         j.DirectoryLabel = j.Room;
         if (j.Kind == CircuitKind.EvCharger) j.ChargerSetting = j.ChargerRequested;
+        if (j.AcFused) j.AcFuses[0] = j.AcFuses[1] = j.Mocp;
         return j;
     }
 
@@ -347,6 +348,41 @@ static class Program
             var et = Solve(Levels.Scenario.ElectricTankless, seed);
             Check(Passes(et) && Simulator.Energize(et).Satisfied, $"electric tankless seed {seed}: the manual's breaker on 6/2 passes, not upsized 125%");
         }
+        // ---- v1.3 HVAC feeds ----
+        var acSizes = new System.Collections.Generic.HashSet<int>(); int fusedN = 0;
+        for (int seed = 1; seed <= 60; seed++)
+        {
+            var acj = Solve(Levels.Scenario.AirConditioner, seed);
+            acSizes.Add(acj.Mocp); if (acj.AcFused) fusedN++;
+            if (!(Passes(acj) && Simulator.Energize(acj).Satisfied)) { Check(false, $"A/C seed {seed} ({acj.Mca} A MCA, {acj.Mocp} A max) passes with its answer"); break; }
+        }
+        Check(acSizes.Count >= 6 && fusedN > 5 && fusedN < 55, "A/C condensers come in many sizes, some with fusible disconnects");
+        Job FusedAc() { for (int sd = 1; ; sd++) { var x = Solve(Levels.Scenario.AirConditioner, sd); if (x.AcFused) return x; } }
+        var fa = FusedAc(); fa.AcFuses[1] = 0;
+        Check(Has(fa, "ac-fuses") && !Simulator.Energize(fa).Satisfied, "fusible A/C disconnect with an empty clip: one leg dead, and it fails");
+        var fb = FusedAc(); fb.AcFuses[0] = fb.AcFuses[1] = 60;
+        Check(Has(fb, "ac-fuses") || fb.Mocp == 60, "fuses over MAX FUSE fail");
+        var fc = FusedAc(); fc.AcFuses[0] = fc.AcFuses[1] = 15;
+        Check(Has(fc, "ac-fuses") && !Simulator.Energize(fc).Satisfied, "fuses under the MCA blow on the compressor start and fail");
+        Check(fc.WhyCantFuse(fc.AcDiscAmps <= 30 ? 40 : 20) != null && fc.WhyCantFuse(fc.AcDiscAmps <= 30 ? 30 : 60) == null, "fuse class has to fit the disconnect's clips");
+        var spots = new System.Collections.Generic.HashSet<string>();
+        for (int seed = 1; seed <= 40; seed++)
+        {
+            var ah = Solve(Levels.Scenario.AirHandler, seed);
+            spots.Add(ah.Location);
+            if (!(Passes(ah) && Simulator.Energize(ah).Satisfied)) { Check(false, $"air handler seed {seed} ({ah.Mca} A MCA) passes with its answer"); break; }
+        }
+        Check(spots.Contains("Attic") && spots.Contains("Crawl space"), "air handlers go in the attic and the crawl space");
+        Job AhOf(double mca) { for (int sd = 1; ; sd++) { var x = Levels.Scrambled(CodeEdition.NEC2026, sd, Levels.Scenario.AirHandler); if (System.Math.Abs(x.Mca - mca) < 0.01) return Solve(Levels.Scenario.AirHandler, sd); } }
+        var ah10 = AhOf(56.5); ah10.ChangeCable(C("nm6-2")); WireUp(ah10);
+        Check(Has(ah10, "ac-nameplate"), "10 kW heat strips on 6/2 NM (55 A) fail the 56.5 A MCA");
+        var ah5 = AhOf(30.4); ah5.ChangeCable(C("nm10-2")); WireUp(ah5); SwapBreaker(ah5, "vl30-2");
+        Check(Has(ah5, "ac-nameplate"), "5 kW heat strips on 10/2 (30 A) fail the 30.4 A MCA");
+        var ah8 = AhOf(46.0); SwapBreaker(ah8, "vl40-2");
+        Check(!Simulator.Energize(ah8).Satisfied, "8 kW heat strips on a 40 A breaker trip on a cold night");
+        var tsp = new System.Collections.Generic.HashSet<string>();
+        for (int seed = 1; seed <= 30; seed++) { var t = Solve(Levels.Scenario.GasTankless, seed); tsp.Add(t.Location); if (!Passes(t)) { Check(false, $"gas tankless seed {seed} in the {t.Location} passes"); break; } }
+        Check(tsp.Contains("Garage") && tsp.Contains("Utility room"), "tankless heaters go in the garage or the utility room");
         var etS = Solve(Levels.Scenario.ElectricTankless, 7); SwapBreaker(etS, "vl30-2");
         Check(!Passes(etS), "electric tankless on a 30 A breaker fails");
     }

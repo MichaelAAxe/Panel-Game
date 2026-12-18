@@ -2,6 +2,18 @@
 
 Each tested build gets a version number. It shows in the game (bottom right while walking, and at the top of "How to play"), and the commit on GitHub starts with it.
 
+## v1.3: HVAC feeds, condensers outside, and lighting (Dec 18, 2026)
+
+Asked for by the person: HVAC heater feeds, tankless receptacle runs, A/C condenser feeds in many sizes using fuses and a fusible disconnect on the outside wall, every job's equipment more detailed, better lighting, heaters in the attic and crawl spaces, tankless in utility rooms and garages, condensers outside.
+- New install job: "Air handler heat strip feed". A heat pump air handler with a 5 kW (MCA 30.4 A, MAX 35 A), 8 kW (46 A, 50 A) or 10 kW (56.5 A, 60 A) heat kit, up in the attic on a platform in a drain pan, down in the crawl space on blocks, or standing in the utility room (it replaces the house's own). Its 60 A disconnect hangs beside it. The inspector checks the breaker against MAX and the wire against MCA: 10/2 under 5 kW fails, and 6/2 NM (55 A) under 10 kW fails, so 10 kW takes 6/2 MC (65 A). A breaker under the heat load trips on a cold night.
+- A/C condenser job: now 1.5 to 5 tons (MCA 12.4 to 32 A, MAX FUSE/BREAKER 20 to 50 A), wire from 14/2 up to the new 8/2 NM, a 2-pole GFCI breaker in every size (210.8(F)). The condenser sits outside on its pad past the garage's big door with its line set into the wall; the disconnect is on the outside wall.
+- Fusible disconnects on about 6 condenser jobs in 10: a 30 A (30 A class fuses) or 60 A (35 to 60 A) disconnect. Click its latch to open the door, then click each pair of fuse clips to put in a fuse from your van (each click is the next size you have). Empty clip: that leg is dead. Under MCA: the fuse blows when the compressor starts. Over MAX FUSE or mismatched: red tag (440.22). Payday takes the fuses off the van.
+- Tankless jobs: the gas or electric unit now hangs on the garage wall or the utility room wall (about half each). A garage receptacle needs GFCI (210.8(A)); in the utility room a plain 15 A breaker passes. An electric tankless in the garage replaces the old tank.
+- More detail: the condenser has a finned coil, a wire guard, a fan grille with rings and spokes, service valves, an insulated suction line and a liquid line into a line-set cover, an access panel with screws and a nameplate; disconnects have rain hoods, hinges, handles, hasps and liquidtight whips; air handlers have doors, louvers, filters, plenums, flex duct takeoffs, refrigerant lines and a trapped condensate drain; tankless units have a display, isolation valves (red and blue), a gas shutoff and PVC vents. Every metered box got cover screws and a seam.
+- Lighting: the three ceiling lights closest to you cast soft shadows (the rest don't, to keep it fast), the garage shop lights too; your flashlight, the attic bulb and the crawl space light cast soft shadows; shadows reach 30 m outside; more lights are drawn per pixel; a warmer ambient.
+- Guesses: the air handler and condenser nameplates (realistic but made up), fees, utility room tankless needing no GFCI or AFCI (no 210.8(A) or 210.12 location there unless it's a laundry area: tell us if your AHJ says otherwise). The meter still reads the condenser's disconnect as live with a fuse missing; the power test catches it.
+- Not yet seen in Unity: all the new equipment and the shadow changes.
+
 ## v1.2: tankless water heaters (Dec 18, 2026)
 
 Asked for by the person: tankless water heaters, and gas units that just need a dedicated 15 A receptacle, as job scopes.

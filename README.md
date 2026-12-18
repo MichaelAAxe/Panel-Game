@@ -122,6 +122,8 @@ Every job is a random work order on a freshly scrambled panel: different existin
 - Dryer (30 A) and range (40 or 50 A): 4-wire circuits (250.140) with a neutral for the 120 V parts, on a 2-pole GFCI breaker (210.8(A)).
 - Dishwasher: its own 120 V circuit, GFCI (210.8(D)) and AFCI.
 - Gas tankless water heater: a dedicated 15 A, 120 V receptacle in the garage for the unit's controls, igniter and freeze protection. 15 A because the manual says so (a 20 A breaker fails), GFCI because it's a garage receptacle (210.8(A)).
+- A/C condenser (v1.3): 1.5 to 5 ton units, nameplate MCA 12.4 to 32 A and MAX FUSE/BREAKER 20 to 50 A, outside on a pad by the garage with the disconnect on the wall. About 6 jobs in 10 it's a fusible disconnect: open its door and put in two matching Ampguard fuses from your van, at or under MAX FUSE and not under MCA.
+- Air handler heat strip feed (v1.3): a heat pump air handler with a 5, 8 or 10 kW heat kit (MCA 30.4, 46 or 56.5 A; MAX 35, 50 or 60 A), in the attic, the crawl space or the utility room, with its own disconnect. Size the wire to the MCA: 10 kW needs 6 AWG MC (65 A), because 6/2 NM is only 55 A.
 - Electric tankless water heater: 11 kW on a 50 A or 13 kW on a 60 A 2-pole, 6 AWG copper, to a disconnect beside the unit. Sized by the manual's breaker, not 125%: it only heats while water runs, so it isn't a continuous load like a tank.
 - A 2-pole breaker fills the space you click and the one below it.
 
