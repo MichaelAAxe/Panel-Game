@@ -533,6 +533,23 @@ namespace PanelGame
             return go;
         }
 
+        /// <summary>The van's own materials. They live as long as the game: the house's materials are destroyed whenever
+        /// a new customer's house is built, and a renderer left holding a destroyed material draws bright purple.</summary>
+        readonly Dictionary<string, Material> vanMats = new Dictionary<string, Material>();
+
+        Material VanMat(string key, Color c, float metallic = 0f, float smoothness = 0.3f, Texture2D tex = null, float tiling = 1f)
+        {
+            if (vanMats.TryGetValue(key, out var m) && m != null) return m;
+            m = PanelArt.Mat(c, metallic, smoothness);
+            if (tex != null)
+            {
+                m.mainTexture = tex;
+                if (tiling > 0f) m.mainTextureScale = new Vector2(tiling, tiling);
+            }
+            vanMats[key] = m;
+            return m;
+        }
+
         /// <summary>Builds the van from scratch: called at the start, and after you buy stock or an upgrade.</summary>
         void RebuildVan()
         {
@@ -542,16 +559,16 @@ namespace PanelGame
             var t = profile.Truck;
             bool high = t.Has("highroof"), shelving = t.Has("shelving"), bins = t.Has("bins"), reels = t.Has("reelrack");
 
-            var paint = HMat("van paint", new Color(0.93f, 0.93f, 0.92f), 0.3f, 0.7f);
-            var black = HMat("van black", new Color(0.07f, 0.07f, 0.08f), 0f, 0.35f);
-            var glass = HMat("van glass", new Color(0.05f, 0.06f, 0.07f), 0.3f, 0.92f);
-            var lining = HMat("van lining", new Color(0.6f, 0.61f, 0.62f), 0.3f, 0.35f);
-            var mat = HMat("van floor", new Color(0.18f, 0.18f, 0.18f), 0f, 0.3f, PanelArt.Noise, 4f);
-            var tire = HMat("tire", new Color(0.05f, 0.05f, 0.05f), 0f, 0.25f);
-            var hub = HMat("hub", new Color(0.55f, 0.56f, 0.58f), 0.8f, 0.5f);
-            var tail = HMat("tail light", new Color(0.6f, 0.05f, 0.04f), 0f, 0.8f);
-            var head = HMat("head light", new Color(0.9f, 0.9f, 0.85f), 0.2f, 0.9f);
-            var steel = HMat("shelf steel", new Color(0.32f, 0.33f, 0.35f), 0.6f, 0.4f);
+            var paint = VanMat("van paint", new Color(0.93f, 0.93f, 0.92f), 0.3f, 0.7f);
+            var black = VanMat("van black", new Color(0.07f, 0.07f, 0.08f), 0f, 0.35f);
+            var glass = VanMat("van glass", new Color(0.05f, 0.06f, 0.07f), 0.3f, 0.92f);
+            var lining = VanMat("van lining", new Color(0.6f, 0.61f, 0.62f), 0.3f, 0.35f);
+            var mat = VanMat("van floor", new Color(0.18f, 0.18f, 0.18f), 0f, 0.3f, PanelArt.Noise, 4f);
+            var tire = VanMat("tire", new Color(0.05f, 0.05f, 0.05f), 0f, 0.25f);
+            var hub = VanMat("hub", new Color(0.55f, 0.56f, 0.58f), 0.8f, 0.5f);
+            var tail = VanMat("tail light", new Color(0.6f, 0.05f, 0.04f), 0f, 0.8f);
+            var head = VanMat("head light", new Color(0.9f, 0.9f, 0.85f), 0.2f, 0.9f);
+            var steel = VanMat("shelf steel", new Color(0.32f, 0.33f, 0.35f), 0.6f, 0.4f);
 
             float zc = (VanZ0 + VanZ1) / 2f, wid = VanZ1 - VanZ0;
             float bodyY0 = FloorY + 0.42f;                  // bottom of the body panels
@@ -610,7 +627,7 @@ namespace PanelGame
             Vb("Door handle", new Vector3(VanCargoFront + 0.2f, beltY - 0.15f, VanZ1 + 0.006f), new Vector3(0.14f, 0.03f, 0.01f), black);
 
             // ---- the dome light, so you can see the shelves ----
-            var lens = HMat("dome lens", new Color(1f, 0.97f, 0.9f), 0f, 0.8f);
+            var lens = VanMat("dome lens", new Color(1f, 0.97f, 0.9f), 0f, 0.8f);
             PanelArt.SetEmission(lens, new Color(1f, 0.95f, 0.85f) * 1.2f);
             Vb("Dome light", new Vector3(cargoMid, roofY - 0.045f, zc), new Vector3(0.3f, 0.01f, 0.1f), lens);
             var dome = new GameObject("Dome light").AddComponent<Light>();
@@ -658,8 +675,8 @@ namespace PanelGame
             if (bins)
             {
                 // a stack of modular bins on a dolly at the front of the passenger side: charcoal with olive latches
-                var binMat = HMat("bin charcoal", new Color(0.17f, 0.18f, 0.19f), 0f, 0.45f);
-                var latch = HMat("bin olive", new Color(0.42f, 0.46f, 0.26f), 0f, 0.5f);
+                var binMat = VanMat("bin charcoal", new Color(0.17f, 0.18f, 0.19f), 0f, 0.45f);
+                var latch = VanMat("bin olive", new Color(0.42f, 0.46f, 0.26f), 0f, 0.5f);
                 float bx = VanCargoFront + 0.4f, bz = zc + (wid / 2f - 0.27f), y = VanFloorY;
                 Vb("Bin dolly", new Vector3(bx, y + 0.06f, bz), new Vector3(0.58f, 0.12f, 0.4f), binMat);
                 y += 0.12f;
@@ -682,16 +699,16 @@ namespace PanelGame
                 for (int i = 0; i < 4; i++)
                 {
                     float x = VanRear - 0.2f - i * 0.15f;
-                    VCyl("Reel flange", new Vector3(x, ry, rz), 0.32f, 0.012f, HMat("reel wood", new Color(0.6f, 0.46f, 0.3f), 0f, 0.2f), new Vector3(0, 0, 90));
-                    VCyl("Wire on reel", new Vector3(x - 0.065f, ry, rz), 0.24f, 0.11f, HMat("thhn " + i, wireColors[i], 0f, 0.55f), new Vector3(0, 0, 90));
+                    VCyl("Reel flange", new Vector3(x, ry, rz), 0.32f, 0.012f, VanMat("reel wood", new Color(0.6f, 0.46f, 0.3f), 0f, 0.2f), new Vector3(0, 0, 90));
+                    VCyl("Wire on reel", new Vector3(x - 0.065f, ry, rz), 0.24f, 0.11f, VanMat("thhn " + i, wireColors[i], 0f, 0.55f), new Vector3(0, 0, 90));
                 }
             }
             if (t.Has("ladderrack"))
             {
                 // a rack on the roof with a fiberglass extension ladder (nonconductive, for electrical work)
-                var rack = HMat("rack", new Color(0.1f, 0.1f, 0.11f), 0.5f, 0.4f);
-                var fiberglass = HMat("ladder fiberglass", new Color(0.95f, 0.78f, 0.12f), 0f, 0.55f);
-                var alum = HMat("ladder rungs", new Color(0.75f, 0.76f, 0.78f), 0.8f, 0.5f);
+                var rack = VanMat("rack", new Color(0.1f, 0.1f, 0.11f), 0.5f, 0.4f);
+                var fiberglass = VanMat("ladder fiberglass", new Color(0.95f, 0.78f, 0.12f), 0f, 0.55f);
+                var alum = VanMat("ladder rungs", new Color(0.75f, 0.76f, 0.78f), 0.8f, 0.5f);
                 foreach (float x in new[] { VanRear - 0.35f, cargoMid, VanCargoFront + 0.2f })
                 {
                     Vb("Rack bar", new Vector3(x, roofY + 0.09f, zc), new Vector3(0.05f, 0.04f, wid + 0.06f), rack);
@@ -706,7 +723,7 @@ namespace PanelGame
             }
             if (t.Has("conduittube"))
             {
-                var pvc = HMat("conduit tube", new Color(0.58f, 0.59f, 0.6f), 0f, 0.45f);
+                var pvc = VanMat("conduit tube", new Color(0.58f, 0.59f, 0.6f), 0f, 0.45f);
                 float cy = roofY + 0.2f, cz = zc + 0.55f;
                 VCyl("Conduit tube", new Vector3(VanRear - 1.6f, cy, cz), 0.16f, 3.4f, pvc, new Vector3(0, 0, 90));
                 foreach (float x in new[] { VanRear + 0.1f, VanRear - 3.3f })
@@ -724,7 +741,7 @@ namespace PanelGame
         /// boxes, bags of connectors, a box of wire nuts.</summary>
         void BuildStockItem(StockDef d, int units, Vector3 at, float room)
         {
-            var cardboard = HMat("cardboard", new Color(0.66f, 0.52f, 0.34f), 0f, 0.15f);
+            var cardboard = VanMat("cardboard", new Color(0.66f, 0.52f, 0.34f), 0f, 0.15f);
             switch (d.Kind)
             {
                 case StockKind.Cable:
@@ -733,13 +750,13 @@ namespace PanelGame
                     int packs = Mathf.Clamp(Mathf.CeilToInt(units / (float)d.PackQty), 1, 2);
                     if (def.Kind == CableKind.MC)
                     {
-                        var armor = HMat("mc armor", new Color(0.7f, 0.72f, 0.74f), 0.75f, 0.45f, PanelArt.Noise, 4f);
+                        var armor = VanMat("mc armor", new Color(0.7f, 0.72f, 0.74f), 0.75f, 0.45f, PanelArt.Noise, 4f);
                         for (int i = 0; i < packs; i++)
                             VCyl("MC coil", at + new Vector3(0, 0.06f + i * 0.13f, 0), 0.3f, 0.12f, armor);
                     }
                     else
                     {
-                        var band = HMat("jacket " + def.JacketColor, JacketColor(def), 0f, 0.4f);
+                        var band = VanMat("jacket " + def.JacketColor, JacketColor(def), 0f, 0.4f);
                         float h = units < d.PackQty / 2 ? 0.1f : 0.17f;   // a 50 ft coil is a smaller box
                         for (int i = 0; i < packs && (i + 1) * h <= room; i++)
                         {
@@ -751,8 +768,8 @@ namespace PanelGame
                 }
                 case StockKind.Breaker:
                 {
-                    var box = HMat("breaker box", new Color(0.86f, 0.86f, 0.83f), 0f, 0.3f);
-                    var stripe = HMat("breaker stripe", new Color(0.12f, 0.2f, 0.4f), 0f, 0.4f);
+                    var box = VanMat("breaker box", new Color(0.86f, 0.86f, 0.83f), 0f, 0.3f);
+                    var stripe = VanMat("breaker stripe", new Color(0.12f, 0.2f, 0.4f), 0f, 0.4f);
                     int show = Mathf.Min(units, 4);
                     for (int i = 0; i < show; i++)
                     {
@@ -763,10 +780,10 @@ namespace PanelGame
                     break;
                 }
                 case StockKind.WireNut:
-                    Vb("Wire nut box", at + new Vector3(0, 0.04f, 0), new Vector3(0.2f, 0.08f, 0.14f), HMat("wire nut box", new Color(0.85f, 0.75f, 0.2f), 0f, 0.4f));
+                    Vb("Wire nut box", at + new Vector3(0, 0.04f, 0), new Vector3(0.2f, 0.08f, 0.14f), VanMat("wire nut box", new Color(0.85f, 0.75f, 0.2f), 0f, 0.4f));
                     break;
                 default:
-                    Vb("Connector bag", at + new Vector3(0, 0.03f, 0), new Vector3(0.18f, 0.06f, 0.2f), HMat("parts bag", new Color(0.82f, 0.86f, 0.9f), 0f, 0.9f));
+                    Vb("Connector bag", at + new Vector3(0, 0.03f, 0), new Vector3(0.18f, 0.06f, 0.2f), VanMat("parts bag", new Color(0.82f, 0.86f, 0.9f), 0f, 0.9f));
                     break;
             }
         }
@@ -868,14 +885,14 @@ namespace PanelGame
             RenderSettings.fogColor = SkyColor;
             RenderSettings.fogStartDistance = 24f;
             RenderSettings.fogEndDistance = 40f;
-            var trim = HMat("trim", new Color(0.95f, 0.95f, 0.93f), 0f, 0.5f);
-            var concrete = HMat("driveway", new Color(0.66f, 0.65f, 0.62f), 0f, 0.2f, PanelArt.Noise, 6f);
-            var joint = HMat("joint", new Color(0.3f, 0.3f, 0.3f), 0f, 0.2f);
-            var leaf = HMat("hedge", new Color(0.17f, 0.32f, 0.13f), 0f, 0.15f, Carpet, 3f);
-            var post = HMat("fence post", new Color(0.5f, 0.38f, 0.25f), 0f, 0.2f, PanelArt.Noise, 2f);
-            var bark = HMat("bark", new Color(0.36f, 0.27f, 0.2f), 0f, 0.15f, PanelArt.Noise, 2f);
+            var trim = VanMat("trim", new Color(0.95f, 0.95f, 0.93f), 0f, 0.5f);
+            var concrete = VanMat("driveway", new Color(0.66f, 0.65f, 0.62f), 0f, 0.2f, PanelArt.Noise, 6f);
+            var joint = VanMat("joint", new Color(0.3f, 0.3f, 0.3f), 0f, 0.2f);
+            var leaf = VanMat("hedge", new Color(0.17f, 0.32f, 0.13f), 0f, 0.15f, Carpet, 3f);
+            var post = VanMat("fence post", new Color(0.5f, 0.38f, 0.25f), 0f, 0.2f, PanelArt.Noise, 2f);
+            var bark = VanMat("bark", new Color(0.36f, 0.27f, 0.2f), 0f, 0.15f, PanelArt.Noise, 2f);
             bool gen = housePlan != null && housePlan.Generated;
-            var shutter = HMat("shutter", gen ? new Color((float)housePlan.DoorR, (float)housePlan.DoorG, (float)housePlan.DoorB) : new Color(0.2f, 0.27f, 0.33f), 0f, 0.35f);
+            var shutter = VanMat("shutter", gen ? new Color((float)housePlan.DoorR, (float)housePlan.DoorG, (float)housePlan.DoorB) : new Color(0.2f, 0.27f, 0.33f), 0f, 0.35f);
             float sh = gen ? (float)housePlan.ShingleShade : 0.34f;
             var shingleColor = new Color(sh, sh, sh * 1.06f);
             var g = solids[Level.Main];
@@ -914,7 +931,7 @@ namespace PanelGame
             Fence(-13.15f, -6f, -13.15f, 2.75f);    // far side
             Fence(-3.15f, 0.3f, -3.15f, 2.75f);     // between the garage and the back fence
             Yd("Gate", new Vector3(-3.185f, FloorY + 0.95f, 1.55f), new Vector3(0.02f, 1.7f, 1.0f), post, true);
-            Yd("Gate latch", new Vector3(-3.2f, FloorY + 1.1f, 1.1f), new Vector3(0.02f, 0.06f, 0.12f), HMat("van black", new Color(0.07f, 0.07f, 0.08f), 0f, 0.35f));
+            Yd("Gate latch", new Vector3(-3.2f, FloorY + 1.1f, 1.1f), new Vector3(0.02f, 0.06f, 0.12f), VanMat("van black", new Color(0.07f, 0.07f, 0.08f), 0f, 0.35f));
             g.Add(Rect.MinMaxRect(-13.3f, 2.6f, -3.0f, 2.9f));
             g.Add(Rect.MinMaxRect(-13.3f, -6f, -13.0f, 2.9f));
             g.Add(Rect.MinMaxRect(-3.3f, 0.3f, -3.0f, 2.9f));
@@ -949,9 +966,9 @@ namespace PanelGame
             Yd("Door trim", new Vector3(tx, FloorY + DoorH + 0.05f, DoorZ), new Vector3(0.02f, 0.1f, DoorW + 0.2f), trim);
             Yd("Corner board", new Vector3(tx, FloorY + garageTop / 2f, 0.3f + t - 0.05f), new Vector3(0.02f, garageTop, 0.1f), trim);
             // a porch light beside the garage door
-            var lantern = HMat("lantern glass", new Color(1f, 0.92f, 0.7f), 0f, 0.8f);
+            var lantern = VanMat("lantern glass", new Color(1f, 0.92f, 0.7f), 0f, 0.8f);
             PanelArt.SetEmission(lantern, new Color(1f, 0.85f, 0.55f) * 0.8f);
-            Yd("Wall light", new Vector3(tx - 0.04f, FloorY + 2.0f, d0 - 0.35f), new Vector3(0.08f, 0.26f, 0.14f), HMat("van black", new Color(0.07f, 0.07f, 0.08f), 0f, 0.35f));
+            Yd("Wall light", new Vector3(tx - 0.04f, FloorY + 2.0f, d0 - 0.35f), new Vector3(0.08f, 0.26f, 0.14f), VanMat("van black", new Color(0.07f, 0.07f, 0.08f), 0f, 0.35f));
             Yd("Wall light glass", new Vector3(tx - 0.085f, FloorY + 2.0f, d0 - 0.35f), new Vector3(0.01f, 0.18f, 0.1f), lantern);
 
             // the house wall along the driveway, with that room's windows cut into the siding
@@ -960,7 +977,7 @@ namespace PanelGame
             var drivewayWindows = openings.Where(o => o.ZWall && Mathf.Abs(o.Line - HZ1) < 0.01f && o.Kind == OKind.Window && o.Center + o.Width / 2f < -3.3f - t)
                                           .OrderBy(o => o.Center).ToList();
             float sx = HX0 - t;
-            var darkGlass = HMat("window outside", new Color(0.08f, 0.1f, 0.12f), 0.3f, 0.95f);
+            var darkGlass = VanMat("window outside", new Color(0.08f, 0.1f, 0.12f), 0.3f, 0.95f);
             foreach (var w in drivewayWindows)
             {
                 float winX0 = w.Center - w.Width / 2f, winX1 = w.Center + w.Width / 2f;
@@ -999,9 +1016,9 @@ namespace PanelGame
             HouseSlope(-3.3f, 3.3f, HZ1, 0.3f);           // no overhang into the garage
             HouseSlope(3.3f, HX1 + 0.3f, HZ1, -0.35f);
             HouseSlope(HX0 - 0.3f, HX1 + 0.3f, HZ0, -0.35f);
-            var ridgeMat = HMat("ridge cap", shingleColor * 0.85f, 0f, 0.25f);
+            var ridgeMat = VanMat("ridge cap", shingleColor * 0.85f, 0f, 0.25f);
             Yd("Ridge cap", new Vector3((HX0 + HX1) / 2f, ridgeY + 0.23f, RidgeZ), new Vector3(HX1 - HX0 + 0.6f, 0.06f, 0.34f), ridgeMat);
-            var fascia = HMat("fascia", new Color(0.95f, 0.95f, 0.93f), 0f, 0.45f);
+            var fascia = VanMat("fascia", new Color(0.95f, 0.95f, 0.93f), 0f, 0.45f);
             Yd("Fascia", new Vector3((HX0 - 0.3f - 3.3f) / 2f, HouseCeilY + 0.05f, HZ1 + 0.3f), new Vector3(-3.3f - HX0 + 0.3f, 0.16f, 0.03f), fascia);
 
             float gEave = CeilingY + 0.12f, gRidge = CeilingY + 1.32f;

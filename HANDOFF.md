@@ -3,7 +3,7 @@
 A note for whoever picks this project up next (a new collaborator, or a new Claude project). Read this, then
 [README.md](README.md) for how to play and [CHANGELOG.md](CHANGELOG.md) for what each build added.
 
-Last updated with v1.1 (Dec 18, 2026).
+Last updated with v1.1.1 (Dec 18, 2026).
 
 ## Status
 

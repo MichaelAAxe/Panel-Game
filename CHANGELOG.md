@@ -2,6 +2,12 @@
 
 Each tested build gets a version number. It shows in the game (bottom right while walking, and at the top of "How to play"), and the commit on GitHub starts with it.
 
+## v1.1.1: purple van fixed (Dec 18, 2026)
+
+Reported by the person: the service van's textures turned purple.
+- Cause: the van shared its materials with the customer's house. Each new job builds a new house and throws the old house's materials away, so the van was left holding deleted materials, which Unity draws bright purple.
+- Fix: the van has its own materials now, kept for the whole game.
+
 ## v1.1: panel swaps and SER (Dec 18, 2026)
 
 Asked for by the person: panel swaps that re-land the existing circuits, with SER aluminum cable.

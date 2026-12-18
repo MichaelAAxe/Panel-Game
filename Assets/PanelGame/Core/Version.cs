@@ -4,7 +4,7 @@ namespace PanelGame.Core
     /// and CHANGELOG.md gets an entry for it.</summary>
     public static class GameVersion
     {
-        public const string Number = "1.1";
-        public const string Title = "v" + Number + ": panel swaps";
+        public const string Number = "1.1.1";
+        public const string Title = "v" + Number + ": van colors fixed";
     }
 }
