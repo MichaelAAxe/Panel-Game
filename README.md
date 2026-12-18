@@ -63,10 +63,10 @@ Some work orders are a rough-in: the new bonus room behind the garage is framed 
 
 ## The house
 
-The garage is attached to a furnished single-story rancher. The doorway at the back of the garage opens into the laundry room; from there the hallway leads to every room: kitchen, dining room, living room, main bedroom and bath, hall bath, kid's bedroom, office and the utility room. Every room has its own ceiling light on a working switch (click a switch or press E on it), outlets where code wants them, and smoke alarms.
+Every job is at a different customer's house. The garage is the same each time, and it's attached to a furnished single-story ranch that's generated for that job (now and then it's the hand-built 1970s rancher). The doorway at the back of the garage always opens into the laundry room; from there a hallway leads to the bedrooms, two baths, an office or another bedroom, the kitchen, dining room and living room, and usually a utility room. Room sizes, doors, windows, floors, paint and siding change from house to house. Every room has its own ceiling light on a working switch (click a switch or press E on it), outlets where code wants them, and smoke alarms.
 
 - Attic: click the hatch in the hallway ceiling (or press E) to pull down the ladder and climb up. You crouch lower toward the eaves. Click the hatch panel to climb back down.
-- Crawl space: click the hatch in the utility room floor to drop down. Look up at the light from the hatch and click it to climb out.
+- Crawl space: click the hatch in the utility room floor (or the hallway floor when the house has no utility room) to drop down. Look up at the light from the hatch and click it to climb out.
 - A flashlight comes on in the attic and crawl space.
 - "Look at panel" and "Look at table" walk you straight back to the garage. The inspect view (V) works in the garage, and up close at the box on a device job.
 

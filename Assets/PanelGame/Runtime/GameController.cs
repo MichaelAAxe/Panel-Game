@@ -91,7 +91,6 @@ namespace PanelGame
             SetupCameraAndLights();
             InitCameraRig();
             InitPlayer();
-            BuildHouse();
             LoadProfile();
             RebuildVan();
             NewJob();
@@ -167,13 +166,14 @@ namespace PanelGame
             twoPoleHandles.Clear(); twoPoleClicks.Clear(); tapeMeshes.Clear(); jacketFor = null;
             ends.Clear(); wireMeshes.Clear(); wireMats.Clear(); worldLabels.Clear();
             job = Levels.Scrambled(edition, jobSeed, null, jobAvoid);   // a different work order and panel each time
+            if (job.HouseId != builtHouseId) RebuildHouse(Houses.Get(job.HouseId));   // and a different customer's house
             held = null; lastReport = null; lastPower = null;
             powered = true;   // you walk up to a live panel: turn the main off before you work
             power = null; MarkPowerDirty();
             ResetMeters(); diagnosed = false; repairDone = false;
             ResetJobState();
             ResetLevers();
-            Say(job.IsRepair
+            Say($"At {job.Customer}' house. " + (job.IsRepair
                 ? $"Service call. The owner says: {job.Complaint} The house is live. Your meter, pen and screwdrivers are on your belt."
                 : job.IsRoughJob
                 ? "Rough-in: the new bonus room behind the garage is framed, and its doorway is cut in the panel wall, left of the panel. Bring Romex, boxes, staples and nail plates in from your van (T beside it). Your drill and hammer are on your belt."
@@ -183,7 +183,7 @@ namespace PanelGame
                     : $"Device work in the {RoomName(job.Box.Room)}. Bring what you need in from your van (T beside it): it goes in a bucket by the box. Kill the circuit at the panel before you open anything, or work it live with insulated tools. Look at: Box walks you there.")
                 : tableBreakers.Count + tableCables.Count > 0
                 ? "Starting over. What you brought in is still on the table, and the house is live: turning the main breaker OFF is safest."
-                : "Your van is in the driveway, out the open garage door on the left. Click it (or press T beside it) and put this job's breaker, cable and connectors on the table. The house is live: turning the main OFF before you work is safest.");
+                : "Your van is in the driveway, out the open garage door on the left. Click it (or press T beside it) and put this job's breaker, cable and connectors on the table. The house is live: turning the main OFF before you work is safest."));
             profile.Fatigue.NewDay();
             root = new GameObject("Panel").transform;
             job.CableRun = false;   // the Romex is still on the table
@@ -1624,6 +1624,7 @@ namespace PanelGame
             DrawCareerHud();
             GUILayout.Space(4);
             GUILayout.Label(job.Title, title);
+            GUILayout.Label($"Customer: {job.Customer}, {housePlan?.Name ?? "a ranch"}", small);
             if (job.IsRepair)
             {
                 GUILayout.Label("<b>The owner says:</b> " + job.Complaint, wrap);

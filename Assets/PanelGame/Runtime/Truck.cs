@@ -758,7 +758,8 @@ namespace PanelGame
         // ================= the yard =================
 
         const float SidingTile = 0.8f;   // the siding texture has 8 laps of 4 in (10 cm) per tile
-        static readonly Color SidingColor = new Color(0.79f, 0.78f, 0.72f);
+        Color SidingColor => housePlan == null || !housePlan.Generated ? new Color(0.79f, 0.78f, 0.72f)
+            : new Color((float)housePlan.SidingR, (float)housePlan.SidingG, (float)housePlan.SidingB);
 
         GameObject Yd(string name, Vector3 pos, Vector3 size, Material mat, bool shadows = false)
         {
@@ -857,8 +858,10 @@ namespace PanelGame
             var leaf = HMat("hedge", new Color(0.17f, 0.32f, 0.13f), 0f, 0.15f, Carpet, 3f);
             var post = HMat("fence post", new Color(0.5f, 0.38f, 0.25f), 0f, 0.2f, PanelArt.Noise, 2f);
             var bark = HMat("bark", new Color(0.36f, 0.27f, 0.2f), 0f, 0.15f, PanelArt.Noise, 2f);
-            var shutter = HMat("shutter", new Color(0.2f, 0.27f, 0.33f), 0f, 0.35f);
-            var shingleColor = new Color(0.34f, 0.34f, 0.36f);
+            bool gen = housePlan != null && housePlan.Generated;
+            var shutter = HMat("shutter", gen ? new Color((float)housePlan.DoorR, (float)housePlan.DoorG, (float)housePlan.DoorB) : new Color(0.2f, 0.27f, 0.33f), 0f, 0.35f);
+            float sh = gen ? (float)housePlan.ShingleShade : 0.34f;
+            var shingleColor = new Color(sh, sh, sh * 1.06f);
             var g = solids[Level.Main];
 
             // ---- ground: lawn all around (not under the house: the crawl space is there), the driveway in front of the garage door ----
@@ -935,24 +938,32 @@ namespace PanelGame
             Yd("Wall light", new Vector3(tx - 0.04f, FloorY + 2.0f, d0 - 0.35f), new Vector3(0.08f, 0.26f, 0.14f), HMat("van black", new Color(0.07f, 0.07f, 0.08f), 0f, 0.35f));
             Yd("Wall light glass", new Vector3(tx - 0.085f, FloorY + 2.0f, d0 - 0.35f), new Vector3(0.01f, 0.18f, 0.1f), lantern);
 
-            // the house wall along the driveway (the kid's bedroom), with its window
-            const float winX0 = -5.6f, winX1 = -4.4f, winY0 = 0.9f, winY1 = 2.05f;
+            // the house wall along the driveway, with that room's windows cut into the siding
+            const float winY0 = 0.9f, winY1 = 2.05f;
             float wz0 = HZ1, wz1 = HZ1 + t;
-            SidingBox("House siding", HX0 - t, wz0, winX0, wz1, 0f, houseTop);
-            SidingBox("House siding", winX1, wz0, -3.3f - t, wz1, 0f, houseTop);
-            SidingBox("House siding", winX0, wz0, winX1, wz1, 0f, winY0);
-            SidingBox("House siding", winX0, wz0, winX1, wz1, winY1, houseTop);
-            foreach (float x in new[] { winX0 - 0.04f, winX1 + 0.04f })
-                Yd("Window trim", new Vector3(x, FloorY + (winY0 + winY1) / 2f, wz1 + 0.01f), new Vector3(0.08f, winY1 - winY0 + 0.16f, 0.02f), trim);
-            Yd("Window trim", new Vector3((winX0 + winX1) / 2f, FloorY + winY1 + 0.04f, wz1 + 0.01f), new Vector3(winX1 - winX0 + 0.16f, 0.08f, 0.02f), trim);
-            Yd("Window sill", new Vector3((winX0 + winX1) / 2f, FloorY + winY0 - 0.03f, wz1 + 0.03f), new Vector3(winX1 - winX0 + 0.2f, 0.04f, 0.07f), trim);
-            // from outside the glass reads dark, with a white grille (the room's own pane shows daylight from inside)
+            var drivewayWindows = openings.Where(o => o.ZWall && Mathf.Abs(o.Line - HZ1) < 0.01f && o.Kind == OKind.Window && o.Center + o.Width / 2f < -3.3f - t)
+                                          .OrderBy(o => o.Center).ToList();
+            float sx = HX0 - t;
             var darkGlass = HMat("window outside", new Color(0.08f, 0.1f, 0.12f), 0.3f, 0.95f);
-            Yd("Window glass", new Vector3((winX0 + winX1) / 2f, FloorY + (winY0 + winY1) / 2f, HZ1 + 0.022f), new Vector3(winX1 - winX0, winY1 - winY0, 0.004f), darkGlass);
-            Yd("Window rail", new Vector3((winX0 + winX1) / 2f, FloorY + (winY0 + winY1) / 2f, HZ1 + 0.026f), new Vector3(winX1 - winX0, 0.035f, 0.006f), trim);
-            Yd("Window stile", new Vector3((winX0 + winX1) / 2f, FloorY + (winY0 + winY1) / 2f, HZ1 + 0.026f), new Vector3(0.03f, winY1 - winY0, 0.006f), trim);
-            foreach (float x in new[] { winX0 - 0.32f, winX1 + 0.32f })
-                Yd("Shutter", new Vector3(x, FloorY + (winY0 + winY1) / 2f, wz1 + 0.016f), new Vector3(0.4f, winY1 - winY0, 0.03f), shutter);
+            foreach (var w in drivewayWindows)
+            {
+                float winX0 = w.Center - w.Width / 2f, winX1 = w.Center + w.Width / 2f;
+                SidingBox("House siding", sx, wz0, winX0, wz1, 0f, houseTop);
+                SidingBox("House siding", winX0, wz0, winX1, wz1, 0f, winY0);
+                SidingBox("House siding", winX0, wz0, winX1, wz1, winY1, houseTop);
+                sx = winX1;
+                foreach (float x in new[] { winX0 - 0.04f, winX1 + 0.04f })
+                    Yd("Window trim", new Vector3(x, FloorY + (winY0 + winY1) / 2f, wz1 + 0.01f), new Vector3(0.08f, winY1 - winY0 + 0.16f, 0.02f), trim);
+                Yd("Window trim", new Vector3((winX0 + winX1) / 2f, FloorY + winY1 + 0.04f, wz1 + 0.01f), new Vector3(winX1 - winX0 + 0.16f, 0.08f, 0.02f), trim);
+                Yd("Window sill", new Vector3((winX0 + winX1) / 2f, FloorY + winY0 - 0.03f, wz1 + 0.03f), new Vector3(winX1 - winX0 + 0.2f, 0.04f, 0.07f), trim);
+                // from outside the glass reads dark, with a white grille (the room's own pane shows daylight from inside)
+                Yd("Window glass", new Vector3((winX0 + winX1) / 2f, FloorY + (winY0 + winY1) / 2f, HZ1 + 0.022f), new Vector3(winX1 - winX0, winY1 - winY0, 0.004f), darkGlass);
+                Yd("Window rail", new Vector3((winX0 + winX1) / 2f, FloorY + (winY0 + winY1) / 2f, HZ1 + 0.026f), new Vector3(winX1 - winX0, 0.035f, 0.006f), trim);
+                Yd("Window stile", new Vector3((winX0 + winX1) / 2f, FloorY + (winY0 + winY1) / 2f, HZ1 + 0.026f), new Vector3(0.03f, winY1 - winY0, 0.006f), trim);
+                foreach (float x in new[] { winX0 - 0.32f, winX1 + 0.32f })
+                    Yd("Shutter", new Vector3(x, FloorY + (winY0 + winY1) / 2f, wz1 + 0.016f), new Vector3(0.4f, winY1 - winY0, 0.03f), shutter);
+            }
+            SidingBox("House siding", sx, wz0, -3.3f - t, wz1, 0f, houseTop);
             Yd("Corner board", new Vector3(HX0 - t - 0.01f, FloorY + houseTop / 2f, wz1 - 0.05f), new Vector3(0.02f, houseTop, 0.1f), trim);
             // the house's end wall and its gable, seen over the hedge
             SidingBox("House siding", HX0 - t, HZ0 - t, HX0, HZ1 + t, 0f, houseTop);

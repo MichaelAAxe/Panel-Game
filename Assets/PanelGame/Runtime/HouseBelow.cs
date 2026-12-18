@@ -13,19 +13,21 @@ namespace PanelGame
     {
         const float AtticFloorY = HouseCeilY + 0.17f;   // standing on the walkway boards over the joists
         const float CrawlFloorY = FloorY - 1.1f;        // vapor barrier on the dirt
-        const float RidgeZ = -9f, RoofRise = 2.5f;      // 6/12 pitch over a 5 m half span
+        float RidgeZ => (HZ0 + HZ1) / 2f;                // the ridge runs east-west over the middle of the house
+        float HalfSpan => (HZ1 - HZ0) / 2f;
+        float RoofRise => HalfSpan * 0.5f;              // 6/12 pitch
         const float JoistTop = HouseCeilY + 0.012f + 0.14f;
-        static readonly Vector3 AtticHatch = new Vector3(-5.5f, 0f, -7.75f);
-        static readonly Vector3 CrawlHatch = new Vector3(-0.4f, 0f, -5.2f);
+        Vector3 AtticHatch = new Vector3(-5.5f, 0f, -7.75f);   // each house sets these (BuildHouse)
+        Vector3 CrawlHatch = new Vector3(-0.4f, 0f, -5.2f);
 
         Transform attic, crawl;
         readonly List<Vector2> registers = new List<Vector2>();
         readonly List<(Vector3 at, string name)> exhaustFans = new List<(Vector3, string)>();
 
         /// <summary>Height from the attic walkway to the underside of the rafters at z.</summary>
-        static float AtticHeadroom(float z) => RoofRise * (1f - Mathf.Abs(z - RidgeZ) / 5f) - 0.02f;
+        float AtticHeadroom(float z) => RoofRise * (1f - Mathf.Abs(z - RidgeZ) / HalfSpan) - 0.02f;
 
-        static float RoofUnderside(float z) => HouseCeilY + 0.15f + RoofRise * (1f - Mathf.Abs(z - RidgeZ) / 5f);
+        float RoofUnderside(float z) => HouseCeilY + 0.15f + RoofRise * (1f - Mathf.Abs(z - RidgeZ) / HalfSpan);
 
         void MakeBelowRoots()
         {

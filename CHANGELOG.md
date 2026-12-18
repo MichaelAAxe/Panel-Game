@@ -2,6 +2,17 @@
 
 Each tested build gets a version number. It shows in the game (bottom right while walking, and at the top of "How to play"), and the commit on GitHub starts with it.
 
+## v0.6: a different house and customer each job (Dec 18, 2026)
+
+Asked for by the person: more than one house, so every job is a different customer, generated procedurally.
+- Each work order now comes with its own customer (a made-up family name, shown on the work order, the HUD and the job's first message) and its own single-story ranch, generated from a seed. About 85% of jobs get a generated house and the hand-built 1970s rancher still turns up now and then.
+- Generated floor plans: a laundry room off the garage (the garage door always opens into it), a utility room most of the time, one or two bedrooms along the garage side, a hallway, a main bedroom with its own bath, a hall bath, an office or another bedroom, and a kitchen, dining room and living room on the open side. Room sizes, door positions and swings, windows, flooring (oak, tile, carpet, vinyl), wall paint, siding, shingle and front door colors all vary. Every room is reachable, every outside wall gets windows (never on the garage wall), and there's a front door and a back slider.
+- Generated rooms are furnished from their own walls: beds against a wall with no door, nightstands, dressers, closet doors, a TV and ceiling fan in the main bedroom; a desk, monitor and bookshelves in an office; a kitchen counter run with fridge, range and microwave, a sink under the window, dishwasher, uppers, and an island when there's room; a dining table with chairs and a chandelier; a living room with a TV wall, sofa, coffee table and armchair; baths with a tub or glass shower, vanity, mirror, toilet and exhaust fan; washer and dryer in the laundry; air handler, freezer and shelving in the utility room.
+- Code items in every generated house: GFCI receptacles along the kitchen counter about every 4 ft (210.8(A)(6), 210.52(C)(1)), a GFCI beside each bath vanity (210.8(A)(1), 210.52(D)), a GFCI and a 30 A dryer receptacle in the laundry (210.8(A)(10)), smoke alarms in each bedroom and the hallway (IRC R314.3), a light switch on the latch side of each room's door, and outlets along the walls as before.
+- The attic hatch is in the hallway; the crawl space hatch is in the utility room (or the hallway when there's no utility room). The attic, crawl space and roof are sized to each house.
+- Furniture keeps door swings, hatches and the path between doorways clear. If a room's furniture would still cut off a doorway or a switch, that room's furniture stops being solid so you can't get trapped.
+- Not yet seen in Unity: the furniture layout is worked out from the walls and checked in code only. Tell me about anything floating, overlapping or blocking a door.
+
 ## v0.5.9: graphics pass 1 (Dec 17, 2026)
 
 Picked by the person: upgrade the look in place first (same renderer), URP later.

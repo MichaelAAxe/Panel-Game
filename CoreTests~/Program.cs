@@ -867,7 +867,7 @@ static class Program
         var tb = Open(two); var td = NewDevice(two, "rec15tr");
         Put(two, tb.Line.Wire("H"), td.T("B1")); two.Land(tb.Load.Wire("H"), td.T("B1"));
         Put(two, tb.Line.Wire("N"), td.T("S1")); Put(two, tb.Load.Wire("N"), td.T("S2")); Put(two, GroundLead(tb), td.T("G"));
-        CloseUp(two);
+        CloseUp(two, PlateFor(tb, td));
         Check(Has(two, "one-per-screw"), "two blacks under one brass screw fails 110.3(B)");
         var gs = Levels.Scrambled(CodeEdition.NEC2026, sMid, Levels.Scenario.ReceptacleSwap);
         var gb = Open(gs); var gd = NewDevice(gs, "rec15tr");
@@ -875,14 +875,14 @@ static class Program
         Put(gs, gb.Load.Wire("H"), gd.T("B2")); Put(gs, gb.Load.Wire("N"), gd.T("S2"));
         gs.Unland(gb.Load.Wire("G")); gb.Load.Wire("G").Capped = true;
         Put(gs, GroundLead(gb), gd.T("G"));
-        CloseUp(gs);
+        CloseUp(gs, PlateFor(gb, gd));
         Check(Has(gs, "ground-splice") && !Has(gs, "device-ground"), "the outgoing cable's ground capped off by itself fails 250.148(B)");
         var nog = Levels.Scrambled(CodeEdition.NEC2026, sMid, Levels.Scenario.ReceptacleSwap);
         var nb = Open(nog); var nd = NewDevice(nog, "rec15tr");
         Put(nog, nb.Line.Wire("H"), nd.T("B1")); Put(nog, nb.Line.Wire("N"), nd.T("S1"));
         Put(nog, nb.Load.Wire("H"), nd.T("B2")); Put(nog, nb.Load.Wire("N"), nd.T("S2"));
         var lead = GroundLead(nb); nog.Unland(lead); lead.Capped = true;
-        CloseUp(nog);
+        CloseUp(nog, PlateFor(nb, nd));
         var gng = BoxCheck.Live(nog);
         Check(Has(nog, "device-ground") && BoxCheck.Face(gng, nb.New).hg < 5 && BoxCheck.NotWorking(nog, gng, true).Any(m => m.Contains("ground")),
             "no ground on the green screw: hot to ground reads nothing, and it fails 250.146");
@@ -890,7 +890,7 @@ static class Program
         var lb = Open(loose); var ld = NewDevice(loose, "rec15tr");
         loose.Land(lb.Line.Wire("H"), ld.T("B1"));
         Put(loose, lb.Line.Wire("N"), ld.T("S1")); Put(loose, lb.Load.Wire("H"), ld.T("B2")); Put(loose, lb.Load.Wire("N"), ld.T("S2")); Put(loose, GroundLead(lb), ld.T("G"));
-        CloseUp(loose);
+        CloseUp(loose, PlateFor(lb, ld));
         Check(Has(loose, "box-tight"), "a screw left loose fails 110.14");
 
         // ---- GFCIs ----
@@ -916,7 +916,7 @@ static class Program
         var plainBath = Levels.Scrambled(CodeEdition.NEC2026, sBath, Levels.Scenario.GfciSwap);
         var pbb = Open(plainBath); var pbd = NewDevice(plainBath, "rec15tr");
         Put(plainBath, pbb.Line.Wire("H"), pbd.T("B1")); Put(plainBath, pbb.Line.Wire("N"), pbd.T("S1")); Put(plainBath, GroundLead(pbb), pbd.T("G"));
-        CloseUp(plainBath);
+        CloseUp(plainBath, PlateFor(pbb, pbd));
         Check(Has(plainBath, "gfci-replacement") && Has(plainBath, "work-order"), "a plain receptacle where the work order wants a GFCI fails 406.12(D)(3)");
         var newGfci = BoxDevice.Create(Devices.Get("gfci15"), "n");
         Check(newGfci.Tripped, "a new GFCI comes out of the box tripped");
@@ -1156,6 +1156,7 @@ static class Program
         Truck();
         DeviceJobs();
         RoughIn();
+        GeneratedHouses();
 
         // ---- career ----
         var p = new Profile();
@@ -1196,4 +1197,73 @@ static class Program
         Console.WriteLine(failures == 0 ? "\nAll checks passed." : $"\n{failures} checks failed.");
         return failures == 0 ? 0 : 1;
     }
+
+    /// v0.6: a different customer's house each job, generated from a seed.
+    static void GeneratedHouses()
+    {
+        bool ok = true; string why = "";
+        var shapes = new System.Collections.Generic.HashSet<string>();
+        for (int seed = 1; seed <= 400 && ok; seed++)
+        {
+            var h = Houses.Generate(seed);
+            var rooms = h.Rooms.Where(r => r.Use != RoomUse.Garage).ToList();
+            void Fail(string m) { if (ok) { ok = false; why = $"seed {seed}: {m}"; } }
+            if (rooms.Count > Houses.MaxRooms) Fail($"{rooms.Count} rooms");
+            if (h.Rooms.Select(r => r.Name).Distinct().Count() != h.Rooms.Count) Fail("two rooms share a name");
+            foreach (var r in rooms)
+            {
+                if (r.W < 1.9 || r.D < 1.2) Fail($"{r.Name} is only {r.W:0.0} x {r.D:0.0} m");
+                if (r.X0 < h.X0 - 1e-6 || r.X1 > h.X1 + 1e-6 || r.Z0 < h.Z0 - 1e-6 || r.Z1 > h.Z1 + 1e-6) Fail($"{r.Name} sticks out of the house");
+                foreach (var q in rooms)
+                    if (q != r && Math.Min(r.X1, q.X1) - Math.Max(r.X0, q.X0) > 0.01 && Math.Min(r.Z1, q.Z1) - Math.Max(r.Z0, q.Z0) > 0.01) Fail($"{r.Name} overlaps {q.Name}");
+            }
+            double area = rooms.Sum(r => r.W * r.D), foot = (h.X1 - h.X0) * (h.Z1 - h.Z0);
+            if (Math.Abs(area - foot) > 0.05) Fail($"rooms cover {area:0.0} of {foot:0.0} m2");
+            foreach (RoomUse u in new[] { RoomUse.Kitchen, RoomUse.Laundry, RoomUse.Hall, RoomUse.Bath, RoomUse.Living, RoomUse.Bedroom })
+                if (!h.OfUse(u).Any()) Fail($"no {u}");
+            var laundry = h.OfUse(RoomUse.Laundry).First();
+            if (!(laundry.X0 < Houses.GarageDoorX - 0.5 && laundry.X1 > Houses.GarageDoorX + 0.5 && Math.Abs(laundry.Z1 - Houses.GarageZ) < 1e-6)) Fail("the garage door doesn't open into the laundry");
+            // every room reachable from the laundry through doors and cased openings
+            bool Joins(PlanOpening o, PlanRoom a)
+            {
+                if (o.ZWall) return (Math.Abs(a.Z0 - o.Line) < 1e-6 || Math.Abs(a.Z1 - o.Line) < 1e-6) && o.Center - o.Width / 2 >= a.X0 - 1e-6 && o.Center + o.Width / 2 <= a.X1 + 1e-6;
+                return (Math.Abs(a.X0 - o.Line) < 1e-6 || Math.Abs(a.X1 - o.Line) < 1e-6) && o.Center - o.Width / 2 >= a.Z0 - 1e-6 && o.Center + o.Width / 2 <= a.Z1 + 1e-6;
+            }
+            var seen = new System.Collections.Generic.HashSet<PlanRoom> { laundry };
+            var todo = new System.Collections.Generic.Queue<PlanRoom>(seen);
+            while (todo.Count > 0)
+            {
+                var a = todo.Dequeue();
+                foreach (var o in h.Openings.Where(o => o.Walk && Joins(o, a)))
+                    foreach (var b in rooms.Where(b => b != a && !seen.Contains(b) && Joins(o, b))) { seen.Add(b); todo.Enqueue(b); }
+            }
+            if (seen.Count != rooms.Count) Fail("can't walk to " + string.Join(", ", rooms.Where(r => !seen.Contains(r)).Select(r => r.Name)));
+            foreach (var o in h.Openings.Where(o => o.Kind == OpeningKind.Door && o.Into >= 0))
+                if (!Joins(o, h.Rooms[o.Into])) Fail("a door swings into a room it isn't in");
+            if (!h.Openings.Any(o => o.Kind == OpeningKind.FrontDoor)) Fail("no front door");
+            foreach (var w in h.Openings.Where(o => o.Kind == OpeningKind.Window))
+            {
+                if (w.ZWall && Math.Abs(w.Line - h.Z1) < 1e-6 && Math.Abs(w.Center) < Houses.GarageHalfW + w.Width / 2) Fail("a window in the garage wall");
+                foreach (var o in h.Openings.Where(o => o != w && o.ZWall == w.ZWall && Math.Abs(o.Line - w.Line) < 1e-6))
+                    if (Math.Abs(o.Center - w.Center) < (o.Width + w.Width) / 2 + 0.1) Fail("a window runs into another opening");
+            }
+            var hall = h.OfUse(RoomUse.Hall).First();
+            if (!hall.Contains(h.AtticHatchX - 0.75, h.AtticHatchZ - 0.3) || !hall.Contains(h.AtticHatchX + 0.75, h.AtticHatchZ + 0.3)) Fail("the attic hatch isn't in the hallway");
+            if (!rooms.Any(r => r.Contains(h.CrawlHatchX - 0.3, h.CrawlHatchZ - 0.4) && r.Contains(h.CrawlHatchX + 0.3, h.CrawlHatchZ + 0.4))) Fail("the crawl hatch isn't inside one room");
+            shapes.Add($"{h.X0:0.0}/{h.X1:0.0}/{h.Z0:0.0}/{rooms.Count(r => r.Use == RoomUse.Bedroom)}");
+        }
+        Check(ok, "400 generated houses: rooms fit the footprint without overlapping, every room is reachable, doors and windows sit right" + (ok ? "" : ": " + why));
+        Check(shapes.Count > 100, $"generated houses differ ({shapes.Count} different shapes in 400)");
+        var g1 = Houses.Generate(42); var g2 = Houses.Generate(42);
+        Check(g1.Rooms.Count == g2.Rooms.Count && g1.X0 == g2.X0 && g1.Customer == g2.Customer && g1.Openings.Count == g2.Openings.Count, "the same seed builds the same house");
+        int gen = 0, ranch = 0;
+        for (int sd = 1; sd <= 200; sd++)
+        {
+            var j = Levels.Scrambled(CodeEdition.NEC2026, sd);
+            if (j.HouseId.StartsWith("gen-")) gen++; else ranch++;
+            if (Houses.Get(j.HouseId).Customer != j.Customer) { gen = -999; break; }
+        }
+        Check(gen > 140 && ranch > 10, $"most jobs go to a generated house, now and then the rancher ({gen} generated, {ranch} rancher in 200)");
+    }
 }
+

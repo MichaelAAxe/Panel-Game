@@ -8,6 +8,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using PanelGame.Core;
 using UnityEngine;
 
 namespace PanelGame
@@ -35,6 +36,8 @@ namespace PanelGame
             public bool On = true;
             public string NoOutlets = "";   // sides that get no automatic outlets, like "N" behind the kitchen cabinets
             public bool Decora;
+            public RoomUse Use;
+            public FloorKind Floor;
             public readonly List<Light> Lights = new List<Light>();
             public readonly List<Material> Glow = new List<Material>();
             public float CX => (X0 + X1) / 2f;
@@ -54,7 +57,11 @@ namespace PanelGame
 
         const float HouseCeilY = FloorY + 2.44f;   // 8 ft ceilings
         const float WallT = 0.06f;                 // each room's wall skin; two rooms back to back make a 4.5 in wall
-        const float HX0 = -7f, HX1 = 12f, HZ0 = -14f, HZ1 = -4f;
+        // the house's footprint: x from HX0 to HX1, z from HZ0 to the garage's back wall at HZ1. Each house sets its own.
+        float HX0 = -7f, HX1 = 12f, HZ0 = -14f;
+        const float HZ1 = -4f;
+        HousePlan housePlan;
+        string builtHouseId;
         const int FirstHouseLayer = 8, AtticLayer = 19, CrawlLayer = 20;
         const int HouseLayers = ((1 << 21) - 1) & ~((1 << FirstHouseLayer) - 1);   // layers 8 to 20
         const int Kitchen = 3, Laundry = 2, Utility = 1, Hallway = 5;
@@ -77,11 +84,13 @@ namespace PanelGame
         void LayOutRancher()
         {
             rooms.Clear(); openings.Clear(); outletCounts.Clear(); wallDevices.Clear();
+            var rancherPlan = Houses.Rancher();
             void R(string name, float x0, float z0, float x1, float z1, Color paint, string noOutlets = "", bool decora = false)
             {
                 var r = new Room { Name = name, X0 = x0, Z0 = z0, X1 = x1, Z1 = z1, Index = rooms.Count, Layer = FirstHouseLayer + rooms.Count, NoOutlets = noOutlets, Decora = decora };
                 r.Paint = HMat("paint " + name, paint, 0f, 0.12f);
                 Surfaces.Dress(r.Paint, Surface.Paint, 1.2f, 0.8f);
+                r.Use = rancherPlan.Room(name)?.Use ?? RoomUse.Living;
                 rooms.Add(r);
             }
             R("Kid's bedroom", -7f, -7f, -3f, -4f, new Color(0.7f, 0.8f, 0.9f));            // 0
@@ -128,15 +137,59 @@ namespace PanelGame
             openings.Add(new Opening { ZWall = false, Line = 12f, Center = -5f, Width = 0.9f, Top = 2.05f, Kind = OKind.FrontDoor });
         }
 
+        /// <summary>A generated house: its rooms, doors and windows straight from the plan.</summary>
+        void LayOutPlan(HousePlan p)
+        {
+            rooms.Clear(); openings.Clear(); outletCounts.Clear(); wallDevices.Clear();
+            foreach (var pr in p.Rooms.Where(x => x.Use != RoomUse.Garage))
+            {
+                var r = new Room
+                {
+                    Name = pr.Name, X0 = (float)pr.X0, Z0 = (float)pr.Z0, X1 = (float)pr.X1, Z1 = (float)pr.Z1, Index = rooms.Count,
+                    Layer = FirstHouseLayer + rooms.Count, NoOutlets = pr.NoOutlets ?? "", Decora = pr.Decora, Use = pr.Use, Floor = pr.FloorKind,
+                };
+                r.Paint = HMat("paint " + pr.Name, new Color((float)pr.R, (float)pr.G, (float)pr.B), 0f, 0.12f);
+                Surfaces.Dress(r.Paint, Surface.Paint, 1.2f, 0.8f);
+                rooms.Add(r);
+            }
+            // plan room indices skip nothing before the garage (it's listed last), so Into maps straight across
+            foreach (var o in p.Openings)
+                openings.Add(new Opening
+                {
+                    ZWall = o.ZWall, Line = (float)o.Line, Center = (float)o.Center, Width = (float)o.Width, Bottom = (float)o.Bottom, Top = (float)o.Top,
+                    Into = o.Into, Hinge = o.Hinge,
+                    Kind = o.Kind switch { OpeningKind.Door => OKind.Door, OpeningKind.Cased => OKind.Cased, OpeningKind.Window => OKind.Window, OpeningKind.Slider => OKind.Slider, _ => OKind.FrontDoor },
+                });
+        }
+
+        /// <summary>Tears down the last customer's house (rooms, attic, crawl space, yard) and builds this job's.</summary>
+        void RebuildHouse(HousePlan p)
+        {
+            if (house != null) Destroy(house.gameObject);
+            house = null;
+            if (flashlight != null) Destroy(flashlight.gameObject);
+            flashlight = null;
+            boxWall = null; boxRoom = null; boxHidden.Clear();
+            foreach (var m in houseMats.Values) if (m != null) Destroy(m);
+            houseMats.Clear();
+            level = Level.Main;
+            BuildHouse(p);
+        }
+
         // ================= build =================
 
-        void BuildHouse()
+        void BuildHouse(HousePlan p)
         {
             if (house != null) return;
+            housePlan = p;
+            builtHouseId = p.Id;
+            HX0 = (float)p.X0; HX1 = (float)p.X1; HZ0 = (float)p.Z0;
+            AtticHatch = new Vector3((float)p.AtticHatchX, 0f, (float)p.AtticHatchZ);
+            CrawlHatch = new Vector3((float)p.CrawlHatchX, 0f, (float)p.CrawlHatchZ);
             house = new GameObject("House").transform;
             fans.Clear();
             foreach (var l in solids.Values) l.Clear();
-            LayOutRancher();
+            if (p.Generated) LayOutPlan(p); else LayOutRancher();
             MakeBelowRoots();
             ambSky = RenderSettings.ambientSkyColor; ambEquator = RenderSettings.ambientEquatorColor; ambGround = RenderSettings.ambientGroundColor;
             QualitySettings.pixelLightCount = Mathf.Max(QualitySettings.pixelLightCount, 6);
@@ -174,12 +227,12 @@ namespace PanelGame
                 r.T.SetParent(house, false);
                 float w = r.X1 - r.X0, d = r.Z1 - r.Z0;
                 // floors and ceilings get their own material so the planks and tiles are the right size in every room
-                var fm = new Material(floors[r.Index]) { mainTextureScale = new Vector2(w / 1.2f, d / 1.2f) };
+                var fm = new Material(p.Generated ? FloorFor(r.Floor) : floors[r.Index]) { mainTextureScale = new Vector2(w / 1.2f, d / 1.2f) };
                 HB(r, "Floor", new Vector3(r.CX, FloorY - 0.01f, r.CZ), new Vector3(w, 0.02f, d), fm);
                 HB(r, "Ceiling", new Vector3(r.CX, HouseCeilY + 0.006f, r.CZ), new Vector3(w, 0.012f, d), ceiling);
                 foreach (Side s in Enum.GetValues(typeof(Side))) BuildSide(r, s);
             }
-            BuildRoomContents();
+            if (p.Generated) FurnishGenerated(); else BuildRoomContents();
             BuildAttic();
             BuildCrawlSpace();
             BuildYard();
@@ -298,7 +351,7 @@ namespace PanelGame
                     HB(r, "Sash", WP(r, s, o.Center, y, 0.0f), WS(s, o.Width, 0.04f, 0.03f), trim);   // meeting rail
                     HB(r, "Mullion", WP(r, s, o.Center, y, 0.0f), WS(s, 0.025f, h, 0.025f), trim);
                     HB(r, "Stool", WP(r, s, o.Center, FloorY + o.Bottom - 0.01f, WallT + 0.02f), WS(s, o.Width + 0.18f, 0.025f, 0.1f), trim);
-                    if (r.Index == Kitchen || r.Index == 7) break;
+                    if (r.Use == RoomUse.Kitchen || r.Use == RoomUse.Bath) break;
                     // curtains on a rod
                     var fabric = HMat("curtain " + r.Name, Color.Lerp(r.Paint.color, new Color(0.35f, 0.3f, 0.28f), 0.45f), 0f, 0.1f, PanelArt.Noise, 8f);
                     float top = FloorY + o.Top + 0.15f, len = top - (FloorY + 0.03f);
@@ -573,6 +626,15 @@ namespace PanelGame
             houseMats[key] = m;
             return m;
         }
+
+        /// <summary>A floor for a generated room: oak, tile, carpet or sheet vinyl.</summary>
+        Material FloorFor(FloorKind k) => k switch
+        {
+            FloorKind.Oak => HMat("floor oak", new Color(0.78f, 0.6f, 0.42f), 0f, 0.5f, Planks, 0f),
+            FloorKind.Tile => HMat("floor tile", new Color(0.9f, 0.88f, 0.84f), 0f, 0.55f, Tile, 0f),
+            FloorKind.Vinyl => HMat("floor utility", new Color(0.62f, 0.62f, 0.6f), 0f, 0.35f, PanelArt.Noise, 0f),
+            _ => HMat("floor carpet " + Mathf.Abs(housePlan?.Seed % 3 ?? 0), new[] { new Color(0.55f, 0.6f, 0.66f), new Color(0.78f, 0.72f, 0.62f), new Color(0.55f, 0.55f, 0.55f) }[Mathf.Abs((housePlan?.Seed ?? 0) % 3)], 0f, 0.05f, Carpet, 0f),
+        };
 
         Material SkyGlass
         {

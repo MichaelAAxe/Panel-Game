@@ -11,19 +11,7 @@ namespace PanelGame
 
         void BuildRoomContents()
         {
-            wDark = HMat("walnut", new Color(0.33f, 0.21f, 0.13f), 0f, 0.45f, Planks, 1f);
-            wLight = HMat("maple", new Color(0.72f, 0.56f, 0.38f), 0f, 0.4f, Planks, 1f);
-            wWhite = HMat("white cabinet", new Color(0.93f, 0.93f, 0.9f), 0f, 0.5f);
-            fabricGray = HMat("fabric gray", new Color(0.45f, 0.46f, 0.48f), 0f, 0.08f, Carpet, 2f);
-            fabricBlue = HMat("fabric blue", new Color(0.22f, 0.32f, 0.5f), 0f, 0.08f, Carpet, 2f);
-            bedding = HMat("bedding", new Color(0.92f, 0.92f, 0.9f), 0f, 0.1f, Carpet, 2f);
-            black = HMat("black", new Color(0.05f, 0.05f, 0.05f), 0f, 0.5f);
-            steel = HMat("stainless", new Color(0.74f, 0.75f, 0.77f), 0.85f, 0.65f);
-            porcelain = HMat("porcelain", new Color(0.96f, 0.96f, 0.95f), 0f, 0.85f);
-            granite = HMat("quartz", new Color(0.86f, 0.85f, 0.82f), 0f, 0.75f, PanelArt.Noise, 2f);
-            brass = HMat("brass", new Color(0.75f, 0.62f, 0.35f), 0.9f, 0.6f);
-            glassDark = HMat("tv glass", new Color(0.03f, 0.03f, 0.04f), 0.2f, 0.92f);
-            rugMat = HMat("rug", new Color(0.55f, 0.35f, 0.3f), 0f, 0.05f, Carpet, 3f);
+            FurnitureMats();
 
             KidsBedroom(rooms[0]);
             UtilityRoom(rooms[1]);

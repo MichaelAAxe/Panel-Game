@@ -414,10 +414,10 @@ namespace PanelGame.Core
                     .Where(x => x.ToString() != avoid).ToList();
                 sc = pool[rng.Next(pool.Count)];
             }
-            var plan = Houses.Get(Houses.Ids[rng.Next(Houses.Ids.Length)]);
+            var plan = Houses.Get(Houses.PickId(rng));   // a different customer's house each job (the rancher now and then)
             // kitchens are often wired as one shared-neutral (multi-wire) circuit on a 2-pole breaker
             bool shared = sc == Scenario.SharedNeutral || (!IsRepair(sc) && rng.NextDouble() < 0.25);
-            var job = new Job { Panel = ScrambledPanel(rng, plan, shared), Scenario = sc.ToString(), HouseId = plan.Id };
+            var job = new Job { Panel = ScrambledPanel(rng, plan, shared), Scenario = sc.ToString(), HouseId = plan.Id, Customer = plan.Customer };
             if (IsRepair(sc))
             {
                 SetUpServiceCall(job, sc, rng, edition, plan);
@@ -705,7 +705,7 @@ namespace PanelGame.Core
                 }
                 case Scenario.DimmerSwap:
                 {
-                    var rooms = new[] { "Kid's bedroom", "Main bedroom", "Office", "Dining room" };
+                    var rooms = plan.Rooms.Where(r => r.Use == RoomUse.Bedroom || r.Use == RoomUse.Office || r.Use == RoomUse.Dining).Select(r => r.Name).ToArray();
                     var c = Pick(x => x.LightRooms.Any(r => rooms.Contains(r))) ?? Pick(x => x.LightRooms.Count > 0);
                     string room = c.LightRooms.Where(r => rooms.Contains(r)).DefaultIfEmpty(c.LightRooms[0]).OrderBy(_ => rng.Next()).First();
                     BoxSetups.SwitchBox(job, rng, p.Circuits.IndexOf(c), room, c.Awg, 60);

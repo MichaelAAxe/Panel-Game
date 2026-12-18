@@ -267,7 +267,7 @@ namespace PanelGame
             GUI.Label(new Rect(r.x + 6, r.y - 1, r.width, r.height), $"Energy {f.Energy:0}%", small);
             GUILayout.Label("In hand: " + (heldItem != null ? heldItem.Name : held != null ? $"the {Describe(held)}" : "nothing"), heldItem != null || held != null ? good : small);
             GUILayout.Label(powered ? "Main: ON (panel live)" : "Main: OFF", powered ? danger : good);
-            GUILayout.Label("You're in: " + WhereAmI(), small);
+            GUILayout.Label("You're in: " + WhereAmI() + "   (" + job.Customer + "' house)", small);
             GUILayout.EndArea();
 
             // top right: what's left before you get paid

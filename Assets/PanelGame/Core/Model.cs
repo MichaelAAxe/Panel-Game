@@ -319,6 +319,8 @@ namespace PanelGame.Core
         public HouseCircuit FaultCircuit; // the circuit that shows the symptoms
         public string FaultFix = "";      // what the fix was, for the payday screen
         public string HouseId = "rancher";
+        /// <summary>Who the house belongs to, for the work order ("the Okafors").</summary>
+        public string Customer = "the Dawsons";
         public readonly List<List<Load>> DayPhases = new List<List<Load>>(); // cumulative loads through a simulated day
         // ---- device work (v0.4) ----
         /// <summary>The box you work in on a device job or a device service call (null on panel work).</summary>

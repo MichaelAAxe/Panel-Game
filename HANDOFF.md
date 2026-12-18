@@ -3,11 +3,12 @@
 A note for whoever picks this project up next (a new collaborator, or a new Claude project). Read this, then
 [README.md](README.md) for how to play and [CHANGELOG.md](CHANGELOG.md) for what each build added.
 
-Last updated with v0.5.9 (Dec 17, 2026).
+Last updated with v0.6 (Dec 18, 2026).
 
 ## Status
 
-- Latest build: **v0.5.9**, graphics pass 1 (person chose 'upgrade in place first', URP maybe later): procedural PBR surfaces with normal maps in Runtime/Surfaces.cs, real-size box UVs (Surfaces.WorldMeters + WorldUV, hooked in GameController.Box), higher quality settings, reflection probes. Next graphics ideas: bevelled/rounded lumber and box edges, better models for the van, devices and tools, post-processing once on URP.
+- Latest build: **v0.6**, a different house and customer each job: Core/Houses.cs Generate(seed) makes a ranch floor plan (rooms, doors, windows, colors, customer); Houses.PickId picks rancher (15%) or gen-N per job; Runtime/House.cs LayOutPlan + RebuildHouse (NewJob rebuilds when job.HouseId changes); Runtime/HouseFurnish.cs furnishes generated rooms from their walls (FSpot/FRun placement, door clearances, KeepPassable grid check). CoreTests~ GeneratedHouses() checks 400 seeds.
+- v0.5.9: graphics pass 1 (person chose 'upgrade in place first', URP maybe later): procedural PBR surfaces with normal maps in Runtime/Surfaces.cs, real-size box UVs (Surfaces.WorldMeters + WorldUV, hooked in GameController.Box), higher quality settings, reflection probes. Next graphics ideas: bevelled/rounded lumber and box edges, better models for the van, devices and tools, post-processing once on URP.
 - v0.5.8 (rough-in: no room cap on materials, return to truck always allowed; the person's rules).
 - v0.5.7 (fix: blank van screen on rough-in jobs; Catalog.Cable(id) throws for non-cable ids, use Catalog.IsCable first).
 - v0.5.6 (rough-in: carry in several coils/stacks/cartons of one material; Units/Carried in RoughWork.cs).
