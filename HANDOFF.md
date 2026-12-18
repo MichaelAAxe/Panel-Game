@@ -3,11 +3,12 @@
 A note for whoever picks this project up next (a new collaborator, or a new Claude project). Read this, then
 [README.md](README.md) for how to play and [CHANGELOG.md](CHANGELOG.md) for what each build added.
 
-Last updated with v0.5.7 (Dec 17, 2026).
+Last updated with v0.5.8 (Dec 17, 2026).
 
 ## Status
 
-- Latest build: **v0.5.7** (fix: blank van screen on rough-in jobs; Catalog.Cable(id) throws for non-cable ids, use Catalog.IsCable first).
+- Latest build: **v0.5.8** (rough-in: no room cap on materials, return to truck always allowed; the person's rules).
+- v0.5.7 (fix: blank van screen on rough-in jobs; Catalog.Cable(id) throws for non-cable ids, use Catalog.IsCable first).
 - v0.5.6 (rough-in: carry in several coils/stacks/cartons of one material; Units/Carried in RoughWork.cs).
 - v0.5.5 (cable corners are drawn as arcs, BuildPull in RoughWork.cs).
 - v0.5.4 (fix: second hammer hit on a staple was refused).

@@ -2,6 +2,11 @@
 
 Each tested build gets a version number. It shows in the game (bottom right while walking, and at the top of "How to play"), and the commit on GitHub starts with it.
 
+## v0.5.8: no room limit, send it back anytime (Dec 17, 2026)
+
+- Rough-in: no limit on how much you carry into the bonus room. The only limit is what's on your van. Everything is laid out in rows across the floor, a row further in as each one fills.
+- Every coil, stack and carton in the room can go back to the truck at any time, even after you've pulled, nailed up or stapled from it (what's already in the walls stays there). There's also a "Send it all back to the truck" button.
+
 ## v0.5.7: van screen fix (Dec 17, 2026)
 
 - Fix: on a rough-in job the van's "On the truck" tab came up blank. v0.5.6 looked up every item as if it might be a cable, and the cable lookup throws on a box or a carton. Now it checks what the item is first.
