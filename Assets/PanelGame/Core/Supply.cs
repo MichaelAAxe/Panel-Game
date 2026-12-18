@@ -104,9 +104,9 @@ namespace PanelGame.Core
                 bool pack = d.Id == "rec15tr";
                 list.Add(new StockDef
                 {
-                    Id = d.Id, Name = d.Name, Group = d.Kind == DeviceKind.Disconnect ? "Disconnects" : d.Kind == DeviceKind.Transformer ? "Doorbells and low voltage" : d.WeatherResistant ? "Outdoor" : d.IsSwitch ? "Switches and dimmers" : "Receptacles",
+                    Id = d.Id, Name = d.Name, Group = d.Kind == DeviceKind.Disconnect ? "Disconnects" : d.Kind == DeviceKind.Transformer ? "Doorbells and low voltage" : d.Kind == DeviceKind.TransferSwitch ? "Generators and transfer switches" : d.WeatherResistant ? "Outdoor" : d.IsSwitch ? "Switches and dimmers" : "Receptacles",
                     Kind = StockKind.Device, PackQty = pack ? 10 : 1, PackPrice = Math.Round(d.Price * (pack ? 10 : 1), 2), PackName = pack ? "contractor 10-pack" : "each",
-                    PackBulk = d.Kind == DeviceKind.Disconnect ? 3 : pack ? 2 : 0.3,
+                    PackBulk = d.HasLugs ? 3 : pack ? 2 : 0.3,
                     UsedFor = DeviceUse(d),
                 });
             }
@@ -171,6 +171,8 @@ namespace PanelGame.Core
             "dfr20" => "Laundry and kitchen replacements: AFCI and GFCI in one",
             "rocker" => "Plain on/off for lights",
             "dimmer" => "Dimming LED and incandescent lights",
+            "ats50" => "Standby generators up to 50 A output (about 10 kW)",
+            "ats100" => "Standby generators up to 100 A output",
             "bell16-10" => "Plain doorbell chimes: 16 V",
             "bell16-30" => "Video doorbells (and chimes): 16 V at 30 VA",
             "xfmr24-40" => "Furnaces and thermostats: 24 V is too much for a 16 V chime",

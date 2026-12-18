@@ -10,7 +10,7 @@ using System.Linq;
 
 namespace PanelGame.Core
 {
-    public enum DeviceKind { Receptacle, Gfci, AfciReceptacle, Switch, Dimmer, Disconnect, Transformer }
+    public enum DeviceKind { Receptacle, Gfci, AfciReceptacle, Switch, Dimmer, Disconnect, Transformer, TransferSwitch }
 
     /// <summary>Where the box sits on its circuit.</summary>
     public enum BoxPlace
@@ -30,7 +30,7 @@ namespace PanelGame.Core
     }
 
     /// <summary>Where a cable in the box goes: back toward the panel, on to more outlets, up to the light, or to the appliance.</summary>
-    public enum CableRole { Line, Load, Light, Whip, Lead, Bell }
+    public enum CableRole { Line, Load, Light, Whip, Lead, Bell, Gen }
 
     public sealed class DeviceDef
     {
@@ -53,7 +53,9 @@ namespace PanelGame.Core
         public double SecVolts, VA;
         /// <summary>Mounted on the wall or a box and wired in place (a disconnect, a doorbell transformer): its terminals
         /// are reached where it hangs, it never gets pulled out of a box on its wires.</summary>
-        public bool WallMounted => Kind == DeviceKind.Disconnect || Kind == DeviceKind.Transformer;
+        public bool WallMounted => Kind == DeviceKind.Disconnect || Kind == DeviceKind.Transformer || Kind == DeviceKind.TransferSwitch;
+        /// <summary>Box lugs torqued to a label value, one conductor each, a ground bar, a cover (a disconnect, a transfer switch).</summary>
+        public bool HasLugs => Kind == DeviceKind.Disconnect || Kind == DeviceKind.TransferSwitch;
         /// <summary>Comes in the customer's colors (receptacles, switches, dimmers).</summary>
         public bool Colorable => !WallMounted;
 
@@ -94,6 +96,9 @@ namespace PanelGame.Core
             // v0.8: doorbell transformers (Class 2, they mount through a junction box knockout), and the 24 V furnace kind
             T("bell16-10", "Doorbell transformer, 16 V 10 VA (Class 2, mounts on a junction box)", "16 V 10 VA doorbell transformer", 16, 10, 14.50),
             T("bell16-30", "Doorbell transformer, 16 V 30 VA (Class 2, for video doorbells)", "16 V 30 VA doorbell transformer", 16, 30, 22.90),
+            // v0.9: automatic transfer switches for standby generators (outdoor, non-service rated, solid neutral)
+            D("ats50", "50 A automatic transfer switch (NEMA 3R, 2-pole, solid neutral, non-service rated)", "50 A transfer switch", DeviceKind.TransferSwitch, 50, true, false, 389.00),
+            D("ats100", "100 A automatic transfer switch (NEMA 3R, 2-pole, solid neutral, non-service rated)", "100 A transfer switch", DeviceKind.TransferSwitch, 100, true, false, 529.00),
             T("xfmr24-40", "Control transformer, 24 V 40 VA (Class 2, for furnaces and thermostats)", "24 V 40 VA control transformer", 24, 40, 19.50),
         };
 
@@ -180,6 +185,8 @@ namespace PanelGame.Core
         public readonly int[] Fuses = new int[2];
         /// <summary>A doorbell transformer's 120 V leads (black, white, green), spliced to the circuit in the box.</summary>
         public BoxCable Leads;
+        /// <summary>A transfer switch is on the generator side (set by the solver from what it sees).</summary>
+        public bool OnGen;
         /// <summary>Its screws' wires and its leads that are spliced to something.</summary>
         public IEnumerable<Conductor> AllWires => Wires.Concat(Leads != null ? Leads.Wires.Where(w => w.LandedOn != null) : Enumerable.Empty<Conductor>());
 
@@ -226,6 +233,16 @@ namespace PanelGame.Core
                     Add("T2", TerminalKind.DeviceHot, "LOAD lug T2");
                     Add("GB", TerminalKind.DeviceGround, "ground bar", 3);
                     break;
+                case DeviceKind.TransferSwitch:
+                    Add("N1", TerminalKind.DeviceHot, "UTILITY lug N1");
+                    Add("N2", TerminalKind.DeviceHot, "UTILITY lug N2");
+                    Add("E1", TerminalKind.DeviceHot, "GENERATOR lug E1");
+                    Add("E2", TerminalKind.DeviceHot, "GENERATOR lug E2");
+                    Add("T1", TerminalKind.DeviceHot, "LOAD lug T1");
+                    Add("T2", TerminalKind.DeviceHot, "LOAD lug T2");
+                    Add("NB", TerminalKind.DeviceNeutral, "neutral bar", 3);
+                    Add("GB", TerminalKind.DeviceGround, "ground bar", 3);
+                    break;
                 case DeviceKind.Transformer:
                     Add("S1", TerminalKind.LowVolt, "low-voltage screw 1");
                     Add("S2", TerminalKind.LowVolt, "low-voltage screw 2");
@@ -243,6 +260,7 @@ namespace PanelGame.Core
             DeviceKind.Dimmer => "dimmer",
             DeviceKind.Disconnect => "disconnect",
             DeviceKind.Transformer => "transformer",
+            DeviceKind.TransferSwitch => "transfer switch",
             _ => "receptacle",
         };
     }
@@ -258,7 +276,7 @@ namespace PanelGame.Core
         public readonly List<Conductor> Wires = new List<Conductor>();
 
         public Conductor Wire(string which) => Wires.FirstOrDefault(w => DeviceBox.Which(w) == which);
-        public string What => Whip ? $"{Awg} AWG THHN in a flex whip" : $"{Awg}/2 NM cable";
+        public string What => Whip ? $"{Awg} AWG THHN in a flex whip" : Role == CableRole.Bell ? "18/2 bell wire" : $"{Awg}/{(Wires.Count >= 4 ? 3 : 2)} NM cable";
     }
 
     /// <summary>The box you work in, what's in it, and how far along the job is.</summary>
@@ -293,7 +311,13 @@ namespace PanelGame.Core
         /// <summary>The work order asks for a fusible disconnect.</summary>
         public bool WantFused;
         /// <summary>What the disconnect feeds, for messages: "water heater" or "condenser".</summary>
-        public string Appliance => Site == "ac" ? "condenser" : "water heater";
+        public string Appliance => Site == "ac" ? "condenser" : Site == "gen" ? "essential-loads panel" : "water heater";
+        /// <summary>Standby generator jobs: its size, the breaker on its output, and its switch in AUTO (it starts when the
+        /// transfer switch loses the utility).</summary>
+        public double GenKw;
+        public int GenBreaker;
+        public bool GenAuto = true;
+        public BoxCable GenCable => Cables.FirstOrDefault(c => c.Role == CableRole.Gen);
         public bool? WantDecora;
         /// <summary>Doorbell jobs: the customer put in a video doorbell (it needs 16 V at 30 VA), and you're pressing the button right now.</summary>
         public bool VideoDoorbell, BellPressed;
@@ -439,6 +463,14 @@ namespace PanelGame.Core
                 return null;
             }
             if (Place == BoxPlace.Doorbell) return "This job is the doorbell transformer.";
+            if (def.Kind == DeviceKind.TransferSwitch || Site == "gen")
+            {
+                if (Site != "gen") return "A transfer switch is for a generator hookup.";
+                if (def.Kind != DeviceKind.TransferSwitch) return "This job is the generator's transfer switch.";
+                if (PlateOn) return "Take the junction box's cover off first.";
+                if (Splices.Count > 0) return "Take the wires out of the old wire nuts first, so they're free to land in the transfer switch.";
+                return null;
+            }
             if (def.Kind == DeviceKind.Disconnect)
             {
                 if (Place != BoxPlace.Disconnect) return "A disconnect doesn't go in a wall box.";
@@ -696,6 +728,36 @@ namespace PanelGame.Core
             return box;
         }
 
+        /// <summary>A cable with two hots and a neutral: black, red, white and bare (6/3 or 4/3 NM).</summary>
+        public static BoxCable Cable3(string id, CableRole role, int awg, double meters)
+        {
+            var c = new BoxCable { Id = id, Role = role, Awg = awg, Meters = meters };
+            c.Wires.Add(new Conductor { Id = id + ".H", Color = "black", Role = ConductorRole.Hot });
+            c.Wires.Add(new Conductor { Id = id + ".H2", Color = "red", Role = ConductorRole.Hot });
+            c.Wires.Add(new Conductor { Id = id + ".N", Color = "white", Role = ConductorRole.Neutral });
+            c.Wires.Add(new Conductor { Id = id + ".G", Color = "bare", Role = ConductorRole.Ground });
+            return c;
+        }
+
+        /// <summary>The generator hookup: the essential-loads panel's feeder from the main panel spliced straight through a
+        /// weatherproof junction box on the garage wall, and the new generator's feeder capped off in the same box.</summary>
+        public static DeviceBox GenJBox(Job job, Random rng, int circuit, double kw, int breaker, int awg)
+        {
+            var box = new DeviceBox
+            {
+                Room = "Outside", Circuit = circuit, Place = BoxPlace.Disconnect, Want = DeviceKind.TransferSwitch, OldPlate = "cover", OldPlateColor = "",
+                Site = "gen", Outdoor = true, Wet = true, GenKw = kw, GenBreaker = breaker,
+            };
+            job.Box = box;
+            var line = Cable3("a", CableRole.Line, awg, 4 + rng.Next(4));
+            var load = Cable3("b", CableRole.Load, awg, 3 + rng.Next(4));
+            var gen = Cable3("c", CableRole.Gen, awg, 2 + rng.Next(2));
+            box.Cables.Add(line); box.Cables.Add(load); box.Cables.Add(gen);
+            foreach (var w in new[] { "H", "H2", "N", "G" }) box.Splice(job, false, line.Wire(w), load.Wire(w));
+            foreach (var w in gen.Wires) w.Capped = true;
+            return box;
+        }
+
         /// <summary>The receptacle on the outside wall: an old indoor-grade GFCI that quit, under a cracked flat cover.</summary>
         public static DeviceBox OutdoorGfci(Job job, Random rng, int circuit, int awg)
         {
@@ -763,6 +825,13 @@ namespace PanelGame.Core
         /// <summary>Volts across the doorbell chime's coil (TRANS to FRONT).</summary>
         public static double ChimeVolts(Grid g) => g.Volts(Grid.BellTrans, Grid.BellFront);
 
+        /// <summary>The house with the transfer switch's utility breaker OFF: a power outage, as the transfer switch sees it.</summary>
+        public static Grid Outage(Job job)
+        {
+            var slot = job.Panel.Circuits[job.Box.Circuit].Slot;
+            return Grid.Build(job, new PowerState { BreakerOn = s => s != slot });
+        }
+
         /// <summary>The house live with someone holding the doorbell button.</summary>
         public static Grid Pressed(Job job)
         {
@@ -816,6 +885,18 @@ namespace PanelGame.Core
                     double v = Downstream(g, job);
                     if (!d.On) list.Add("Turn the disconnect's handle ON.");
                     else if (v < 216) list.Add($"The {box.Appliance} gets {v:0} V instead of 240 V.");
+                    break;
+                }
+                case DeviceKind.TransferSwitch:
+                {
+                    double v = Downstream(g, job);
+                    if (v < 216) list.Add($"The essential-loads panel gets {v:0} V from the utility instead of 240 V.");
+                    else
+                    {
+                        double vg = Downstream(Outage(job), job);
+                        if (!box.GenAuto) list.Add("Put the generator's switch in AUTO, so it starts when the power goes out.");
+                        else if (vg < 216) list.Add($"With the transfer switch's utility breaker OFF, the generator doesn't pick up the loads ({vg:0} V at the essential-loads panel).");
+                    }
                     break;
                 }
                 case DeviceKind.Transformer:
@@ -945,8 +1026,8 @@ namespace PanelGame.Core
                 Check = j =>
                 {
                     var d = j.Box.Current;
-                    if (d == null || d.Def.Kind != DeviceKind.Disconnect) return None;
-                    return j.Box.PlateOn ? None : new[] { "The disconnect's cover is open: its live lugs are exposed." };
+                    if (d == null || !d.Def.HasLugs) return None;
+                    return j.Box.PlateOn ? None : new[] { $"The {BoxDevice.Noun(d.Def)}'s cover is open: its live lugs are exposed." };
                 },
             },
             new Rule
@@ -995,6 +1076,34 @@ namespace PanelGame.Core
                     string cover = b.NewPlateId != null ? PanelGame.Core.Devices.BaseOf(b.NewPlateId) : "old flat";
                     return cover == "cover-inuse" ? None
                         : new[] { "Out in the weather, a 15 or 20 A receptacle needs an extra-duty in-use (bubble) cover that stays weatherproof with a cord plugged in. A flat flip-lid cover is only for damp locations." };
+                },
+            },
+            new Rule
+            {
+                Id = "ats-terminals", Title = "Transfer switch: utility, generator and load on the right lugs", Sections = Both("702.5, 110.3(B)"),
+                Check = j =>
+                {
+                    var b = j.Box; var d = b.New;
+                    if (d == null || d.Def.Kind != DeviceKind.TransferSwitch) return None;
+                    var o = new List<string>();
+                    bool On(BoxCable c, string a, string z) => c != null && (Connected(b, c.Wire("H"), d.T(a)) && Connected(b, c.Wire("H2"), d.T(z)) || Connected(b, c.Wire("H"), d.T(z)) && Connected(b, c.Wire("H2"), d.T(a)));
+                    if (!On(b.Line, "N1", "N2")) o.Add("The feed from the main panel isn't on the UTILITY lugs (N1, N2).");
+                    if (!On(b.GenCable, "E1", "E2")) o.Add("The generator's feeder isn't on the GENERATOR lugs (E1, E2). Wired backwards, the generator can backfeed the utility side.");
+                    if (!On(b.Load, "T1", "T2")) o.Add("The essential-loads panel isn't on the LOAD lugs (T1, T2).");
+                    foreach (var c in new[] { b.Line, b.GenCable, b.Load })
+                        if (c != null && !Connected(b, c.Wire("N"), d.T("NB"))) o.Add($"The {c.What}'s white neutral isn't on the transfer switch's neutral bar.");
+                    return o;
+                },
+            },
+            new Rule
+            {
+                Id = "ats-rating", Title = "Transfer switch rated for the generator", Sections = Both("110.3(B), 702.5"),
+                Check = j =>
+                {
+                    var b = j.Box; var d = b.New;
+                    return d != null && d.Def.Kind == DeviceKind.TransferSwitch && d.Def.Amps < b.GenBreaker
+                        ? new[] { $"The {d.Def.Short} is smaller than the generator's {b.GenBreaker} A output breaker." }
+                        : None;
                 },
             },
             new Rule
@@ -1052,8 +1161,8 @@ namespace PanelGame.Core
                         var d = j.Box.DeviceOf(t);
                         if (d != null && d.Old) continue;   // the old device is coming out
                         if (t.PushIn) msgs.Add($"A wire is pushed into the back-stab hole at the {t.Label}. Land it under the screw.");
-                        else if (d?.Def.Kind == DeviceKind.Disconnect && !t.Torqued)
-                            msgs.Add($"The {t.Label} wasn't torqued to the value on the disconnect's label.");
+                        else if (d != null && d.Def.HasLugs && !t.Torqued)
+                            msgs.Add($"The {t.Label} wasn't torqued to the value on the {BoxDevice.Noun(d.Def)}'s label.");
                         else if (!t.Tight) msgs.Add($"The {t.Label} is loose.");
                     }
                     return msgs;
@@ -1087,12 +1196,15 @@ namespace PanelGame.Core
                     }
                     var g = Grid.Build(j, new PowerState { MainOn = false });
                     double r = g.Ohms(Grid.FaceNodes(d).g, Grid.GroundBar);
-                    if (d.Def.Kind == DeviceKind.Disconnect)
+                    if (d.Def.HasLugs)
                     {
                         var msgs = new List<string>();
-                        if (r > 2) msgs.Add("The disconnect's metal can isn't bonded: land the circuit's bare ground on its ground bar.");
+                        string what = BoxDevice.Noun(d.Def);
+                        if (r > 2) msgs.Add($"The {what}'s metal can isn't bonded: land the circuit's bare ground on its ground bar.");
                         var whipG = j.Box.Load?.Wire("G");
-                        if (whipG != null && !Connected(j.Box, whipG, d.T("GB"))) msgs.Add($"The whip's green ground isn't on the disconnect's ground bar, so the {j.Box.Appliance} isn't grounded.");
+                        if (whipG != null && !Connected(j.Box, whipG, d.T("GB"))) msgs.Add($"The {(j.Box.Load.Whip ? "whip's green" : "load cable's bare")} ground isn't on the {what}'s ground bar, so the {j.Box.Appliance} isn't grounded.");
+                        var genG = j.Box.GenCable?.Wire("G");
+                        if (genG != null && !Connected(j.Box, genG, d.T("GB"))) msgs.Add("The generator feeder's bare ground isn't on the ground bar, so the generator's frame isn't grounded.");
                         return msgs;
                     }
                     return r > 2 ? new[] { $"The {d.Name}'s green screw isn't connected to the equipment ground." } : None;

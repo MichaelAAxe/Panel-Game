@@ -629,6 +629,30 @@ static class Program
         return j;
     }
 
+    /// The generator hookup: the junction box's splices off, a transfer switch hung in its place, utility on N1/N2,
+    /// generator on E1/E2, load on T1/T2, the three neutrals on the bar, the grounds on the ground bar, all torqued.
+    static Job SolveGen(int seed, CodeEdition e = CodeEdition.NEC2026, string ats = null, bool swapped = false, bool genNeutral = true)
+    {
+        var j = Levels.Scrambled(e, seed, Levels.Scenario.Generator);
+        var b = j.Box;
+        b.PlateOn = false;
+        foreach (var w in b.Wires.ToList()) { j.Unland(w); w.Capped = false; }
+        var d = NewDevice(j, ats ?? (b.GenBreaker > 50 ? "ats100" : "ats50"));
+        d.InBox = true;
+        var util = swapped ? b.GenCable : b.Line;
+        var gen = swapped ? b.Line : b.GenCable;
+        Put(j, util.Wire("H"), d.T("N1"), true); Put(j, util.Wire("H2"), d.T("N2"), true);
+        Put(j, gen.Wire("H"), d.T("E1"), true); Put(j, gen.Wire("H2"), d.T("E2"), true);
+        Put(j, b.Load.Wire("H"), d.T("T1"), true); Put(j, b.Load.Wire("H2"), d.T("T2"), true);
+        foreach (var c in new[] { b.Line, b.GenCable, b.Load })
+        {
+            if (c != b.GenCable || genNeutral) Put(j, c.Wire("N"), d.T("NB"), true); else c.Wire("N").Capped = true;
+            Put(j, c.Wire("G"), d.T("GB"), true);
+        }
+        b.PlateOn = true;
+        return j;
+    }
+
     /// Moves every back-stabbed wire under its screw and tightens it.
     static void FixBackstab(Job j)
     {
@@ -916,6 +940,7 @@ static class Program
                     Levels.Scenario.AcDisconnect => SolveAc(seed, ed),
                     Levels.Scenario.OutdoorReceptacle => SolveOutdoor(seed, ed),
                     Levels.Scenario.Doorbell => SolveDoorbell(seed, ed),
+                    Levels.Scenario.Generator => SolveGen(seed, ed),
                     _ => SolveDisconnect(seed, ed),
                 };
                 var report = Inspector.Inspect(j, ed);
@@ -1110,6 +1135,28 @@ static class Program
             "the bell wire on the transformer's screws can be worked with the box's cover on");
         Check(bjb.Box.WhyCantRemoveOld() != null && bjb.Box.WhyCantPlaceNew(Devices.Get("bell16-30")) != null, "the old transformer stays until its wires are off, and the new one waits for it");
         Check(SupplyHouse.Get("bell16-30") != null && SupplyHouse.Get("bell16-30~iv") == null && Devices.Get("bell16-10~bk") == null, "the supply house sells doorbell transformers (no colors)");
+
+        // ---- standby generator (v0.9) ----
+        int sBig = SeedOf(Levels.Scenario.Generator, x => x.Box.GenBreaker == 60);
+        var gj = SolveGen(sBig);
+        var outG = BoxCheck.Outage(gj);
+        double util = BoxCheck.Downstream(BoxCheck.Live(gj), gj), gen = BoxCheck.Downstream(outG, gj);
+        int gk = gj.Box.Circuit;
+        double back = Math.Abs(outG.V(Grid.BoxNode(gj.Box.Line.Wire("H"))));
+        Check(Passes(gj) && util > 225 && gen > 220 && gj.Box.New.OnGen && back < 1, $"transfer switch: the loads run on the utility ({util:0} V), and on the generator with the utility breaker off ({gen:0} V), with nothing fed back up the utility side");
+        Check(outG.Volts(Grid.FarEnd(gk, "H"), Grid.FarEnd(gk, "N")) > 110 && outG.Volts(Grid.FarEnd(gk, "H2"), Grid.FarEnd(gk, "N")) > 110, "on the generator, the 120 V loads get 120 V (neutral through the transfer switch's solid neutral)");
+        Check(Has(SolveGen(sBig, ats: "ats50"), "ats-rating"), "a 50 A transfer switch on a 60 A generator is written up");
+        var sw = SolveGen(sBig, swapped: true);
+        Check(Has(sw, "ats-terminals") && !Works(sw), "generator and utility swapped: written up, and the loads don't transfer");
+        var gnn = SolveGen(sBig, genNeutral: false);
+        Check(Has(gnn, "ats-terminals"), "the generator's neutral left off the neutral bar is written up");
+        var gjb = Levels.Scrambled(CodeEdition.NEC2026, sBig, Levels.Scenario.Generator);
+        gjb.Box.PlateOn = false;
+        Check(gjb.Box.WhyCantPlaceNew(Devices.Get("ats100")) != null && gjb.Box.WhyCantPlaceNew(Devices.Get("disc60")) != null, "the transfer switch waits for the splices to come apart, and a plain disconnect is refused");
+        Check(BoxCheck.Downstream(BoxCheck.Live(gjb), gjb) > 225 && BoxCheck.Downstream(BoxCheck.Outage(gjb), gjb) < 1, "before the job, the essential loads run on the utility and go dark in an outage");
+        gj.Box.GenAuto = false;
+        Check(!Works(gj), "generator switch OFF: no transfer, and the job isn't done");
+        gj.Box.GenAuto = true;
 
         // ---- splices ----
         var job2 = Levels.Scrambled(CodeEdition.NEC2026, sMid, Levels.Scenario.ReceptacleSwap);

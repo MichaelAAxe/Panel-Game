@@ -2,6 +2,19 @@
 
 Each tested build gets a version number. It shows in the game (bottom right while walking, and at the top of "How to play"), and the commit on GitHub starts with it.
 
+## v0.9: standby generators (Dec 18, 2026)
+
+Asked for by the person: whole-home generators as job scopes.
+- New device job: "Hook up a standby generator". A 10 kW or 14 kW generator sits on its pad by the garage's big door, its 6/3 or 4/3 feeder pulled to a weatherproof junction box on the garage wall and capped. The same box splices the essential-loads panel (furnace, fridge, well pump) straight through to a 50 or 60 A 2-pole breaker in the main panel.
+- Replace the junction box with an outdoor automatic transfer switch: the main panel's feed on UTILITY (N1, N2), the generator on GENERATOR (E1, E2), the essential-loads panel on LOAD (T1, T2), the three neutrals on its neutral bar (solid neutral), the grounds on its ground bar, every lug torqued.
+- Real electricity: the generator is two 120 V windings with its neutral carried through the transfer switch to the service bond. When the transfer switch sees less than about 180 V on UTILITY and the generator's switch is in AUTO, the generator starts and the switch moves the load over. Nothing feeds back up the utility side.
+- Test it like on a real job: turn the transfer switch's breaker OFF in the main panel; the generator should pick up the essential loads (the job checks this before the inspector). The generator's AUTO/OFF switch is on the left panel; the generator's label shows RUNNING while it carries the load.
+- Supply house: "Generators and transfer switches" with a 50 A and a 100 A transfer switch.
+- Inspector: utility, generator and load on the right lugs and all three neutrals on the bar (702.5, 110.3(B)), the transfer switch rated for the generator's output breaker, grounds on the ground bar (the generator's frame grounded through its feeder), cover closed, lugs torqued.
+- Not a whole-house 200 A service-rated transfer switch yet: that goes in at the service, so it comes with the service work in v1.0.
+- Guesses: prices, generator sizes and loads, fees; the NEC section numbers for 2026 are assumed to match 2023.
+- Not yet seen in Unity: the generator and transfer switch are drawn blind.
+
 ## v0.8: doorbells (Dec 18, 2026)
 
 Asked for by the person: doorbell circuits, transformers and chimes as job scopes.

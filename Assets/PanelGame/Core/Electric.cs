@@ -180,13 +180,14 @@ namespace PanelGame.Core
         /// behind its contacts; a plain receptacle's face is its screws' brass and silver strips.</summary>
         public static (string h, string n, string g) FaceNodes(BoxDevice d)
         {
-            string g = NodeOf(d.T(d.Def.Kind == DeviceKind.Disconnect ? "GB" : "G"));
+            string g = NodeOf(d.T(d.Def.HasLugs ? "GB" : "G"));
             switch (d.Def.Kind)
             {
                 case DeviceKind.Gfci:
                 case DeviceKind.AfciReceptacle: return ("fc:" + d.Tag + ":H", "fc:" + d.Tag + ":N", g);
                 case DeviceKind.Receptacle: return (NodeOf(d.T("B1")), NodeOf(d.T("S1")), g);
-                case DeviceKind.Disconnect: return (NodeOf(d.T("T1")), NodeOf(d.T("T2")), g);
+                case DeviceKind.Disconnect:
+                case DeviceKind.TransferSwitch: return (NodeOf(d.T("T1")), NodeOf(d.T("T2")), g);
                 default: return (NodeOf(d.T("T1")), NodeOf(d.T("T2")), g);
             }
         }
@@ -201,7 +202,7 @@ namespace PanelGame.Core
 
         public static double OhmsPerMeter(int awg) => awg switch
         {
-            14 => 0.00828, 12 => 0.00521, 10 => 0.00328, 8 => 0.00206, 6 => 0.0013, 4 => 0.000815, 3 => 0.000646, 2 => 0.000513,
+            18 => 0.021, 14 => 0.00828, 12 => 0.00521, 10 => 0.00328, 8 => 0.00206, 6 => 0.0013, 4 => 0.000815, 3 => 0.000646, 2 => 0.000513,
             _ => 0.01,
         };
 
@@ -213,11 +214,11 @@ namespace PanelGame.Core
         public static Grid Build(Job job, PowerState st)
         {
             var open = new HashSet<BreakerSlot>();
-            bool mainOpen = false;
+            bool mainOpen = false, atsGen = false;
             Grid g = null;
             for (int pass = 0; pass < 8; pass++)
             {
-                g = new Grid(job, st);
+                g = new Grid(job, st) { atsGen = atsGen };
                 g.Wire(open, mainOpen);
                 g.v = g.Net.Solve();
                 // a dead short trips a breaker instantly: the magnetic trip, roughly 10 times its rating
@@ -226,6 +227,7 @@ namespace PanelGame.Core
                     .Select(b => b.slot.Primary).Distinct().ToList();
                 if (shorted.Count > 0) { foreach (var s in shorted) open.Add(s); continue; }
                 if (!mainOpen && g.mains.Any(b => Math.Abs(Network.Current(b, g.v)) > 10 * job.Panel.MainAmps)) { mainOpen = true; continue; }
+                if (!atsGen && g.UtilityLost()) { atsGen = true; continue; }   // the transfer switch starts the generator and transfers
                 if (g.AddSecondaries()) g.v = g.Net.Solve();
                 break;
             }
@@ -236,6 +238,17 @@ namespace PanelGame.Core
 
         /// <summary>A doorbell transformer's secondary: once the house is solved, the volts across its primary leads set its
         /// output (16/120 of them for a 16 V one), behind its winding's resistance. Isolated: it doesn't touch ground.</summary>
+        bool atsGen;
+
+        /// <summary>A generator job's transfer switch sees less than about 180 V on its UTILITY lugs.</summary>
+        bool UtilityLost()
+        {
+            var box = Job.Box;
+            var d = box?.New;
+            if (box == null || box.Site != "gen" || !box.GenAuto || d == null || d.Def.Kind != DeviceKind.TransferSwitch) return false;
+            return Math.Abs(V(NodeOf(d.T("N1"))) - V(NodeOf(d.T("N2")))) < 180;
+        }
+
         bool AddSecondaries()
         {
             var box = Job.Box;
@@ -353,12 +366,22 @@ namespace PanelGame.Core
                         case CableRole.Light:
                             n.R(node, LightNode(k, which), ohms, "wire:" + node);
                             break;
+                        case CableRole.Gen:
+                            n.R(node, "gen:" + which, ohms, "wire:" + node);
+                            break;
                         case CableRole.Bell:
                             // red up to the chime's TRANS, white out to the button (the button's other wire goes on to FRONT)
                             n.R(node, which == "R" ? BellTrans : BellButton, ohms, "wire:" + node);
                             break;
                     }
                 }
+            }
+            if (box.Site == "gen" && atsGen && box.GenAuto)
+            {
+                // the generator running: two 120 V windings in series, its neutral floating (bonded at the service through the
+                // transfer switch's solid neutral), its frame on the feeder's ground
+                n.Source("gen:H", "gen:N", 120, 0.06, "generator:L1");
+                n.Source("gen:N", "gen:H2", 120, 0.06, "generator:L2");
             }
             if (box.Place == BoxPlace.Doorbell)
             {
@@ -396,6 +419,12 @@ namespace PanelGame.Core
                     case DeviceKind.Switch:
                     case DeviceKind.Dimmer:
                         if (d.On) n.R(N("T1"), N("T2"), d.Def.Kind == DeviceKind.Dimmer ? 0.01 : 0.001, "switch");
+                        break;
+                    case DeviceKind.TransferSwitch:
+                        // utility to load, or generator to load once the utility side has gone dead
+                        d.OnGen = atsGen && box.GenAuto;
+                        n.R(N(d.OnGen ? "E1" : "N1"), N("T1"), 0.0008, "transfer contacts");
+                        n.R(N(d.OnGen ? "E2" : "N2"), N("T2"), 0.0008, "transfer contacts");
                         break;
                     case DeviceKind.Transformer:
                         // the primary winding across its black and white leads (a burned-out one is open)

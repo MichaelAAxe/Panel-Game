@@ -49,7 +49,7 @@ namespace PanelGame
         readonly HashSet<Terminal> mySplices = new HashSet<Terminal>();   // connectors you put on (they come off the truck)
         Terminal workingSplice;           // the connector you're filling while you hold lever connectors or wire nuts
         bool oldPlateOff;                 // the plate you took off is lying by your bucket
-        bool gfciTestArmed, gfciTested, bellTested;   // TEST pressed on the new GFCI (or AFCI) with power on, then RESET
+        bool gfciTestArmed, gfciTested, bellTested, genTested;   // TEST pressed on the new GFCI (or AFCI) with power on, then RESET
         bool bucketDirty;
         Conductor boxHeldShown;           // the box wire you were holding last frame
         Vector3 heldPoint;                // where the held box wire's end is, box-local
@@ -142,7 +142,7 @@ namespace PanelGame
         {
             RestoreBoxWall();
             boxWall = null; boxRoom = null; boxRig = null;
-            mySplices.Clear(); workingSplice = null; oldPlateOff = false; gfciTestArmed = gfciTested = false; bellTested = false;
+            mySplices.Clear(); workingSplice = null; oldPlateOff = false; gfciTestArmed = gfciTested = false; bellTested = false; genTested = false;
             boxHeldShown = null; bucketDirty = false;
             foreach (var m in boxMeshes) if (m != null) Destroy(m);   // the last job's wires
             boxMeshes.Clear();
@@ -152,14 +152,15 @@ namespace PanelGame
             if (b == null) return;
             MakeBoxMats();
             if (acSolid.HasValue) { solids[Level.Main].Remove(acSolid.Value); acSolid = null; }
-            if (b.Site == "ac")
+            if (b.Site == "ac" || b.Site == "gen")
             {
                 // outside, on the garage's driveway wall past the big door, the condenser on its pad below it
                 boxPos = new Vector3(-3.335f, FloorY + 1.25f, -0.42f);
                 boxRot = Quaternion.LookRotation(Vector3.right);
                 boxLayer = 0;
                 bucketPos = new Vector3(-4.0f, FloorY, -0.8f);
-                acSolid = Rect.MinMaxRect(CondenserAt.x - 0.4f, CondenserAt.z - 0.36f, -3.33f, CondenserAt.z + 0.36f);
+                acSolid = b.Site == "gen" ? Rect.MinMaxRect(-4.12f, -0.36f, -3.33f, 0.98f)
+                                          : Rect.MinMaxRect(CondenserAt.x - 0.4f, CondenserAt.z - 0.36f, -3.33f, CondenserAt.z + 0.36f);
                 solids[Level.Main].Add(acSolid.Value);
                 return;
             }
@@ -222,6 +223,7 @@ namespace PanelGame
         string BoxWhere(DeviceBox b) =>
             b.Site == "ac" ? "outside on the garage wall, by the A/C condenser"
             : b.Site == "outdoor" ? "outside on the garage wall, beside the big door"
+            : b.Site == "gen" ? "outside on the garage wall, by the generator"
             : b.Site == "bell" ? "on the garage's back wall, right of the panel"
             : b.Place == BoxPlace.Disconnect ? "above the water heater"
             : "in the " + RoomName(b.Room);
@@ -378,7 +380,7 @@ namespace PanelGame
             PanelArt.Tube(mesh, PanelArt.RoundCorners(pts, 0.02f), radius);
         }
 
-        Material JacketFor(int awg) => awg <= 10 ? bm.JacketOrange : awg == 12 ? bm.JacketYellow : bm.JacketWhite;
+        Material JacketFor(int awg) => awg <= 8 ? bm.InsBlack : awg <= 10 ? bm.JacketOrange : awg == 12 ? bm.JacketYellow : bm.JacketWhite;
 
         // ---------- a flush single-gang box in the drywall ----------
 
@@ -537,6 +539,8 @@ namespace PanelGame
 
         static DiscBox DiscGeom(DeviceDef d)
         {
+            if (d.Kind == DeviceKind.TransferSwitch)
+                return new DiscBox { W = 0.13f, Top = 0.17f, Bot = -0.25f, Deep = 0.11f, LineY = 0.12f, BladeY = 0.03f, LoadY = -0.17f, LugX = 0.032f };
             bool big = d.Amps > 30;
             float s = big ? 1.2f : 1f;
             if (!d.Fusible)
@@ -553,15 +557,24 @@ namespace PanelGame
         void BuildDisconnectSite(DeviceBox b)
         {
             var t = boxRig;
-            bool ac = b.Site == "ac";
+            bool ac = b.Site == "ac", gen = b.Site == "gen";
             bool disc = b.New != null;
             var g = disc ? DiscGeom(b.New.Def) : default;
             float bottom = disc ? g.Bot : -0.052f;
             Cube("Whip connector", t, new Vector3(0.02f, bottom - 0.004f, -0.03f), new Vector3(0.016f, 0.012f, 0.016f), bm.Tin);
-            if (b.Load != null)
-                for (int k = 0; k < b.Load.Wires.Count; k++)
-                    boxAnchor[b.Load.Wires[k]] = new Vector3(0.02f + (k - 1) * 0.0034f, bottom + 0.014f, -0.03f);
-            if (ac)
+            var bottomCable = gen ? b.GenCable : b.Load;   // what comes in the bottom: the whip, or the generator's feeder
+            if (bottomCable != null)
+                for (int k = 0; k < bottomCable.Wires.Count; k++)
+                    boxAnchor[bottomCable.Wires[k]] = new Vector3(0.02f + (k - 1.5f) * 0.0034f, bottom + 0.014f, -0.03f);
+            if (gen)
+            {
+                // the generator's feeder in PVC down the wall and across to the generator; the essential-loads feed goes back
+                // into the wall beside the main panel's feed
+                var end = BuildGenerator(b);
+                StaticBoxTube("Generator conduit", new[] { new Vector3(0.02f, bottom + 0.012f, -0.03f), new Vector3(0.02f, bottom - 0.12f, -0.045f), end + new Vector3(0, 0.14f, 0), end }, 0.014f, bm.WpGray);
+                CableFromBack(b.Load, new Vector3(-0.04f, disc ? g.LoadY + 0.03f : -0.02f, 0f));
+            }
+            else if (ac)
             {
                 // liquidtight whip down to the condenser's electrical panel, then the condenser itself
                 var end = BuildCondenser(b);
@@ -598,6 +611,7 @@ namespace PanelGame
                 return;
             }
 
+            if (b.New.Def.Kind == DeviceKind.TransferSwitch) { BuildAts(b, g); return; }
             // the disconnect, screwed to the wall in the junction box's place
             var dv = b.New;
             float w = g.W, top = g.Top, bot = g.Bot, deep = g.Deep;
@@ -677,6 +691,89 @@ namespace PanelGame
             LineFromBack(b, new Vector3(0, g.LineY + 0.03f, 0f));
         }
 
+        /// <summary>The transfer switch: UTILITY lugs on top, the transfer mechanism, GENERATOR lugs, LOAD lugs at the
+        /// bottom, a neutral bar on the left, a ground bar on the right, and a hinged cover.</summary>
+        void BuildAts(DeviceBox b, DiscBox g)
+        {
+            var t = boxRig;
+            var dv = b.New;
+            float w = g.W, top = g.Top, bot = g.Bot, deep = g.Deep, cy = (top + bot) / 2f, hgt = top - bot;
+            Cube("ATS back", t, new Vector3(0, cy, -0.001f), new Vector3(w * 2f, hgt, 0.002f), bm.WpGray);
+            Cube("ATS side", t, new Vector3(-w, cy, -deep / 2f), new Vector3(0.002f, hgt, deep), bm.WpGray);
+            Cube("ATS side", t, new Vector3(w, cy, -deep / 2f), new Vector3(0.002f, hgt, deep), bm.WpGray);
+            Cube("ATS top", t, new Vector3(0, top, -deep / 2f), new Vector3(w * 2f + 0.01f, 0.003f, deep + 0.008f), bm.WpGray);
+            Cube("ATS bottom", t, new Vector3(0, bot, -deep / 2f), new Vector3(w * 2f, 0.002f, deep), bm.WpGray);
+            Cube("Insulating base", t, new Vector3(0, cy, -0.008f), new Vector3(w * 2f - 0.07f, hgt - 0.05f, 0.012f), bm.Insulator);
+            // the transfer mechanism: a solenoid-driven contact block between the UTILITY and GENERATOR lugs
+            float genY = g.BladeY - 0.06f;
+            Cube("Transfer mechanism", t, new Vector3(0, g.BladeY, -0.03f), new Vector3(0.1f, 0.05f, 0.04f), bm.Insulator);
+            Cube("Solenoid", t, new Vector3(0.065f, g.BladeY, -0.03f), new Vector3(0.025f, 0.035f, 0.035f), bm.Copper2);
+            boxLabels.Add((new Vector3(0, g.BladeY, -0.06f), dv.OnGen ? "ON GENERATOR" : "ON UTILITY"));
+            foreach (var (code, y) in new[] { ("N1", g.LineY), ("N2", g.LineY), ("E1", genY), ("E2", genY), ("T1", g.LoadY), ("T2", g.LoadY) })
+            {
+                var term = dv.T(code);
+                var at = new Vector3(code[1] == '1' ? -g.LugX : g.LugX, y, -0.036f);
+                Cube("Lug", t, at, new Vector3(0.016f, 0.014f, 0.014f), bm.Tin);
+                Rod("Lug screw", t, at + new Vector3(0, 0, -0.0078f), Vector3.back, 0.0068f, 0.0016f, bm.Nickel);
+                boxTerm[term] = at;
+                boxTermFrom[term] = code[0] == 'N' ? Vector3.up : Vector3.down;
+                Hit(t, at + new Vector3(0, 0, -0.004f), new Vector3(0.018f, 0.018f, 0.014f), term, TermTip(term));
+            }
+            boxLabels.Add((new Vector3(0, g.LineY + 0.02f, -0.05f), "UTILITY  N1 N2"));
+            boxLabels.Add((new Vector3(0, genY - 0.02f, -0.05f), "GENERATOR  E1 E2"));
+            boxLabels.Add((new Vector3(0, g.LoadY - 0.022f, -0.05f), "LOAD  T1 T2"));
+            foreach (var (code, x, mat, label) in new[] { ("NB", -w + 0.016f, bm.Nickel, "NEUTRAL"), ("GB", w - 0.016f, bm.GreenScrew, "GND") })
+            {
+                var term = dv.T(code);
+                var at = new Vector3(x, g.LoadY + 0.05f, -0.016f);
+                Cube(label + " bar", t, at, new Vector3(0.008f, 0.06f, 0.008f), bm.Tin);
+                for (int i = 0; i < 3; i++) Rod("Bar screw", t, at + new Vector3(x < 0 ? 0.0045f : -0.0045f, (i - 1) * 0.018f, 0), x < 0 ? Vector3.right : Vector3.left, 0.005f, 0.0015f, mat);
+                boxTerm[term] = at;
+                boxTermFrom[term] = x < 0 ? Vector3.right : Vector3.left;
+                Hit(t, at, new Vector3(0.014f, 0.066f, 0.014f), term, TermTip(term));
+                boxLabels.Add((at + new Vector3(0, 0.042f, -0.01f), label));
+            }
+            var hinge = new GameObject("Cover hinge").transform;
+            hinge.SetParent(t, false);
+            hinge.localPosition = new Vector3(-w, cy, -deep - 0.001f);
+            hinge.localRotation = Quaternion.Euler(0, b.PlateOn ? 0f : -105f, 0);
+            var cov = Cube("Cover", hinge, new Vector3(w, 0, 0), new Vector3(w * 2f + 0.004f, hgt + 0.004f, 0.002f), bm.WpGray);
+            Cube("Cover label", hinge, new Vector3(w, hgt / 2f - 0.06f, -0.0015f), new Vector3(0.12f, 0.07f, 0.001f), bm.Label);
+            MakeClickable(cov, new BoxPart { What = "cover", Device = dv }, b.PlateOn ? "Transfer switch cover (empty hand opens it)" : "Transfer switch cover (click to close it)");
+            cov.AddComponent<BoxCollider>();
+            LineFromBack(b, new Vector3(0.04f, g.LineY + 0.03f, 0f));
+        }
+
+        /// <summary>The standby generator on its pad beside the garage: a long enclosure with louvers, a lid, and its control
+        /// panel. Returns where its feeder's conduit goes in (rig-local).</summary>
+        Vector3 BuildGenerator(DeviceBox b)
+        {
+            var u = new GameObject("Generator").transform;
+            u.SetParent(boxRig, false);
+            u.position = new Vector3(-3.76f, FloorY, 0.31f);
+            u.rotation = Quaternion.identity;
+            const float sx = 0.62f, sz = 1.2f, h = 0.74f, py = 0.08f;
+            Cube("Pad", u, new Vector3(0, py / 2f - 0.04f, 0), new Vector3(sx + 0.16f, py + 0.04f, sz + 0.16f), bm.Pad);
+            Cube("Enclosure", u, new Vector3(0, py + h / 2f, 0), new Vector3(sx, h, sz), bm.Condenser);
+            Cube("Lid", u, new Vector3(0, py + h + 0.015f, 0), new Vector3(sx + 0.02f, 0.03f, sz + 0.02f), bm.Condenser);
+            for (int i = 0; i < 7; i++)
+                foreach (float x in new[] { -sx / 2f - 0.003f, sx / 2f + 0.003f })
+                    Cube("Louver", u, new Vector3(x, py + 0.2f + i * 0.06f, -sz / 2f + 0.2f), new Vector3(0.006f, 0.014f, 0.26f), bm.CondenserDark);
+            Cube("Exhaust grille", u, new Vector3(0, py + h * 0.55f, sz / 2f + 0.003f), new Vector3(0.4f, 0.3f, 0.006f), bm.CondenserDark);
+            Cube("Badge", u, new Vector3(-sx / 2f - 0.004f, py + h - 0.12f, 0.1f), new Vector3(0.004f, 0.06f, 0.24f), bm.Label);
+            boxLabels.Add((boxRig.InverseTransformPoint(u.TransformPoint(new Vector3(-sx / 2f - 0.02f, py + h + 0.08f, 0))),
+                $"{b.GenKw:0} kW standby generator: {(b.GenAuto ? "AUTO" : "OFF")}{(b.New?.OnGen == true ? ", RUNNING" : "")}"));
+            var hitGo = new GameObject("Click generator");
+            hitGo.transform.SetParent(u, false);
+            hitGo.transform.localPosition = new Vector3(0, py + h / 2f, 0);
+            hitGo.AddComponent<BoxCollider>().size = new Vector3(sx, h, sz);
+            MakeClickable(hitGo, new BoxPart { What = "unit" }, $"{b.GenKw:0} kW standby generator ({b.GenBreaker} A output breaker), switch in {(b.GenAuto ? "AUTO" : "OFF")}");
+            // its connection compartment on the end toward the transfer switch, where the feeder's conduit goes in
+            var inlet = new Vector3(sx / 2f - 0.1f, py + 0.22f, -sz / 2f - 0.004f);
+            Cube("Connection panel", u, inlet + new Vector3(0, 0.06f, 0), new Vector3(0.16f, 0.2f, 0.008f), bm.Condenser);
+            return boxRig.InverseTransformPoint(u.TransformPoint(inlet));
+        }
+
         /// <summary>The A/C condenser on its pad below the disconnect, with its nameplate. Returns where its whip goes in
         /// (rig-local).</summary>
         Vector3 BuildCondenser(DeviceBox b)
@@ -725,9 +822,10 @@ namespace PanelGame
         }
 
         /// <summary>The NM cable from the panel comes through the drywall into the back of the box.</summary>
-        void LineFromBack(DeviceBox b, Vector3 at)
+        void LineFromBack(DeviceBox b, Vector3 at) => CableFromBack(b.Line, at);
+
+        void CableFromBack(BoxCable line, Vector3 at)
         {
-            var line = b.Line;
             if (line == null) return;
             StaticBoxTube("Cable from the panel", new[] { at + new Vector3(0, 0, 0.05f), at + new Vector3(0, 0, -0.016f) }, 0.006f, JacketFor(line.Awg));
             for (int k = 0; k < line.Wires.Count; k++)
@@ -965,8 +1063,8 @@ namespace PanelGame
                 var from = boxTermFrom[t];
                 int k = t.Landed.IndexOf(w);
                 var d = b.DeviceOf(t);
-                if (d != null && d.Def.Kind == DeviceKind.Disconnect)
-                    return t.Kind == TerminalKind.DeviceGround ? p + new Vector3(0.006f, (k - 0.5f) * 0.015f, -0.003f) : p + from * 0.004f;
+                if (d != null && d.Def.HasLugs)
+                    return t.Ports > 1 ? p + new Vector3(from.x * 0.006f, (k - 1f) * 0.018f, -0.003f) : p + from * 0.004f;
                 if (t.PushIn) return new Vector3(p.x - from.x * 0.0102f, p.y - 0.003f, p.z + 0.019f);   // in the back-stab hole
                 return p + (from == Vector3.down ? new Vector3(0, -0.001f, 0) : from * 0.0014f) + new Vector3(0, k * 0.0025f, 0);
             }
@@ -1214,7 +1312,7 @@ namespace PanelGame
                     Cube("Transformer", go, new Vector3(0, 0.028f, 0), new Vector3(0.055f, 0.056f, 0.06f), def.SecVolts > 16 ? bm.XfmrDark : bm.Xfmr);
                     Cube("Label", go, new Vector3(0, 0.0565f, 0), new Vector3(0.04f, 0.002f, 0.03f), bm.Label);
                 }
-                else if (def.Kind == DeviceKind.Disconnect)
+                else if (def.HasLugs)
                 {
                     Cube("Disconnect", go, new Vector3(0, 0.045f, 0), new Vector3(0.17f, 0.09f, 0.25f), bm.SteelDark);
                     Cube("Label", go, new Vector3(0, 0.091f, 0.04f), new Vector3(0.09f, 0.002f, 0.05f), bm.Label);
@@ -1225,8 +1323,8 @@ namespace PanelGame
                     Cube("Face", go, new Vector3(0, 0.0355f, 0), new Vector3(0.033f, 0.003f, 0.066f), DevColor(def.Color));
                 }
                 var c2 = go.gameObject.AddComponent<BoxCollider>();
-                c2.center = new Vector3(0, 0.04f, 0); c2.size = def.Kind == DeviceKind.Disconnect ? new Vector3(0.18f, 0.1f, 0.26f) : new Vector3(0.06f, 0.06f, 0.1f);
-                var dp = new Pickup { Kind = HeldKind.Device, Device = def, StockId = id, Name = def.Name, Label = def.Short, LabelOffset = new Vector3(0, def.Kind == DeviceKind.Disconnect ? 0.14f : 0.08f, 0) };
+                c2.center = new Vector3(0, 0.04f, 0); c2.size = def.HasLugs ? new Vector3(0.18f, 0.1f, 0.26f) : new Vector3(0.06f, 0.06f, 0.1f);
+                var dp = new Pickup { Kind = HeldKind.Device, Device = def, StockId = id, Name = def.Name, Label = def.Short, LabelOffset = new Vector3(0, def.HasLugs ? 0.14f : 0.08f, 0) };
                 AddPickup(go.gameObject, dp, $"{def.Name}  (${def.Price:0.00} at the counter)");
                 if (id == installed && !installedShown) { installedShown = true; dp.Consumed = true; go.gameObject.SetActive(false); }
             }
@@ -1308,7 +1406,7 @@ namespace PanelGame
             if (boxRig == null) return;
             var inward = boxRot * Vector3.back;
             var stand = boxPos + inward * 0.75f;
-            if (job.Box.Site == "ac") stand += new Vector3(0, 0, -0.22f);   // beside the condenser, not in it
+            if (job.Box.Site == "ac" || job.Box.Site == "gen") stand += new Vector3(0, 0, -0.22f);   // beside the condenser, not in it
             if (!walkMode) { walkMode = true; boxView = false; cam.fieldOfView = fpFov; }
             GoTo(Level.Main, new Vector3(stand.x, EyeY, stand.z), 0f, null);
             FacePoint(boxPos);
@@ -1371,6 +1469,8 @@ namespace PanelGame
                         case "mount": Say("The mounting screws need a screwdriver."); return;
                         case "jcover": Say("The junction box's cover is held on with two screws: take it off with a screwdriver."); return;
                         case "fuse0": case "fuse1": BoxPullFuse(p.Device, p.What[4] - '0'); return;
+                        case "unit" when b.Site == "gen":
+                            Say($"The {b.GenKw:0} kW standby generator, switch in {(b.GenAuto ? "AUTO" : "OFF")}. Its output breaker is {b.GenBreaker} A. It starts on its own when the transfer switch loses the utility. (Its AUTO/OFF switch is on the left panel.)"); return;
                         case "unit": Say($"The condenser's nameplate: MCA {b.UnitMca:0.#} A (minimum circuit ampacity), MAX FUSE {b.UnitMocp} A. Fuse it at or under MAX FUSE, never under MCA, and the disconnect has to be rated at least 115% of the compressor's rated load current (440.12(A))."); return;
                         default: Say(DeviceBlocker() ?? "Your work here is done."); return;
                     }
@@ -1473,7 +1573,7 @@ namespace PanelGame
                         return;
                     }
                     if (torque) t.Torqued = true; else t.Snug = true;
-                    bool lug = b.DeviceOf(t)?.Def.Kind == DeviceKind.Disconnect;
+                    bool lug = b.DeviceOf(t)?.Def.HasLugs == true;
                     Say(torque ? $"Torqued the {t.Label} to the value on the label."
                         : lug ? $"Snugged the {t.Label} by feel. The disconnect's label lists a torque value for its lugs (110.14(D)): use the torque screwdriver."
                         : $"Tightened the {t.Label}: the wire is snug under the screw.");
@@ -1523,7 +1623,7 @@ namespace PanelGame
         {
             var b = job.Box;
             if (d == null) { Say(DeviceBlocker() ?? "There's no device here."); return; }
-            if (d.Def.Kind == DeviceKind.Disconnect) { Say("The disconnect is screwed to the wall. Land the wires on its lugs, torque them, then close its cover."); return; }
+            if (d.Def.HasLugs) { Say($"The {BoxDevice.Noun(d.Def)} is screwed to the wall. Land the wires on its lugs, torque them, then close its cover."); return; }
             if (d.Def.Kind == DeviceKind.Transformer) { Say("The transformer is held in the box's knockout by its own locknut: you take it off or put it on by hand (empty hand on it). Its low-voltage screws do take a screwdriver."); return; }
             if (d.InBox)
             {
@@ -1548,7 +1648,7 @@ namespace PanelGame
         {
             var b = job.Box;
             if (d == null) return;
-            if (d.Def.Kind == DeviceKind.Disconnect) { Say("The disconnect stays on the wall."); return; }
+            if (d.Def.HasLugs) { Say($"The {BoxDevice.Noun(d.Def)} stays on the wall."); return; }
             if (d.InBox && !d.Def.WallMounted) { Say($"The {d.Name} is screwed into the box. A screwdriver on its mounting screws pulls it out."); return; }
             if (d == b.Old)
             {
@@ -1585,6 +1685,12 @@ namespace PanelGame
             {
                 d.InBox = true;
                 Say($"You pushed the {def.Short}'s nipple through the box's knockout and spun its locknut on. Its black, white and green leads hang in the box: wire-nut them to the circuit's black, white and bare. The red and white bell wire goes on its two low-voltage screws (either way: it's AC)." + (b.PlateOn ? "" : ""));
+            }
+            else if (def.Kind == DeviceKind.TransferSwitch)
+            {
+                d.InBox = true;
+                d.On = false;     // no handle: it keeps its cover unlocked
+                Say($"You took the junction box down and screwed the {def.Short} up in its place, cover open. Three cables come into it: the main panel's feed (UTILITY, N1 and N2), the generator's feeder (GENERATOR, E1 and E2) and the essential-loads panel (LOAD, T1 and T2). The three whites go on the neutral bar, the three bare grounds on the ground bar. Torque every lug.");
             }
             else if (def.Kind == DeviceKind.Disconnect)
             {
@@ -1823,7 +1929,7 @@ namespace PanelGame
         {
             var b = job.Box;
             var d = b.New;
-            if (d == null || d.Def.Kind != DeviceKind.Disconnect) { Say("The junction box's cover needs a screwdriver."); return; }
+            if (d == null || d.Def.HasLugs == false) { Say("The junction box's cover needs a screwdriver."); return; }
             if (b.PlateOn)
             {
                 if (d.On) { Say("The cover won't open with the handle ON: its interlock holds it shut. Turn the handle OFF first."); return; }
@@ -1913,6 +2019,7 @@ namespace PanelGame
             {
                 if (b.Place == BoxPlace.Disconnect)
                 {
+                    if (!onHand && b.Site == "gen") return $"Bring a transfer switch from your van, rated for the generator's {b.GenBreaker} A output breaker. (Not on the truck? Order one at the supply house: Generators and transfer switches.)";
                     if (!onHand) return b.Site == "ac"
                         ? $"Bring a rainproof (NEMA 3R) fusible disconnect and two fuses sized from the condenser's nameplate (MCA {b.UnitMca:0.#} A, MAX FUSE {b.UnitMocp} A) out of your van. (Not on the truck? Order them at the supply house.)"
                         : "Bring the 30 A disconnect in from your van: it goes by your bucket beside the water heater. (No disconnect on the truck? Order one at the supply house.)";
@@ -1929,7 +2036,16 @@ namespace PanelGame
             if (b.Old != null)
                 return b.Old.Wires.Any() ? $"Move the wires from the old {BoxDevice.Noun(b.Old.Def)} to the new one: empty hand on a wire, then a screw, and tighten each screw with a screwdriver."
                                          : $"Set the old {BoxDevice.Noun(b.Old.Def)} aside: empty hand on it.";
-            if (d.Def.Kind == DeviceKind.Transformer)
+            if (b.Site == "gen" && !BoxCircuitOn && powered && b.Old == null && BoxCheck.Downstream(Power, job) > 216) genTested = true;
+            if (d.Def.Kind == DeviceKind.TransferSwitch)
+            {
+                if (b.LooseEnds.Any() || b.Wires.Any(w => w.Capped)) return "Land every wire in the transfer switch: the main panel's black and red on N1 and N2, the generator's on E1 and E2, the essential-loads panel's on T1 and T2, the three whites on the neutral bar and the three bare grounds on the ground bar. Torque the lugs.";
+                if (!b.PlateOn) return "Close the transfer switch's cover (empty hand on it).";
+                if (!b.GenAuto) return "Put the generator's switch in AUTO (left panel).";
+                if (!genTested && BoxCircuitOn) return $"Test it: turn the \"{BoxSlot.ExistingLabel}\" breaker (space {BoxSlot.Index}) OFF at the main panel. The generator should start and pick up the essential loads.";
+                if (!genTested && !BoxCircuitOn && powered) return $"The generator didn't pick up the loads ({BoxCheck.Downstream(Power, job):0} V at the essential-loads panel). Check your wiring, then try again.";
+            }
+            else if (d.Def.Kind == DeviceKind.Transformer)
             {
                 if (b.LooseEnds.Any()) return "Wire-nut the new transformer's leads to the circuit (black to black, white to white, green to the bare ground; wire nuts from your bucket), and land the red and white bell wires on its low-voltage screws. Tighten the screws.";
                 if (!b.PlateOn) return "Put the junction box's blank cover back on: pick it up by your bucket and click the box.";
@@ -1968,6 +2084,7 @@ namespace PanelGame
             bool works = inPlace && BoxCircuitOn && BoxNotWorking().Count == 0;
             GUILayout.Label((inPlace ? "[x] " : "[  ] ") + $"New {BoxCheck.Noun(b.Want)} in and closed up", inPlace ? good : small);
             GUILayout.Label((works ? "[x] " : "[  ] ") + "Power back on and it works", works ? good : small);
+            if (d != null && d.Def.Kind == DeviceKind.TransferSwitch) GUILayout.Label((genTested ? "[x] " : "[  ] ") + "Outage test: the generator picks up the loads", genTested ? good : small);
             if (d != null && d.Def.Kind == DeviceKind.Transformer) GUILayout.Label((bellTested ? "[x] " : "[  ] ") + "Pressed the doorbell: the chime rings", bellTested ? good : small);
             if (d != null && d.Def.Protective) GUILayout.Label((gfciTested ? "[x] " : "[  ] ") + "Tested: TEST trips it, RESET brings it back", gfciTested ? good : small);
             GUILayout.Label((approved ? "[x] " : "[  ] ") + "Inspector signed off", approved ? good : small);
@@ -2036,10 +2153,16 @@ namespace PanelGame
             var d = b.Current;
             string inside = b.Place == BoxPlace.Doorbell ? $"Junction box, {b.Splices.Count} wire nut splices, cover {(b.PlateOn ? "on" : "off")}. " + (d != null ? $"{Cap(d.Name)} on its knockout." : "No transformer on it.")
                 : b.Place == BoxPlace.Disconnect && b.New == null ? $"Junction box, {b.Splices.Count} wire nut splices" + (b.PlateOn ? ", cover on." : ", cover off.")
-                : d == null ? "Empty: nothing mounted." : $"{Cap(d.Name)}{(d.InBox || d.Def.Kind == DeviceKind.Disconnect ? ", mounted" : ", pulled out")}{(b.PlateOn ? (d.Def.Kind == DeviceKind.Disconnect ? ", cover closed." : ", plate on.") : (d.Def.Kind == DeviceKind.Disconnect ? ", cover open." : ", plate off."))}";
+                : d == null ? "Empty: nothing mounted." : $"{Cap(d.Name)}{(d.InBox || d.Def.HasLugs ? ", mounted" : ", pulled out")}{(b.PlateOn ? (d.Def.HasLugs ? ", cover closed." : ", plate on.") : (d.Def.HasLugs ? ", cover open." : ", plate off."))}";
             if (b.Old != null && b.New != null && b.Place != BoxPlace.Doorbell) inside += $" The old {b.Old.Def.Short} is out here too.";
             if (b.New != null && b.New.Def.Fusible) inside += " Fuses: " + string.Join(" and ", b.New.Fuses.Select(f => f > 0 ? f + " A" : "empty")) + ".";
             GUILayout.Label(inside, small);
+            if (b.Site == "gen" && GUILayout.Button($"Generator switch: {(b.GenAuto ? "AUTO" : "OFF")} (click to flip)"))
+            {
+                b.GenAuto = !b.GenAuto;
+                MarkPowerDirty();
+                Say(b.GenAuto ? "Generator in AUTO: it starts on its own when the transfer switch loses the utility." : "Generator OFF: it won't start.");
+            }
             if (b.Place == BoxPlace.Doorbell && GUILayout.Button(b.VideoDoorbell ? "Press the video doorbell at the front door" : "Press the doorbell button at the front door")) PressDoorbell();
             if (b.WhyCantReach() == null)
             {
