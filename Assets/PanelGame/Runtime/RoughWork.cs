@@ -25,7 +25,7 @@ namespace PanelGame
         /// <summary>You can carry in more than one coil, stack or carton of the same thing. Each trip brings one unit; the van's
         /// stock is the limit.</summary>
         static int PerUnit(string id) => id == "staples" ? 100 : id == "nailplate" ? 10 : id == "wirenut" ? 25
-            : Catalog.Cable(id) != null ? 250 : RoughBoxes.Get(id) != null ? 10 : 1000000;
+            : Catalog.IsCable(id) ? 250 : RoughBoxes.IsBox(id) ? 10 : 1000000;
         int Units(string id) => tableCables.Count(x => x == id) + tableBoxes.Count(x => x == id) + tableBags.Count(x => x == id);
         /// <summary>How much of this you have in the room right now: what you carried in, up to what's on the van.</summary>
         int Carried(string id) => System.Math.Min(profile.Truck.Count(id), Units(id) * PerUnit(id));

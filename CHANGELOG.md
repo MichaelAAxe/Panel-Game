@@ -2,6 +2,11 @@
 
 Each tested build gets a version number. It shows in the game (bottom right while walking, and at the top of "How to play"), and the commit on GitHub starts with it.
 
+## v0.5.7: van screen fix (Dec 17, 2026)
+
+- Fix: on a rough-in job the van's "On the truck" tab came up blank. v0.5.6 looked up every item as if it might be a cable, and the cable lookup throws on a box or a carton. Now it checks what the item is first.
+- If a van tab ever throws again, the window shows the error in red instead of going blank (and Unity's Console logs it).
+
 ## v0.5.6: carry in more than one (Dec 17, 2026)
 
 - On a rough-in job you can now carry in several coils, stacks and cartons of the same material, as many as the job needs. Each trip from the van brings one more unit: a 250 ft coil of cable, a stack of 10 boxes, a carton of 100 staples, 10 nail plates or 25 wire nuts. What you've carried in (up to what's on the van) is what you can pull, nail up and use. Room: 6 coils, 8 stacks, 6 cartons. Unit sizes are guesses. The garage table and the device bucket still hold one of each.

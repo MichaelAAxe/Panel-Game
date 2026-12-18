@@ -23,6 +23,7 @@ namespace PanelGame
         static readonly Color SkyColor = new Color(0.58f, 0.74f, 0.92f);
 
         bool truckOpen;
+        string truckError;   // the last exception a van tab threw, shown in the window
         TruckTab truckTab;
         Vector2 truckScroll, cartScroll;
         readonly List<OrderLine> cart = new List<OrderLine>();
@@ -92,16 +93,27 @@ namespace PanelGame
             int tab = GUILayout.Toolbar((int)truckTab, new[] { "On the truck", "Supply house", "Van upgrades", "Tool tree" });
             if (tab != (int)truckTab) Later(() => { truckTab = (TruckTab)tab; truckScroll = Vector2.zero; });
             GUILayout.Space(6);
+            // if a tab ever breaks, say so in the window instead of leaving it blank (and log it for the Console)
+            if (truckError != null) GUILayout.Label($"This tab hit a bug: {truckError}. Copy this line (or the red error in Unity's Console) to Claude.", danger);
             truckScroll = GUILayout.BeginScrollView(truckScroll, GUILayout.Height(truckTab == TruckTab.Supply ? 430 : 690));
-            switch (truckTab)
+            try
             {
-                case TruckTab.Stock: StockTab(); break;
-                case TruckTab.Supply: SupplyTab(); break;
-                case TruckTab.Upgrades: UpgradesTab(); break;
-                default:
-                    GUILayout.Label("Your tools ride in the van; the ones you use go on your tool belt.", small);
-                    ToolsTab();
-                    break;
+                switch (truckTab)
+                {
+                    case TruckTab.Stock: StockTab(); break;
+                    case TruckTab.Supply: SupplyTab(); break;
+                    case TruckTab.Upgrades: UpgradesTab(); break;
+                    default:
+                        GUILayout.Label("Your tools ride in the van; the ones you use go on your tool belt.", small);
+                        ToolsTab();
+                        break;
+                }
+                if (Event.current.type == EventType.Repaint) truckError = null;
+            }
+            catch (System.Exception e) when (!(e is ExitGUIException))
+            {
+                if (truckError == null) Debug.LogException(e);
+                truckError = e.GetType().Name + ": " + e.Message;
             }
             GUILayout.EndScrollView();
             if (truckTab == TruckTab.Supply) DrawCart();
