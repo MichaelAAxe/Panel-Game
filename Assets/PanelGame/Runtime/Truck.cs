@@ -192,10 +192,11 @@ namespace PanelGame
             bool shownInstalled = false;
             if (!job.IsRoughJob)
             {
+            var inSub = SubJob && job.Box.New != null ? job.Box.New.Brk.Where(x => x != null && x != "=").ToList() : new List<string>();
             foreach (var id in tableBreakers.ToList())
             {
-                bool inPanel = id == installed && !shownInstalled;
-                if (inPanel) shownInstalled = true;
+                bool inPanel = SubJob ? inSub.Remove(id) : id == installed && !shownInstalled;
+                if (inPanel && !SubJob) shownInstalled = true;
                 string bid = id;
                 TableRow(Catalog.Breaker(id).Name, inPanel ? "In the panel" : null, () => ReturnToTruck(tableBreakers, bid, Catalog.Breaker(bid).Name));
             }
@@ -264,6 +265,15 @@ namespace PanelGame
             string here = rough ? "In the bonus room" : boxJob ? "In your bucket" : "On the table";
             switch (d.Kind)
             {
+                case StockKind.Breaker when SubJob:
+                    if (t.Count(d.Id) - tableBreakers.Count(x => x == d.Id) <= 0) return "All in your bucket";
+                    if (tableBreakers.Count >= 10) return "Your bucket is full";
+                    break;
+                case StockKind.Feeder:
+                    if (!SubJob) return "For panel jobs";
+                    if (tableBags.Contains(d.Id)) return "By your bucket";
+                    if (tableBags.Count >= TableBagRoom) return "Your bucket is full";
+                    break;
                 case StockKind.Breaker:
                     if (boxJob || rough) return "Not for this job";
                     if (t.Count(d.Id) - tableBreakers.Count(x => x == d.Id) <= 0) return "All on the table";

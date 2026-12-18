@@ -9,7 +9,7 @@ using System.Linq;
 
 namespace PanelGame.Core
 {
-    public enum StockKind { Cable, Breaker, Connector, WireNut, Coming, Device, Plate, Lever, Box, Staples, NailPlate, Fuse, Tap }
+    public enum StockKind { Cable, Breaker, Connector, WireNut, Coming, Device, Plate, Lever, Box, Staples, NailPlate, Fuse, Tap, Feeder }
 
     /// <summary>Something the supply house sells. Cable is counted in feet, everything else in pieces.</summary>
     public sealed class StockDef
@@ -31,7 +31,7 @@ namespace PanelGame.Core
         public bool IsCable => Kind == StockKind.Cable;
         /// <summary>Shelf room for this many units (feet or pieces).</summary>
         public double Bulk(int units) => PackQty <= 0 ? 0 : units * PackBulk / PackQty;
-        public string Amount(int units) => IsCable ? $"{units} ft" : $"{units} pc";
+        public string Amount(int units) => IsCable || Kind == StockKind.Feeder ? $"{units} ft" : $"{units} pc";
     }
 
     public sealed class TruckUpgrade
@@ -98,16 +98,20 @@ namespace PanelGame.Core
             Add("mcc34", "3/4 in MC connector", "Connectors", StockKind.Connector, 10, 25, "bag of 10", 1, "MC cable 8 and 6 AWG");
             Add("wirenut", "Wirewell twist-on wire nut", "Wire nuts and splicing", StockKind.WireNut, 100, 15, "box of 100", 1, "Cap a spare conductor, or splice wires in a box");
             Add("lever", "Latchway 3-port lever connector", "Wire nuts and splicing", StockKind.Lever, 50, 24, "box of 50", 1, "Splices and pigtails in device boxes: lift the lever, push the wire in, snap it down");
+            // v1.1: aluminum SER for subpanel feeders, sold by the foot off a reel
+            foreach (var f in Sub.Feeders)
+                list.Add(new StockDef { Id = f.id, Name = Sub.FeederName(f.id), Group = "Panels and feeders", Kind = StockKind.Feeder, PackQty = 25, PackPrice = Math.Round(f.perFoot * 25, 2), PackName = "25 ft", PackBulk = 1.5,
+                    UsedFor = $"Subpanel feeders: {Sub.Ampacity(f.awg, true)} A (310.16, 75 C), 4-wire with a bare ground" });
             // v1.0: insulated multi-tap connectors for re-tapping a service drop to the SEU at the weatherhead
             Add("tapline", "Tapline insulated multi-tap connector (2/0-#6, AL/CU, 3 port)", "Meter sockets and service", StockKind.Tap, 3, 66, "3-pack", 0.5,
                 "Tapping the service drop to the SEU at the weatherhead: strip, push in, torque the set screws, cap the ports");
             // devices (v0.4): each, or a contractor 10-pack of the everyday receptacle
-            foreach (var d in Devices.All)
+            foreach (var d in Devices.All.Where(x => !x.NotSold))
             {
                 bool pack = d.Id == "rec15tr";
                 list.Add(new StockDef
                 {
-                    Id = d.Id, Name = d.Name, Group = d.Kind == DeviceKind.Disconnect ? "Disconnects" : d.Kind == DeviceKind.Transformer ? "Doorbells and low voltage" : d.Kind == DeviceKind.TransferSwitch ? "Generators and transfer switches" : d.Kind == DeviceKind.MeterSocket ? "Meter sockets and service" : d.WeatherResistant ? "Outdoor" : d.IsSwitch ? "Switches and dimmers" : "Receptacles",
+                    Id = d.Id, Name = d.Name, Group = d.Kind == DeviceKind.Disconnect ? "Disconnects" : d.Kind == DeviceKind.Transformer ? "Doorbells and low voltage" : d.Kind == DeviceKind.TransferSwitch ? "Generators and transfer switches" : d.Kind == DeviceKind.MeterSocket ? "Meter sockets and service" : d.Kind == DeviceKind.LoadCenter ? "Panels and feeders" : d.WeatherResistant ? "Outdoor" : d.IsSwitch ? "Switches and dimmers" : "Receptacles",
                     Kind = StockKind.Device, PackQty = pack ? 10 : 1, PackPrice = Math.Round(d.Price * (pack ? 10 : 1), 2), PackName = pack ? "contractor 10-pack" : "each",
                     PackBulk = d.HasLugs ? 3 : pack ? 2 : 0.3,
                     UsedFor = DeviceUse(d),
@@ -176,6 +180,8 @@ namespace PanelGame.Core
             "dimmer" => "Dimming LED and incandescent lights",
             "ats50" => "Standby generators up to 50 A output (about 10 kW)",
             "ats100" => "Standby generators up to 100 A output",
+            "lc100" => "Subpanels up to 100 A: 8 spaces, main lugs, separate ground bar",
+            "lc125" => "Subpanels up to 125 A: 12 spaces, main lugs, separate ground bar",
             "meter200" => "Meter socket replacements: 200 A services (the drop's SEU on top, the service on the bottom)",
             "meter100" => "Old 100 A services only",
             "bell16-10" => "Plain doorbell chimes: 16 V",
@@ -323,6 +329,8 @@ namespace PanelGame.Core
             if (box != null)
             {
                 if (box.New != null) Use(box.New.Def.Id, 1, box.New.Def.Name);
+                if (box.New != null) foreach (var g in box.New.Brk.Where(x => x != null && x != "=").GroupBy(x => x)) Use(g.Key, g.Count(), Catalog.Breaker(g.Key).Name);
+                if (box.FeederId != null) Use(box.FeederId, box.FeederFeet, Sub.FeederName(box.FeederId));
                 if (box.NewPlateId != null) Use(box.NewPlateId, 1, SupplyHouse.Get(box.NewPlateId)?.Name ?? "Wall plate");
                 if (box.New != null) foreach (var g in box.New.Fuses.Where(f => f > 0).GroupBy(f => f)) Use(Devices.FuseId(g.Key), g.Count(), $"{g.Key} A fuses");
                 if (box.SplicesMadeLever > 0) Use("lever", box.SplicesMadeLever, "Lever connectors");

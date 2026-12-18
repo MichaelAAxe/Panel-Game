@@ -189,9 +189,12 @@ namespace PanelGame.Core
                 case DeviceKind.Disconnect:
                 case DeviceKind.TransferSwitch:
                 case DeviceKind.MeterSocket: return (NodeOf(d.T("T1")), NodeOf(d.T("T2")), g);
+                case DeviceKind.LoadCenter: return (NodeOf(d.T("L1")), NodeOf(d.T("NL")), g);
                 default: return (NodeOf(d.T("T1")), NodeOf(d.T("T2")), g);
             }
         }
+        /// <summary>A subpanel branch circuit's conductor out at its receptacles and loads.</summary>
+        public static string SubNode(BoxCable c, string which) => "sub:" + c.Id + ":" + which;
         /// <summary>An existing circuit's wire where it lands in the panel ("H" hot, "H2" second hot, "N", "G").</summary>
         public static string WireEnd(int circuit, string which) => which + ":" + circuit;
         /// <summary>An existing circuit's conductor out at its receptacles and loads.</summary>
@@ -203,7 +206,7 @@ namespace PanelGame.Core
 
         public static double OhmsPerMeter(int awg) => awg switch
         {
-            18 => 0.021, 14 => 0.00828, 12 => 0.00521, 10 => 0.00328, 8 => 0.00206, 6 => 0.0013, 4 => 0.000815, 3 => 0.000646, 2 => 0.000513,
+            18 => 0.021, 14 => 0.00828, 12 => 0.00521, 10 => 0.00328, 8 => 0.00206, 6 => 0.0013, 4 => 0.000815, 3 => 0.000646, 2 => 0.000513, 1 => 0.000407, 0 => 0.000323,
             _ => 0.01,
         };
 
@@ -391,6 +394,9 @@ namespace PanelGame.Core
                         case CableRole.Gen:
                             n.R(node, "gen:" + which, ohms, "wire:" + node);
                             break;
+                        case CableRole.Branch:
+                            n.R(node, SubNode(cable, which), ohms, "wire:" + node);
+                            break;
                         case CableRole.Bell:
                             // red up to the chime's TRANS, white out to the button (the button's other wire goes on to FRONT)
                             n.R(node, which == "R" ? BellTrans : BellButton, ohms, "wire:" + node);
@@ -411,6 +417,9 @@ namespace PanelGame.Core
                 if (box.BellPressed) n.R(BellButton, BellFront, 0.05, "button");
                 else if (box.VideoDoorbell) n.R(BellButton, BellFront, 60, "load:video doorbell");   // it trickles through the chime to stay charged
             }
+            if (State.HouseLoads)
+                foreach (var c in box.Branches)
+                    foreach (var l in c.Loads) n.R(SubNode(c, l.A), SubNode(c, l.B), l.Ohms, "load:" + c.Label);
             if (box.LightCable != null && State.HouseLoads)
                 n.R(LightNode(k, "H"), LightNode(k, "N"), 120.0 * 120.0 / Math.Max(1, box.LightWatts), "load:light");
             foreach (var p in box.Pigtails.Where(p => p.Id.EndsWith(".A")))
@@ -442,6 +451,19 @@ namespace PanelGame.Core
                     case DeviceKind.Dimmer:
                         if (d.On) n.R(N("T1"), N("T2"), d.Def.Kind == DeviceKind.Dimmer ? 0.01 : 0.001, "switch");
                         break;
+                    case DeviceKind.LoadCenter:
+                    {
+                        // the main lugs feed the two bus legs; each breaker ties its space's terminal to its leg
+                        n.R(N("NL"), N("NB"), 0.0002, "neutral bar");
+                        n.R(N("GB"), "can:" + d.Tag, 0.0002, "ground bar");
+                        if (d.Bonded) n.R(N("NB"), "can:" + d.Tag, 0.0002, "bonding screw");
+                        for (int sp = 1; sp <= d.Brk.Length; sp++)
+                        {
+                            if (Sub.BreakerAt(d, sp) == null) continue;
+                            n.R(N(Sub.LegA(sp) ? "L1" : "L2"), N("B" + sp), 0.001, "breaker");
+                        }
+                        break;
+                    }
                     case DeviceKind.MeterSocket:
                         // the meter's blades bridge the line jaws to the load jaws (a burned jaw is a bad contact)
                         if (box.MeterIn)

@@ -679,6 +679,49 @@ static class Program
         return j;
     }
 
+    /// Subpanel swap done right: cover off, every wire off the old panel, old panel down, new SER if the feeder is the
+    /// 3-wire kind, new load center with its bonding screw out, feeder on the main lugs, neutral lug and ground bar, a new
+    /// breaker per circuit, neutrals on the neutral bar and grounds on the ground bar, torqued, directory, cover on.
+    static Job SolveSub(int seed, CodeEdition e = CodeEdition.NEC2026, string feeder = null, string panel = "lc125", bool bonded = false,
+                        bool groundsOnNeutral = false, bool directory = true, Func<BoxCable, string> breakerFor = null, bool keepOldFeeder = false)
+    {
+        var j = Levels.Scrambled(e, seed, Levels.Scenario.Subpanel);
+        var b = j.Box;
+        Ok(b.WhyCantRemovePlate(), "cover off"); b.PlateOn = false;
+        foreach (var w in b.Old.Wires.ToList()) j.Unland(w);
+        Ok(b.WhyCantRemoveOld(), "old panel off"); b.Old = null;
+        bool threeWire = b.Line.Wire("G") == null;
+        if (!keepOldFeeder && (threeWire || feeder != null))
+        {
+            string id = feeder ?? "ser4";
+            Ok(Sub.WhyCantPullFeeder(b, id), "pull feeder");
+            Sub.PullFeeder(b, id, Sub.FeederFeetFor(b));
+        }
+        var d = NewDevice(j, panel);
+        d.InBox = true;
+        d.Bonded = bonded;
+        var f = b.Line;
+        Put(j, f.Wire("H"), d.T("L1"), true); Put(j, f.Wire("H2"), d.T("L2"), true); Put(j, f.Wire("N"), d.T("NL"), true);
+        if (f.Wire("G") != null) Put(j, f.Wire("G"), d.T("GB"), true);
+        int sp = 1;
+        foreach (var c in b.Branches)
+        {
+            string bid = breakerFor?.Invoke(c) ?? (c.TwoHots ? (c.Awg <= 10 ? "vl30-2" : "vl20-2") : c.Awg <= 12 ? "vl20" : "vl15");
+            var def = Catalog.Breaker(bid);
+            while (Sub.WhyCantSnap(d, sp, def) != null) sp++;
+            Sub.Snap(d, sp, def);
+            Put(j, c.Wire("H"), d.T("B" + sp));
+            if (c.TwoHots) Put(j, c.Wire("H2"), d.T("B" + (sp + 2)));
+            else Put(j, c.Wire("N"), d.T("NB"));
+            Put(j, c.Wire("G"), d.T(groundsOnNeutral ? "NB" : "GB"));
+            sp++;
+        }
+        foreach (var t in d.Terminals) if (t.Landed.Count > 0) t.Torqued = true;
+        b.DirectoryDone = directory;
+        b.PlateOn = true;
+        return j;
+    }
+
     /// Moves every back-stabbed wire under its screw and tightens it.
     static void FixBackstab(Job j)
     {
@@ -968,6 +1011,7 @@ static class Program
                     Levels.Scenario.Doorbell => SolveDoorbell(seed, ed),
                     Levels.Scenario.Generator => SolveGen(seed, ed),
                     Levels.Scenario.Service => SolveService(seed, ed),
+                    Levels.Scenario.Subpanel => SolveSub(seed, ed),
                     _ => SolveDisconnect(seed, ed),
                 };
                 var report = Inspector.Inspect(j, ed);
@@ -1212,6 +1256,36 @@ static class Program
         Check(q2.Truck.Count("meter200") == 0 && q2.Truck.Count("tapline") == 0 && SupplyHouse.Get("tapline") != null && SupplyHouse.Get("meter200").Group == "Meter sockets and service",
             "payday takes the meter socket and the three multi-tap connectors off the truck; the supply house sells both");
 
+        // ---- panel swaps (v1.1) ----
+        int s3 = SeedOf(Levels.Scenario.Subpanel, x => x.Box.Line.Wire("G") == null);
+        int s4 = SeedOf(Levels.Scenario.Subpanel, x => x.Box.Line.Wire("G") != null);
+        var sb = SolveSub(s3);
+        var sg = BoxCheck.Live(sb);
+        Check(Passes(sb) && Works(sb) && sb.Box.FeederId == "ser4", "old 3-wire feeder replaced with 4-4-4-6 SER, new panel, every circuit moved: passes and every load runs");
+        Check(Passes(SolveSub(s4)), "a 4-wire feeder can stay: swap the panel and move the circuits");
+        Check(Has(SolveSub(s3, bonded: true), "sub-isolated"), "the bonding screw left in a subpanel is written up");
+        Check(Has(SolveSub(s4, groundsOnNeutral: true), "sub-isolated"), "grounds on the neutral bar in a subpanel are written up");
+        var kept = SolveSub(s3, keepOldFeeder: true);
+        Check(Has(kept, "sub-feeder"), "keeping the old 3-wire feeder (no equipment ground) is written up");
+        Check(Has(SolveSub(s4, feeder: "ser6"), "sub-feeder"), "6 AWG aluminum SER (50 A) on the 60 A feeder breaker is written up");
+        Check(Has(SolveSub(s4, directory: false), "sub-breakers"), "a blank circuit directory is written up");
+        Check(Has(SolveSub(s4, breakerFor: c => c.TwoHots ? "vl30-2" : "vl30-2"), "sub-breakers"), "a 120 V circuit on a 2-pole breaker is written up");
+        Check(Has(SolveSub(s4, breakerFor: c => c.TwoHots ? "vl40-2" : c.Awg <= 12 ? "vl20" : "vl15"), "sub-breakers"), "a 240 V circuit on a breaker bigger than its wire is written up");
+        var sst2 = Levels.Scrambled(CodeEdition.NEC2026, s4, Levels.Scenario.Subpanel);
+        Check(sst2.Box.WhyCantRemoveOld() != null && sst2.Box.WhyCantPlaceNew(Devices.Get("lc125")) != null && Works(sst2) == false,
+            "the old panel stays until its wires are off, and the new one waits for it");
+        var lcNew = BoxDevice.Create(Devices.Get("lc125"), "n");
+        Check(Sub.WhyCantSnap(lcNew, 1, Catalog.Breaker("ar15afci")) != null && Sub.WhyCantSnap(lcNew, 11, Catalog.Breaker("vl30-2")) != null && Sub.WhyCantSnap(lcNew, 1, Catalog.Breaker("vl20")) == null,
+            "only Sparkz breakers snap in, and a 2-pole needs the space below it");
+        var oldCircuitV = BoxCheck.Live(sst2).Volts(Grid.SubNode(sst2.Box.Branches.First(), "H"), Grid.SubNode(sst2.Box.Branches.First(), "N"));
+        Check(oldCircuitV > 110, $"before the job the old panel runs the garage circuits ({oldCircuitV:0} V)");
+        var q3 = new Profile();
+        q3.Truck.Add("lc125", 1); q3.Truck.Add("ser4", 50); q3.Truck.Add("vl20", 6); q3.Truck.Add("vl15", 2); q3.Truck.Add("vl20-2", 2); q3.Truck.Add("vl30-2", 2);
+        int brk = q3.Truck.Count("vl20");
+        q3.CompleteJob(SolveSub(s3), true, null, 40);
+        Check(q3.Truck.Count("lc125") == 0 && q3.Truck.Count("ser4") < 50 && q3.Truck.Count("vl20") < brk && SupplyHouse.Get("ser4") != null && SupplyHouse.Get("lcold") == null,
+            "payday takes the panel, the breakers and the SER off the truck; the supply house sells SER and new load centers, not the old Arcwell");
+
         // ---- splices ----
         var job2 = Levels.Scrambled(CodeEdition.NEC2026, sMid, Levels.Scenario.ReceptacleSwap);
         var b2 = Open(job2);
@@ -1252,7 +1326,7 @@ static class Program
         var again = Profile.Deserialize(v03.Serialize());
         Check(again.Truck.Count("rec15tr") == 10, "...and not again on the next load");
         Check(Profile.Deserialize("money=500\nxp=10\n").Truck.Count("rec15tr") == 10, "a save from before v0.3 gets one kit with the starter van");
-        Check(SupplyHouse.Items.Count(d => d.Kind == StockKind.Device) == Devices.All.Count + 4 * Devices.All.Count(d => d.Colorable) && SupplyHouse.Get("disc30") != null && SupplyHouse.Get("plate-decora") != null
+        Check(SupplyHouse.Items.Count(d => d.Kind == StockKind.Device) == Devices.All.Count(d => !d.NotSold) + 4 * Devices.All.Count(d => d.Colorable) && SupplyHouse.Get("disc30") != null && SupplyHouse.Get("plate-decora") != null
             && SupplyHouse.Get("rec15tr~iv") != null && SupplyHouse.Get("plate-decora~bk") != null && SupplyHouse.Get("disc30~iv") == null,
             "the supply house sells every device and both wall plates, in white, ivory, light almond, black and gray (no colored disconnects)");
 

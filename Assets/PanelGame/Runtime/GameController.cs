@@ -178,7 +178,9 @@ namespace PanelGame
                 : job.IsRoughJob
                 ? "Rough-in: the new bonus room behind the garage is framed, and its doorway is cut in the panel wall, left of the panel. Bring Romex, boxes, staples and nail plates in from your van (T beside it). Your drill and hammer are on your belt."
                 : job.IsDeviceJob
-                ? (job.Box.Place == BoxPlace.Service
+                ? (job.Box.Place == BoxPlace.Subpanel
+                    ? $"Panel swap: the old subpanel is on the garage's right wall, past the workbench, fed from the \"Garage subpanel\" 60 A breaker in the main panel. Bring a load center, new {Catalog.PanelBrand} breakers for every circuit, and 4-wire SER if the feeder needs replacing, from your van (T beside it): they go in a bucket by the panel. Turn its breaker OFF before you open it."
+                    : job.Box.Place == BoxPlace.Service
                     ? $"Service work: the meter socket is outside on the garage's driveway wall, its SEU running up to the weatherhead where the drop from the pole is tapped on. Your extension ladder is already footed under the weatherhead. Bring a 200 A meter socket and three Tapline multi-tap connectors from your van (T beside it): they go in a bucket by the socket. Main OFF before you cut anything."
                     : job.Box.Site == "ac"
                     ? "Outdoor work: the A/C condenser sits on its pad by the garage's big door, outside on the driveway wall, with the old disconnect gone and the circuit spliced in a weatherproof junction box. Bring a rainproof fusible disconnect and fuses from your van (T beside it); they go in a bucket by the condenser. Read the condenser's nameplate first. Kill the circuit at the panel before you open anything."

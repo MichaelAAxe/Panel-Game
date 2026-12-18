@@ -2,6 +2,19 @@
 
 Each tested build gets a version number. It shows in the game (bottom right while walking, and at the top of "How to play"), and the commit on GitHub starts with it.
 
+## v1.1: panel swaps and SER (Dec 18, 2026)
+
+Asked for by the person: panel swaps that re-land the existing circuits, with SER aluminum cable.
+- New device job: "Replace the garage subpanel". An obsolete "Arcwell" subpanel on the garage's right wall, fed from a 60 A 2-pole breaker in the main panel, with 4 to 6 circuits: garage receptacles, garage lights, a freezer, a 240 V air compressor (12/2 with its white re-marked), sometimes a 240 V welder (10/2) and bench receptacles. Fee $1,100.
+- Half the time the feeder is the old 3-wire kind: 4 AWG aluminum SE cable with a bare neutral and no ground, and every neutral and ground together on one bonded bar. That feeder has to go: pull in new 4-wire aluminum SER (black, red, white, bare) from the left panel.
+- The work: breaker off in the main panel, cover off (screwdriver), every wire off the old panel, old panel down, new main-lug load center up (100 A 8-space or 125 A 12-space), new Sparkz breakers snapped in from your bucket, feeder on the main lugs, neutral lug and ground bar, each circuit's hot on its breaker, whites on the neutral bar, grounds on the ground bar, the green bonding screw OUT, every terminal torqued, the circuit directory filled out, cover on.
+- Real electricity: the load center's bus legs alternate by row like the main panel; each branch circuit runs to its own loads. Every load on the subpanel has to run at the end.
+- Supply house: a "Panels and feeders" section: two load centers and aluminum SER in 6-6-6-8, 4-4-4-6, 2-2-2-4 and 1/0-1/0-1/0-2, by the foot. Breakers for the new panel go in your bucket on this job. Payday takes the panel, every breaker in it and the SER you pulled.
+- Inspector: a 4-wire feeder sized for its 60 A breaker (6 AWG aluminum, 50 A, is too small; 4 AWG, 65 A, is right) on the right lugs (215.2(A), 240.4(B), 310.16, 215.6); neutrals isolated, grounds on the ground bar, no bonding screw (250.24(A)(5), 250.142(B), 408.40); each circuit on a breaker its wire can take, 240 V circuits on a 2-pole and 120 V ones on a single pole, a filled-out directory (240.4(D), 240.15(B), 408.4(A)); only Sparkz breakers in a Sparkz panel (110.3(B)); everything torqued.
+- Guesses: SER ampacity uses the 75 C column (exposed in the garage, not in insulation), prices and the fee; 2026 NEC section numbers assumed to match 2023.
+- Not yet: replacing the main panel itself (a service change with the utility), SER from an outdoor service disconnect to an indoor panel.
+- Not yet seen in Unity: the subpanel, its breakers and the bucket breakers are drawn blind.
+
 ## v1.0: service work (Dec 18, 2026)
 
 Asked for by the person: meter enclosures, SEU aluminum service cable, a ladder up to where the power comes in, cutting the drop to kill the socket, and tapping it back on with insulated multi-tap connectors.

@@ -10,7 +10,7 @@ using System.Linq;
 
 namespace PanelGame.Core
 {
-    public enum DeviceKind { Receptacle, Gfci, AfciReceptacle, Switch, Dimmer, Disconnect, Transformer, TransferSwitch, MeterSocket }
+    public enum DeviceKind { Receptacle, Gfci, AfciReceptacle, Switch, Dimmer, Disconnect, Transformer, TransferSwitch, MeterSocket, LoadCenter }
 
     /// <summary>Where the box sits on its circuit.</summary>
     public enum BoxPlace
@@ -29,10 +29,12 @@ namespace PanelGame.Core
         Doorbell,
         /// <summary>The meter socket outside (v1.0): the service drop's SEU in the top, the service conductors out the bottom.</summary>
         Service,
+        /// <summary>A subpanel (v1.1): the feeder from the main panel on its main lugs, a branch cable for every circuit.</summary>
+        Subpanel,
     }
 
     /// <summary>Where a cable in the box goes: back toward the panel, on to more outlets, up to the light, or to the appliance.</summary>
-    public enum CableRole { Line, Load, Light, Whip, Lead, Bell, Gen, Gec }
+    public enum CableRole { Line, Load, Light, Whip, Lead, Bell, Gen, Gec, Branch }
 
     public sealed class DeviceDef
     {
@@ -53,11 +55,15 @@ namespace PanelGame.Core
         public bool WeatherResistant;
         /// <summary>A transformer's secondary: volts out and its rating in volt-amps.</summary>
         public double SecVolts, VA;
+        /// <summary>A load center's breaker spaces.</summary>
+        public int Spaces;
+        /// <summary>Never on the supply house's shelves (the old panel you're tearing out).</summary>
+        public bool NotSold;
         /// <summary>Mounted on the wall or a box and wired in place (a disconnect, a doorbell transformer): its terminals
         /// are reached where it hangs, it never gets pulled out of a box on its wires.</summary>
-        public bool WallMounted => Kind == DeviceKind.Disconnect || Kind == DeviceKind.Transformer || Kind == DeviceKind.TransferSwitch || Kind == DeviceKind.MeterSocket;
+        public bool WallMounted => Kind == DeviceKind.Disconnect || Kind == DeviceKind.Transformer || Kind == DeviceKind.TransferSwitch || Kind == DeviceKind.MeterSocket || Kind == DeviceKind.LoadCenter;
         /// <summary>Box lugs torqued to a label value, one conductor each, a ground bar, a cover (a disconnect, a transfer switch).</summary>
-        public bool HasLugs => Kind == DeviceKind.Disconnect || Kind == DeviceKind.TransferSwitch || Kind == DeviceKind.MeterSocket;
+        public bool HasLugs => Kind == DeviceKind.Disconnect || Kind == DeviceKind.TransferSwitch || Kind == DeviceKind.MeterSocket || Kind == DeviceKind.LoadCenter;
         /// <summary>Comes in the customer's colors (receptacles, switches, dimmers).</summary>
         public bool Colorable => !WallMounted;
 
@@ -104,6 +110,10 @@ namespace PanelGame.Core
             // v1.0: the meter socket (ringless, 4 jaws, lugs listed for aluminum)
             D("meter200", "200 A ringless meter socket (overhead feed, 4 jaw, lugs AL9CU, NEMA 3R)", "200 A meter socket", DeviceKind.MeterSocket, 200, true, false, 89.00),
             D("meter100", "100 A meter socket (overhead feed, 4 jaw, lugs AL9CU, NEMA 3R)", "100 A meter socket", DeviceKind.MeterSocket, 100, true, false, 58.00),
+            // v1.1: main-lug load centers for subpanels, and the obsolete one they replace
+            new DeviceDef { Id = "lc100", Name = "Sparkz 100 A 8-space main-lug load center (indoor, with a ground bar kit)", Short = "100 A 8-space load center", Kind = DeviceKind.LoadCenter, Amps = 100, Spaces = 8, Price = 64.00 },
+            new DeviceDef { Id = "lc125", Name = "Sparkz 125 A 12-space main-lug load center (indoor, with a ground bar kit)", Short = "125 A 12-space load center", Kind = DeviceKind.LoadCenter, Amps = 125, Spaces = 12, Price = 92.00 },
+            new DeviceDef { Id = "lcold", Name = "Arcwell 60 A panel (obsolete)", Short = "Arcwell panel", Kind = DeviceKind.LoadCenter, Amps = 60, Spaces = 8, NotSold = true },
             T("xfmr24-40", "Control transformer, 24 V 40 VA (Class 2, for furnaces and thermostats)", "24 V 40 VA control transformer", 24, 40, 19.50),
         };
 
@@ -192,6 +202,12 @@ namespace PanelGame.Core
         public BoxCable Leads;
         /// <summary>A transfer switch is on the generator side (set by the solver from what it sees).</summary>
         public bool OnGen;
+        /// <summary>A load center: the breaker in each space (index 0 is space 1). A 2-pole breaker's id is in its upper
+        /// space and "=" marks the space below it on the same side.</summary>
+        public string[] Brk = new string[0];
+        /// <summary>A load center's bonding screw (or strap) ties the neutral bar to the can. Right in service equipment,
+        /// wrong in a subpanel.</summary>
+        public bool Bonded;
         /// <summary>Its screws' wires and its leads that are spliced to something.</summary>
         public IEnumerable<Conductor> AllWires => Wires.Concat(Leads != null ? Leads.Wires.Where(w => w.LandedOn != null) : Enumerable.Empty<Conductor>());
 
@@ -205,6 +221,7 @@ namespace PanelGame.Core
         public static BoxDevice Create(DeviceDef def, string tag)
         {
             var d = new BoxDevice { Def = def, Tag = tag, Tripped = def.Protective };
+            if (def.Kind == DeviceKind.LoadCenter) { d.Brk = new string[def.Spaces]; d.Bonded = true; d.On = false; }
             string who = (tag == "o" ? "old " : "new ") + Noun(def) + "'s ";
             void Add(string code, TerminalKind kind, string label, int ports = 1) =>
                 d.Terminals.Add(new Terminal { Id = tag + "." + code, Kind = kind, Label = who + label, Ports = ports });
@@ -237,6 +254,14 @@ namespace PanelGame.Core
                     Add("T1", TerminalKind.DeviceHot, "LOAD lug T1");
                     Add("T2", TerminalKind.DeviceHot, "LOAD lug T2");
                     Add("GB", TerminalKind.DeviceGround, "ground bar", 3);
+                    break;
+                case DeviceKind.LoadCenter:
+                    Add("L1", TerminalKind.DeviceHot, "main lug L1");
+                    Add("L2", TerminalKind.DeviceHot, "main lug L2");
+                    Add("NL", TerminalKind.DeviceNeutral, "neutral lug");
+                    Add("NB", TerminalKind.DeviceNeutral, "neutral bar", 16);
+                    Add("GB", TerminalKind.DeviceGround, "ground bar", 16);
+                    for (int sp = 1; sp <= def.Spaces; sp++) Add("B" + sp, TerminalKind.DeviceHot, "breaker in space " + sp);
                     break;
                 case DeviceKind.MeterSocket:
                     Add("L1", TerminalKind.DeviceHot, "LINE lug L1 (top)");
@@ -274,6 +299,7 @@ namespace PanelGame.Core
             DeviceKind.Transformer => "transformer",
             DeviceKind.TransferSwitch => "transfer switch",
             DeviceKind.MeterSocket => "meter socket",
+            DeviceKind.LoadCenter => "panel",
             _ => "receptacle",
         };
     }
@@ -287,9 +313,16 @@ namespace PanelGame.Core
         public bool Whip;                  // a flexible conduit whip with THHN (black, red, green) instead of NM cable
         public double Meters = 4;          // how far away its far end is
         public readonly List<Conductor> Wires = new List<Conductor>();
+        /// <summary>A subpanel's branch circuit: what it's called on the directory and what runs on it.</summary>
+        public string Label;
+        public readonly List<CircuitLoad> Loads = new List<CircuitLoad>();
+        /// <summary>Aluminum service-entrance cable (SER or SEU).</summary>
+        public bool Aluminum;
+        /// <summary>A 240 V-only branch in a 2-wire cable: black and white are both hots.</summary>
+        public bool TwoHots => Wire("H2") != null && Wire("N") == null;
 
         public Conductor Wire(string which) => Wires.FirstOrDefault(w => DeviceBox.Which(w) == which);
-        public string What => Whip ? $"{Awg} AWG THHN in a flex whip" : Role == CableRole.Bell ? "18/2 bell wire" : $"{Awg}/{(Wires.Count >= 4 ? 3 : 2)} NM cable";
+        public string What => Aluminum ? (Wire("G") != null && Wire("N") != null ? $"{Awg} AWG aluminum SER cable" : $"{Awg} AWG aluminum SEU cable") : Whip ? $"{Awg} AWG THHN in a flex whip" : Role == CableRole.Bell ? "18/2 bell wire" : $"{Awg}/{(Wires.Count >= 4 ? 3 : 2)} NM cable";
     }
 
     /// <summary>The box you work in, what's in it, and how far along the job is.</summary>
@@ -336,12 +369,18 @@ namespace PanelGame.Core
         public readonly HashSet<string> DropTapped = new HashSet<string>();
         public bool MeterIn = true;
         public int TapsMade;
+        /// <summary>Subpanel jobs: the circuit directory is filled out; the new feeder you pulled (stock id and feet), if the
+        /// old one had to go.</summary>
+        public bool DirectoryDone;
+        public string FeederId;
+        public int FeederFeet;
+        public IEnumerable<BoxCable> Branches => Cables.Where(c => c.Role == CableRole.Branch);
         public BoxCable GecCable => Cables.FirstOrDefault(c => c.Role == CableRole.Gec);
         public bool? WantDecora;
         /// <summary>Doorbell jobs: the customer put in a video doorbell (it needs 16 V at 30 VA), and you're pressing the button right now.</summary>
         public bool VideoDoorbell, BellPressed;
         /// <summary>A junction box with a blank cover: a disconnect's old J-box or a doorbell transformer's box.</summary>
-        public bool JBoxSite => Place == BoxPlace.Disconnect || Place == BoxPlace.Doorbell || Place == BoxPlace.Service;
+        public bool JBoxSite => Place == BoxPlace.Disconnect || Place == BoxPlace.Doorbell || Place == BoxPlace.Service || Place == BoxPlace.Subpanel;
         /// <summary>Low-voltage parts outside the box: a transformer's screws, the bell wire. Reached with the cover on.</summary>
         public bool OutsideBox(Terminal t) => t != null && t.Kind == TerminalKind.LowVolt;
         public bool OutsideBox(Conductor w) => CableOf(w)?.Role == CableRole.Bell;
@@ -372,7 +411,7 @@ namespace PanelGame.Core
         public BoxDevice Current => New ?? Old;
         /// <summary>The line from the panel ends in this box and the rest of the circuit is fed through it. Otherwise the box
         /// hangs off the end of the circuit, after its other outlets and lights.</summary>
-        public bool Through => (Place == BoxPlace.MidRun || Place == BoxPlace.GfciHead || Place == BoxPlace.Disconnect) && Load != null;
+        public bool Through => Place == BoxPlace.Subpanel || (Place == BoxPlace.MidRun || Place == BoxPlace.GfciHead || Place == BoxPlace.Disconnect) && Load != null;
         public bool Is240 => Place == BoxPlace.Disconnect;
         public BoxDevice DeviceOf(Terminal t) => Devices.FirstOrDefault(d => d.Terminals.Contains(t));
 
@@ -419,6 +458,7 @@ namespace PanelGame.Core
         public string WhyCantReach() =>
             !PlateOn ? null
             : Place == BoxPlace.Service ? "Take the meter socket's cover off first (empty hand on it)."
+            : Place == BoxPlace.Subpanel ? "Take the panel's cover off first (a screwdriver on it)."
             : !JBoxSite ? "Take the plate off first (a screwdriver on its screw)."
             : New == null || Place == BoxPlace.Doorbell ? "Take the junction box's cover off first (a screwdriver on its screws)." : "Open the disconnect's cover first.";
 
@@ -430,6 +470,8 @@ namespace PanelGame.Core
             if (t.IsSplice && t.Landed.Count >= t.Ports && !t.Landed.Contains(w))
                 return t.Lever ? "That lever connector is full: it has 3 ports. Use another one." : "That wire nut can't take another wire.";
             var d = DeviceOf(t);
+            if (d != null && d.Def.Kind == DeviceKind.LoadCenter && Sub.SpaceOf(t) > 0 && Sub.BreakerAt(d, Sub.SpaceOf(t)) == null)
+                return $"There's no breaker in space {Sub.SpaceOf(t)}. Snap one in first.";
             if (d != null && d.InBox && !d.Def.WallMounted) return $"The {d.Name} is screwed into the box. Back its screws out and pull it out first.";
             if (d != null && d.Def.WallMounted && t.Ports == 1 && t.Landed.Count >= 1 && !t.Landed.Contains(w))
                 return $"The {t.Label} already has a wire in it. A lug takes one conductor.";
@@ -511,6 +553,8 @@ namespace PanelGame.Core
         public string WhyCantRemoveOld()
         {
             if (Old == null) return "The old device is already out.";
+            if (Old.Def.Kind == DeviceKind.LoadCenter)
+                return Old.Wires.Any() ? "Take every wire off the old panel first: the feeder and all the circuits." : null;
             if (Old.Def.Kind == DeviceKind.MeterSocket)
                 return MeterIn ? "Pull the meter first." : Old.Wires.Any() ? "Take every conductor off the old socket's lugs first." : null;
             if (Old.Def.Kind == DeviceKind.Transformer)
@@ -530,6 +574,13 @@ namespace PanelGame.Core
                 return null;
             }
             if (Place == BoxPlace.Doorbell) return "This job is the doorbell transformer.";
+            if (def.Kind == DeviceKind.LoadCenter || Place == BoxPlace.Subpanel)
+            {
+                if (Place != BoxPlace.Subpanel) return "A load center is for a panel job.";
+                if (def.Kind != DeviceKind.LoadCenter) return "This job is the subpanel.";
+                if (Old != null) return "Take the old panel off the wall first.";
+                return null;
+            }
             if (def.Kind == DeviceKind.MeterSocket || Place == BoxPlace.Service)
             {
                 if (Place != BoxPlace.Service) return "A meter socket is service equipment: it goes where the service drop comes in.";
@@ -562,6 +613,8 @@ namespace PanelGame.Core
         public string WhyCantRemoveNew()
         {
             if (New == null) return "You haven't put a new device here.";
+            if (New.Def.Kind == DeviceKind.LoadCenter)
+                return New.Wires.Any() ? "Take the wires off the new panel first." : New.Brk.Any(x => x != null) ? "Pull the breakers out of it first." : null;
             if (New.Def.Kind == DeviceKind.Transformer)
                 return New.AllWires.Any() ? $"Take the wires off the {New.Name} first (its leads and its screws)." : null;
             if (New.InBox) return $"The {New.Name} is screwed in. Back its screws out first.";
@@ -587,7 +640,7 @@ namespace PanelGame.Core
 
         /// <summary>What this box's job used off the truck, at supply house prices.</summary>
         public double MaterialCost =>
-            (New != null ? New.Def.Price : 0) + (NewPlateId != null ? (PanelGame.Core.Devices.IsOutdoorCover(NewPlateId) ? 8 : 0.65) : 0) + 0.48 * SplicesMadeLever + 0.15 * SplicesMadeNut
+            (New != null ? New.Def.Price + New.Brk.Where(x => x != null && x != "=").Sum(x => Catalog.Breaker(x)?.Price ?? 0) : 0) + (FeederId != null ? FeederFeet * Sub.FeederPerFoot(FeederId) : 0) + (NewPlateId != null ? (PanelGame.Core.Devices.IsOutdoorCover(NewPlateId) ? 8 : 0.65) : 0) + 0.48 * SplicesMadeLever + 0.15 * SplicesMadeNut
             + (New != null ? New.Fuses.Count(f => f > 0) * 6.5 : 0);
 
         /// <summary>Can this fuse go in clip k (0 or 1) of the new disconnect?</summary>
@@ -980,7 +1033,7 @@ namespace PanelGame.Core
             string room = box.Room.Contains("'") ? box.Room : box.Room.ToLowerInvariant();
             if (d == null || d != box.New) { list.Add($"Install the new {Noun(box.Want)}."); return list; }
             if (!d.InBox) list.Add($"Fold the wires in and screw the {d.Name} into the box.");
-            else if (!box.PlateOn) list.Add(d.Def.Kind == DeviceKind.Disconnect ? "Close the disconnect's cover." : d.Def.Kind == DeviceKind.MeterSocket ? "Put the socket's cover back on over the meter." : d.Def.Kind == DeviceKind.Transformer ? "Put the junction box's cover back on." : "Put a plate on.");
+            else if (!box.PlateOn) list.Add(d.Def.Kind == DeviceKind.Disconnect ? "Close the disconnect's cover." : d.Def.Kind == DeviceKind.LoadCenter ? "Put the panel's cover back on." : d.Def.Kind == DeviceKind.MeterSocket ? "Put the socket's cover back on over the meter." : d.Def.Kind == DeviceKind.Transformer ? "Put the junction box's cover back on." : "Put a plate on.");
             if (!circuitOn) { list.Add("Turn the main and the circuit's breaker back ON."); return list; }
             switch (d.Def.Kind)
             {
@@ -997,6 +1050,16 @@ namespace PanelGame.Core
                     double v = Downstream(g, job);
                     if (!d.On) list.Add("Turn the disconnect's handle ON.");
                     else if (v < 216) list.Add($"The {box.Appliance} gets {v:0} V instead of 240 V.");
+                    break;
+                }
+                case DeviceKind.LoadCenter:
+                {
+                    foreach (var c in box.Branches)
+                        foreach (var l in c.Loads)
+                        {
+                            double v = g.Volts(Grid.SubNode(c, l.A), Grid.SubNode(c, l.B));
+                            if (v < l.RatedVolts * 0.9) { list.Add($"The {l.Name} ({c.Label}) gets {v:0} V instead of {l.RatedVolts} V."); break; }
+                        }
                     break;
                 }
                 case DeviceKind.MeterSocket:
@@ -1037,7 +1100,7 @@ namespace PanelGame.Core
                     break;
                 }
             }
-            if (box.Through && box.Place != BoxPlace.Disconnect && !(d.Def.Protective && d.Tripped))
+            if (box.Through && box.Place != BoxPlace.Disconnect && box.Place != BoxPlace.Subpanel && !(d.Def.Protective && d.Tripped))
             {
                 double v = Downstream(g, job);
                 if (v < 108) list.Add($"The outlets past this box get {v:0} V. The circuit has to keep going to them.");
@@ -1200,6 +1263,74 @@ namespace PanelGame.Core
             },
             new Rule
             {
+                Id = "sub-feeder", Title = "Subpanel feeder: four wires, sized for its breaker, on the right lugs", Sections = Both("215.2(A), 240.4(B), 310.16, 215.6"),
+                Check = j =>
+                {
+                    var b = j.Box; var d = b.New;
+                    if (d == null || d.Def.Kind != DeviceKind.LoadCenter) return None;
+                    var o = new List<string>();
+                    var f = b.Line;
+                    int amps = j.Panel.Circuits[b.Circuit].Slot.Breaker.Amps;
+                    if (f.Wire("G") == null)
+                    {
+                        o.Add("The feeder is still the old 3-wire cable. A subpanel needs a 4-wire feeder: two hots, an insulated neutral and a separate equipment ground. Pull new SER.");
+                        return o;
+                    }
+                    if (!Sub.FeederOk(f.Awg, f.Aluminum, amps)) o.Add($"The {f.Awg} AWG {(f.Aluminum ? "aluminum " : "")}feeder is good for {Sub.Ampacity(f.Awg, f.Aluminum)} A, on a {amps} A breaker in the main panel.");
+                    bool lugs = Connected(b, f.Wire("H"), d.T("L1")) && Connected(b, f.Wire("H2"), d.T("L2")) || Connected(b, f.Wire("H"), d.T("L2")) && Connected(b, f.Wire("H2"), d.T("L1"));
+                    if (!lugs) o.Add("The feeder's two hots aren't on the main lugs (L1 and L2).");
+                    if (!Connected(b, f.Wire("N"), d.T("NL"))) o.Add("The feeder's neutral isn't on the panel's neutral lug.");
+                    if (!Connected(b, f.Wire("G"), d.T("GB"))) o.Add("The feeder's bare ground isn't on the ground bar.");
+                    if (d.Def.Amps < amps) o.Add($"A {d.Def.Amps} A panel on a {amps} A feeder breaker.");
+                    return o;
+                },
+            },
+            new Rule
+            {
+                Id = "sub-isolated", Title = "Subpanel: neutrals isolated from the grounds, no bonding screw", Sections = Both("250.24(A)(5), 250.142(B), 408.40"),
+                Check = j =>
+                {
+                    var b = j.Box; var d = b.New;
+                    if (d == null || d.Def.Kind != DeviceKind.LoadCenter) return None;
+                    var o = new List<string>();
+                    if (d.Bonded) o.Add("The green bonding screw is in: it ties the neutral bar to the can. In a subpanel the neutral is bonded only back at the service, so take it out.");
+                    int g = d.T("NB").Landed.Concat(d.T("NL").Landed).Count(w => w.Role == ConductorRole.Ground);
+                    if (g > 0) o.Add($"{g} ground wire{(g > 1 ? "s are" : " is")} on the neutral bar. In a subpanel the grounds go on the ground bar.");
+                    int n = d.T("GB").Landed.Count(w => w.Role == ConductorRole.Neutral);
+                    if (n > 0) o.Add($"{n} neutral{(n > 1 ? "s are" : " is")} on the ground bar. Neutrals go on the isolated neutral bar.");
+                    return o;
+                },
+            },
+            new Rule
+            {
+                Id = "sub-breakers", Title = "Each circuit on a breaker that protects its wire", Sections = Both("240.4(D), 240.15(B), 408.4(A)"),
+                Check = j =>
+                {
+                    var b = j.Box; var d = b.New;
+                    if (d == null || d.Def.Kind != DeviceKind.LoadCenter) return None;
+                    var o = new List<string>();
+                    foreach (var c in b.Branches)
+                    {
+                        var hots = c.Wires.Where(w => DeviceBox.Which(w).StartsWith("H")).ToList();
+                        var defs = hots.Select(w => w.LandedOn != null && d.Terminals.Contains(w.LandedOn) ? Sub.BreakerAt(d, Sub.SpaceOf(w.LandedOn)) : null).ToList();
+                        if (defs.Any(x => x == null)) { o.Add($"\"{c.Label}\": a hot isn't on a breaker."); continue; }
+                        int max = c.Awg >= 14 ? 15 : c.Awg == 12 ? 20 : c.Awg == 10 ? 30 : c.Awg == 8 ? 40 : 55;
+                        if (defs[0].Amps > max) o.Add($"\"{c.Label}\" is {c.Awg} AWG on a {defs[0].Amps} A breaker: {max} A is the most that wire takes.");
+                        if (c.TwoHots)
+                        {
+                            int s0 = Sub.TopSpace(d, Sub.SpaceOf(hots[0].LandedOn)), s1 = Sub.TopSpace(d, Sub.SpaceOf(hots[1].LandedOn));
+                            if (!defs[0].TwoPole || s0 != s1 || hots[0].LandedOn == hots[1].LandedOn) o.Add($"\"{c.Label}\" is a 240 V circuit: its two hots go on the two poles of one 2-pole breaker.");
+                        }
+                        else if (defs[0].TwoPole) o.Add($"\"{c.Label}\" is a 120 V circuit on one pole of a 2-pole breaker. Use a single-pole breaker.");
+                        if (c.Wire("N") is Conductor nw && nw.LandedOn != d.T("NB")) o.Add($"\"{c.Label}\": the white isn't on the neutral bar.");
+                        if (c.Wire("G") is Conductor gw && gw.LandedOn != d.T("GB") && gw.LandedOn != d.T("NB")) o.Add($"\"{c.Label}\": the ground isn't on the ground bar.");
+                    }
+                    if (!b.DirectoryDone) o.Add("The circuit directory on the door is blank. Label every breaker (408.4(A)).");
+                    return o;
+                },
+            },
+            new Rule
+            {
                 Id = "meter-socket", Title = "Meter socket: line on top, load on the bottom, neutrals and the GEC on the neutral block", Sections = Both("230.66, 250.24(A), 110.3(B)"),
                 Check = j =>
                 {
@@ -1339,7 +1470,7 @@ namespace PanelGame.Core
                 Check = j =>
                 {
                     var d = j.Box.New;
-                    if (d == null || d.Def.Kind == DeviceKind.MeterSocket) return None;   // the meter socket is bonded through its neutral block: see meter-socket
+                    if (d == null || d.Def.Kind == DeviceKind.MeterSocket || d.Def.Kind == DeviceKind.LoadCenter) return None;   // see sub-isolated; the meter socket is bonded through its neutral block: see meter-socket
                     if (d.Def.Kind == DeviceKind.Transformer)
                     {
                         var lg = d.Leads.Wire("G"); var cg = j.Box.Line?.Wire("G");
@@ -1368,7 +1499,7 @@ namespace PanelGame.Core
                 {
                     var b = j.Box;
                     var grounds = b.Cables.Select(c => c.Wire("G")).Where(w => w != null).ToList();
-                    if (grounds.Count < 2 || b.Place == BoxPlace.Disconnect) return None;
+                    if (grounds.Count < 2 || b.Place == BoxPlace.Disconnect || b.Place == BoxPlace.Subpanel) return None;
                     for (int i = 1; i < grounds.Count; i++)
                         if (!BoxCheck.SplicedTogether(b, grounds[0], grounds[i]))
                             return new[] { "The grounds of the two cables only meet on the device. Splice them together with a pigtail to the green screw, so taking the device out doesn't break the ground to the outlets past it." };
