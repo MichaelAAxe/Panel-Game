@@ -357,7 +357,7 @@ namespace PanelGame
             // the plate: the one you put on, or the one you found
             string style = b.NewPlateId != null ? Devices.PlateStyleOf(b.NewPlateId) : b.OldPlate;
             bool oldOne = b.NewPlateId == null && b.Old != null;
-            var plateMat = oldOne && b.Old.Def.Id != "rocker" ? bm.Ivory : bm.White;
+            var plateMat = DevColor(b.PlateColor);
             var plate = Cube("Plate", t, new Vector3(0, 0, -0.0025f), new Vector3(0.07f, 0.115f, 0.005f), plateMat);
             MakeClickable(plate, new BoxPart { What = "plate", Device = b.Current },
                 (b.Current?.Def.IsReceptacle == true ? "Wall plate: screwdriver takes it off; meter or pen tests the receptacle; " : "Wall plate: screwdriver takes it off; ") + "empty hand uses the device");
@@ -531,7 +531,7 @@ namespace PanelGame
             t.SetParent(boxRig, false);
             t.localPosition = at;
             var def = d.Def;
-            var face = d.Old ? bm.Ivory : bm.White;
+            var face = d.Old ? bm.Ivory : DevColor(def.Color);
             float bw, bd, bh = 0.074f;
             switch (def.Kind)
             {
@@ -908,10 +908,11 @@ namespace PanelGame
                 if (Devices.IsPlate(id))
                 {
                     var g = At("Plate", at);
-                    Cube("Plate", g, new Vector3(0, 0.003f, 0), new Vector3(0.07f, 0.005f, 0.115f), bm.White);
+                    Cube("Plate", g, new Vector3(0, 0.003f, 0), new Vector3(0.07f, 0.005f, 0.115f), DevColor(Devices.ColorOf(id)));
                     var col = g.gameObject.AddComponent<BoxCollider>(); col.center = new Vector3(0, 0.01f, 0); col.size = new Vector3(0.08f, 0.03f, 0.12f);
                     string style = Devices.PlateStyleOf(id);
-                    var pk = new Pickup { Kind = HeldKind.Plate, StockId = id, Name = (style == "decora" ? "Decorator" : "Duplex") + " wall plate", Label = style == "decora" ? "Decora plate" : "Duplex plate", LabelOffset = new Vector3(0, 0.06f, 0) };
+                    string cn = Devices.ColorOf(id) == "" ? "" : " (" + Devices.ColorName(Devices.ColorOf(id)) + ")";
+                    var pk = new Pickup { Kind = HeldKind.Plate, StockId = id, Name = (style == "decora" ? "Decorator" : "Duplex") + " wall plate" + cn, Label = (style == "decora" ? "Decora plate" : "Duplex plate") + cn, LabelOffset = new Vector3(0, 0.06f, 0) };
                     AddPickup(g.gameObject, pk, pk.Name + " (from your truck)");
                     if (id == b.NewPlateId && b.PlateOn && !plateShown) { plateShown = true; pk.Consumed = true; g.gameObject.SetActive(false); }
                     continue;
@@ -927,7 +928,7 @@ namespace PanelGame
                 else
                 {
                     Cube("Box", go, new Vector3(0, 0.017f, 0), new Vector3(0.05f, 0.034f, 0.095f), PanelArt.Mat(new Color(0.75f, 0.68f, 0.55f), 0f, 0.3f));   // its carton
-                    Cube("Face", go, new Vector3(0, 0.0355f, 0), new Vector3(0.033f, 0.003f, 0.066f), bm.White);
+                    Cube("Face", go, new Vector3(0, 0.0355f, 0), new Vector3(0.033f, 0.003f, 0.066f), DevColor(def.Color));
                 }
                 var c2 = go.gameObject.AddComponent<BoxCollider>();
                 c2.center = new Vector3(0, 0.04f, 0); c2.size = def.Kind == DeviceKind.Disconnect ? new Vector3(0.18f, 0.1f, 0.26f) : new Vector3(0.06f, 0.06f, 0.1f);
@@ -951,7 +952,7 @@ namespace PanelGame
             if (oldPlateOff && b.Place != BoxPlace.Disconnect)
             {
                 var g = At("Old plate", bucketPos + toward * 0.05f - right * 0.24f);
-                Cube("Plate", g, new Vector3(0, 0.003f, 0), new Vector3(0.07f, 0.005f, 0.115f), b.Old != null || b.OldPlate != "decora" ? bm.Ivory : bm.White);
+                Cube("Plate", g, new Vector3(0, 0.003f, 0), new Vector3(0.07f, 0.005f, 0.115f), DevColor(b.OldPlateColor));
                 var col = g.gameObject.AddComponent<BoxCollider>(); col.center = new Vector3(0, 0.01f, 0); col.size = new Vector3(0.08f, 0.03f, 0.12f);
                 AddPickup(g.gameObject, new Pickup { Kind = HeldKind.Plate, StockId = null, Name = $"The old {b.OldPlate} plate", Label = "Old plate", LabelOffset = new Vector3(0, 0.05f, 0) },
                     $"The {b.OldPlate} plate you took off (it fits a device with a {b.OldPlate} face)");
@@ -1567,12 +1568,25 @@ namespace PanelGame
         }
 
         /// <summary>What's in your bucket, for the left panel.</summary>
+        readonly Dictionary<string, Material> devColors = new Dictionary<string, Material>();
+
+        /// <summary>Device and plate plastic in the customer's colors.</summary>
+        Material DevColor(string code)
+        {
+            code = code ?? "";
+            if (code == "") return bm.White;
+            if (code == "iv") return bm.Ivory;
+            if (devColors.TryGetValue(code, out var m) && m != null) return m;
+            var c = code == "la" ? new Color(0.86f, 0.8f, 0.68f) : code == "bk" ? new Color(0.06f, 0.06f, 0.065f) : code == "gy" ? new Color(0.52f, 0.53f, 0.54f) : Color.white;
+            return devColors[code] = PanelArt.Mat(c, 0f, 0.55f);
+        }
+
         string BucketSummary()
         {
             var parts = new List<string>();
             foreach (var g in tableDevices.GroupBy(x => x))
             {
-                string name = Devices.IsPlate(g.Key) ? (Devices.PlateStyleOf(g.Key) == "decora" ? "Decora plate" : "duplex plate") : Devices.Get(g.Key)?.Short ?? g.Key;
+                string name = Devices.IsPlate(g.Key) ? (Devices.ColorOf(g.Key) == "" ? "" : Devices.ColorName(Devices.ColorOf(g.Key)) + " ") + (Devices.PlateStyleOf(g.Key) == "decora" ? "Decora plate" : "duplex plate") : Devices.Get(g.Key)?.Short ?? g.Key;
                 parts.Add(g.Count() > 1 ? $"{g.Count()} x {name}" : name);
             }
             foreach (var id in tableBags) parts.Add(id == "wirenut" ? "wire nuts" : id == "lever" ? "lever connectors" : SupplyHouse.Get(id)?.Name ?? id);

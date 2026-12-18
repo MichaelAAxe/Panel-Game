@@ -2,6 +2,15 @@
 
 Each tested build gets a version number. It shows in the game (bottom right while walking, and at the top of "How to play"), and the commit on GitHub starts with it.
 
+## v0.6.1: spent materials, device colors, cleaner corners (Dec 18, 2026)
+
+Asked for by the person:
+- Rough-in: when a coil, a stack of boxes or a carton runs out, it leaves the grid on the floor and gets tossed in the back corner of the room (north-east, away from the doorway): cartons broken down flat, an empty coil's wrap balled up, the bag a stack of boxes came in. If you're still holding it when it runs out, it goes on the pile when you let go.
+- Rough-in: cables that go through a bored corner stud now turn the corner behind both walls' studs, where the two walls' cavities meet. Before, they cut across the inside corner and stuck out past the stud faces (where the drywall goes). Cables fanned out side by side up a stud also stay inside the stud depth now, and near a corner they fan through the right wall. A new core test checks that no cable gets past the stud faces.
+- Device jobs: the customer now asks for a color: white, ivory, light almond, black or gray, with a plate to match. On a receptacle swap they may also want a decorator receptacle, or a standard duplex like the others. It's in the work order, and the inspector writes up the wrong color, the wrong style, or an old plate that doesn't match ("customer's request").
+- Supply house: a section for each color (ivory, light almond, black, gray) with every receptacle, GFCI, switch and dimmer in that color, and both wall plates in 2-packs. White stays as before. The van's device kit is still white, so a colored job means a stop at the supply house.
+- Guesses: how often each color is asked for (white 45%, ivory 30%, black 9%, light almond 8%, gray 8%) and the colored plate prices.
+
 ## v0.6: a different house and customer each job (Dec 18, 2026)
 
 Asked for by the person: more than one house, so every job is a different customer, generated procedurally.

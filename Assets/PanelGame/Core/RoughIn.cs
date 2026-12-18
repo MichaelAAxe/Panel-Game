@@ -604,6 +604,34 @@ namespace PanelGame.Core
         /// the piece of cable ending there runs along framing you can staple it to.</summary>
         List<(P3 p, bool along)> Leg(object from, object to, string space)
         {
+            var pts = LegRaw(from, to, space);
+            if (space == Attic || pts.Count < 2) return pts;
+            // a hole bored through a corner stud sits in the other wall's cavity: turn the corner behind both walls'
+            // studs (where their cavity lines cross) instead of cutting across the inside corner into the room
+            var w = Walls.First(x => x.Id == space.Split('|')[0]);
+            P3? Corner(object o)
+            {
+                if (!(o is Hole h) || h.Member.IsPlate || h.Member.Wall == null || h.Member.Wall == w) return null;
+                var a = h.Member.Wall;
+                double den = w.Dx * a.Nx + w.Dz * a.Nz;
+                if (Math.Abs(den) < 1e-6) return null;
+                double ci = w.CavityInset;
+                double at = (a.CavityInset - ((w.X0 + w.Nx * ci - a.X0) * a.Nx + (w.Z0 + w.Nz * ci - a.Z0) * a.Nz)) / den;
+                return w.At(at, h.Pos, ci);
+            }
+            var cf = Corner(from); var ct = Corner(to);
+            if (ct.HasValue)
+            {
+                int last = pts.Count - 1;
+                pts.Insert(last, (ct.Value, pts[last].along));   // the run up to the corner keeps its flag
+                pts[last + 1] = (pts[last + 1].p, false);        // the turn into the hole runs along nothing
+            }
+            if (cf.HasValue) pts.Insert(1, (cf.Value, false));
+            return pts;
+        }
+
+        List<(P3 p, bool along)> LegRaw(object from, object to, string space)
+        {
             var pts = new List<(P3, bool)>();
             if (space == Attic)
             {

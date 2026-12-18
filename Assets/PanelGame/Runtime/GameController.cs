@@ -981,6 +981,7 @@ namespace PanelGame
             UpdateCameraRect();
             UpdatePower();
             UpdateFlashlight();
+            if (Site != null && Time.frameCount % 15 == 0) CheckEmpties();   // a coil you just finished goes on the pile once you let go
 
             if (held != null)
             {

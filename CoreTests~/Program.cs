@@ -404,6 +404,9 @@ static class Program
 
     static BoxDevice NewDevice(Job j, string id)
     {
+        // the customer's color; a test about something else doesn't care about duplex or decorator
+        if (Devices.Get(id)?.Kind != DeviceKind.Disconnect) id = Devices.Colored(Devices.BaseOf(id), j.Box.WantColor);
+        if (j.Box.WantDecora.HasValue && Devices.Get(id).IsReceptacle && Devices.Get(id).Decora != j.Box.WantDecora.Value) j.Box.WantDecora = null;
         Ok(j.Box.WhyCantPlaceNew(Devices.Get(id)), "place " + id);
         return j.Box.New = BoxDevice.Create(Devices.Get(id), "n");
     }
@@ -431,7 +434,9 @@ static class Program
         if (b.New.Def.Protective && BoxCheck.CanReset(BoxCheck.Live(j, reset: false), b.New)) b.New.Tripped = false;
     }
 
-    static string PlateFor(DeviceBox b, BoxDevice d) => d.Def.PlateStyle == b.OldPlate || d.Def.PlateStyle == "cover" ? null : Devices.PlateFor(d.Def.PlateStyle);
+    static string PlateFor(DeviceBox b, BoxDevice d) =>
+        d.Def.PlateStyle == "cover" || (d.Def.PlateStyle == b.OldPlate && (b.WantColor == null || b.OldPlateColor == b.WantColor)) ? null
+        : Devices.Colored(Devices.PlateFor(d.Def.PlateStyle), b.WantColor);
 
     /// Receptacle swap done right: line on the top screws (or LINE), load on the bottom (or LOAD), ground lead on green.
     static Job SolveReceptacle(int seed, CodeEdition e = CodeEdition.NEC2026, string id = null, bool reverse = false)
@@ -614,6 +619,23 @@ static class Program
         foreach (var b in s.Boxes.Where(b => b.Plan.Circuit == "light")) s.MakeUp(b);
     }
 
+    /// How far any cable point gets into the room past the studs' room-side faces (0 if none). Ceiling runs don't count.
+    static double Intrusion(RoughSite s)
+    {
+        double worst = 0;
+        foreach (var p in s.Pulls)
+            foreach (var g in p.Path)
+                for (int k = 0; k <= 10; k++)
+                {
+                    double t = k / 10.0;
+                    double x = g.A.X + (g.B.X - g.A.X) * t, y = g.A.Y + (g.B.Y - g.A.Y) * t, z = g.A.Z + (g.B.Z - g.A.Z) * t;
+                    if (s.Walls.Any(w => y > w.PlateBottom)) { if (y > s.Walls.Min(w => w.PlateBottom)) continue; }
+                    double inside = s.Walls.Min(w => (x - w.X0) * w.Nx + (z - w.Z0) * w.Nz);
+                    if (inside > worst) { worst = inside; Console.WriteLine($"  intrusion {inside * 1000:0} mm at ({x:0.000},{y:0.00},{z:0.000})"); }
+                }
+        return worst;
+    }
+
     static Job RoughJob(Levels.Scenario sc) => Levels.Scrambled(CodeEdition.NEC2026, 7, sc);
     static bool Fails(Job j, string rule) => Inspector.Inspect(j, CodeEdition.NEC2026).Violations.Any(v => v.RuleId == rule);
     static bool Clean(Job j) => Inspector.Inspect(j, CodeEdition.NEC2026).Passed;
@@ -651,6 +673,7 @@ static class Program
         Check(feet > 50 && feet < 120, $"the chain takes a believable amount of 12/2 ({feet} ft)");
         Check(r.Pulls.All(p => p.Holes.All(h => h.Member.Wall != null && !h.Member.IsPlate)), "the chain stays in the walls, through the studs");
 
+        Check(Intrusion(r) < 0.003, $"every cable stays behind the stud faces, corners included (worst {Intrusion(r) * 1000:0} mm into the room)");
         // ---- what the inspector writes up ----
         var p1 = r.Pulls.First(p => p.HomeRun);
         var nearBox = p1.Staples.Max();
@@ -990,8 +1013,27 @@ static class Program
         var again = Profile.Deserialize(v03.Serialize());
         Check(again.Truck.Count("rec15tr") == 10, "...and not again on the next load");
         Check(Profile.Deserialize("money=500\nxp=10\n").Truck.Count("rec15tr") == 10, "a save from before v0.3 gets one kit with the starter van");
-        Check(SupplyHouse.Items.Count(d => d.Kind == StockKind.Device) == Devices.All.Count && SupplyHouse.Get("disc30") != null && SupplyHouse.Get("plate-decora") != null,
-            "the supply house sells every device and both wall plates");
+        Check(SupplyHouse.Items.Count(d => d.Kind == StockKind.Device) == Devices.All.Count + 4 * (Devices.All.Count - 1) && SupplyHouse.Get("disc30") != null && SupplyHouse.Get("plate-decora") != null
+            && SupplyHouse.Get("rec15tr~iv") != null && SupplyHouse.Get("plate-decora~bk") != null && SupplyHouse.Get("disc30~iv") == null,
+            "the supply house sells every device and both wall plates, in white, ivory, light almond, black and gray (no colored disconnects)");
+
+        // ---- what the customer asked for ----
+        int sCol = SeedOf(Levels.Scenario.ReceptacleSwap, x => x.Box.WantColor == "iv" && x.Panel.Circuits[x.Box.Circuit].Slot.Breaker.HasArcFault && x.Box.WantDecora == null);
+        var colJob = SolveReceptacle(sCol, id: "rec15tr");
+        Check(Passes(colJob) && colJob.Box.New.Def.Color == "iv" && colJob.WorkOrder.Contains("ivory"), "an ivory request: an ivory receptacle with the old ivory plate passes");
+        var white = Levels.Scrambled(CodeEdition.NEC2026, sCol, Levels.Scenario.ReceptacleSwap);
+        white.Box.WantColor = "bk";
+        var cwb = Open(white);
+        var cwd = white.Box.New = BoxDevice.Create(Devices.Get("rec15tr"), "n");
+        Put(white, cwb.Line.Wire("H"), cwd.T("B1")); Put(white, cwb.Line.Wire("N"), cwd.T("S1"));
+        if (cwb.Load != null) { Put(white, cwb.Load.Wire("H"), cwd.T("B2")); Put(white, cwb.Load.Wire("N"), cwd.T("S2")); }
+        Put(white, GroundLead(cwb), cwd.T("G"));
+        CloseUp(white, null);
+        Check(Has(white, "customer-choice"), "a white receptacle and the old ivory plate where the customer asked for black: written up");
+        int sDec = SeedOf(Levels.Scenario.ReceptacleSwap, x => x.Box.WantDecora == true && x.Panel.Circuits[x.Box.Circuit].Slot.Breaker.HasArcFault);
+        var decJob = Levels.Scrambled(CodeEdition.NEC2026, sDec, Levels.Scenario.ReceptacleSwap);
+        Check(decJob.WorkOrder.Contains("decorator"), "a decorator request is in the work order");
+        Check(Devices.Get("rocker~gy")?.Short == "Rocker switch (gray)" && Devices.Get("plate-duplex~zz") == null && !Devices.IsPlate("plate-duplex~zz"), "colored ids: names, and unknown colors are refused");
     }
 
     static int Main()

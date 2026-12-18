@@ -678,8 +678,7 @@ namespace PanelGame.Core
                     job.Title = "Replace a worn receptacle in " + The(room);
                     job.Room = room;
                     job.WorkOrder = $"The receptacle {what} in {The(room)} is worn out: plugs fall right out of it, and the face is cracked. Replace it." +
-                        (mid ? " The outlets past it on the same circuit have to keep working." : "") +
-                        " The owner leaves the plate style up to you.";
+                        (mid ? " The outlets past it on the same circuit have to keep working." : "");
                     job.Fee = 145;
                     break;
                 }
@@ -717,6 +716,32 @@ namespace PanelGame.Core
                 }
                 default: // WhDisconnect
                 {
+                    WaterHeaterDisconnect();
+                    return;
+                }
+            }
+            // what the customer wants it to look like: a color (plate to match), and for a plain receptacle, the style
+            {
+                double x = rng.NextDouble();
+                string col = x < 0.45 ? "" : x < 0.75 ? "iv" : x < 0.83 ? "la" : x < 0.92 ? "bk" : "gy";
+                job.Box.WantColor = col;
+                string cn = Devices.ColorName(col);
+                string thing = sc == Scenario.DimmerSwap ? "dimmer" : sc == Scenario.GfciSwap ? "GFCI" : "receptacle";
+                job.WorkOrder += col == "" ? $" The customer wants a white {thing} and a white plate."
+                    : $" The customer wants {(col == "iv" ? "an" : "a")} {cn} {thing} with a {cn} plate to match{(col == "iv" ? " the rest of the house" : "")}.";
+                if (sc == Scenario.ReceptacleSwap)
+                {
+                    double y = rng.NextDouble();
+                    if (y < 0.3) { job.Box.WantDecora = true; job.WorkOrder += " They'd like a decorator (rectangular face) receptacle this time."; }
+                    else if (y < 0.5) { job.Box.WantDecora = false; job.WorkOrder += " They want a standard duplex receptacle like the others."; }
+                    else job.WorkOrder += " Duplex or decorator is up to you.";
+                }
+            }
+            return;
+
+            void WaterHeaterDisconnect()
+            {
+                {
                     var c = p.Circuits.FirstOrDefault(x => x.Use == CircuitUse.Fixed240 && x.Label == "Water heater") ?? AddWaterHeaterCircuit(p, rng);
                     c.Loads.Clear();
                     c.Loads.Add(new CircuitLoad { Name = "water heater element", A = "H", B = "H2", Watts = 4500 });
@@ -726,7 +751,6 @@ namespace PanelGame.Core
                     job.Device = "water heater";
                     job.WorkOrder = "The garage water heater is hardwired from a junction box on the wall beside it. The plumber replacing the tank next week wants a disconnect right there, so they can lock it off themselves. Replace the junction box with a 30 A non-fused disconnect: the circuit from the panel on LINE, the whip to the tank on LOAD. (The breaker in the panel is within sight, so the code doesn't require this one: the owner does.)";
                     job.Fee = 295;
-                    break;
                 }
             }
         }

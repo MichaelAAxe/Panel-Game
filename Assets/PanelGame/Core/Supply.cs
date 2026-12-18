@@ -113,6 +113,19 @@ namespace PanelGame.Core
             foreach (var (id, name, _, price) in Devices.Plates)
                 list.Add(new StockDef { Id = id, Name = name, Group = "Wall plates", Kind = StockKind.Plate, PackQty = 10, PackPrice = Math.Round(price * 10, 2), PackName = "pack of 10", PackBulk = 0.5,
                     UsedFor = id == "plate-duplex" ? "Round-slot duplex receptacles" : "Decorator devices: GFCI, AFCI, rocker switches, dimmers" });
+            // the same devices and plates in the other colors customers ask for, a section per color (sold each, plates in 2-packs)
+            foreach (var (code, cname) in Devices.Colors.Where(c => c.code != ""))
+            {
+                string grp = char.ToUpperInvariant(cname[0]) + cname.Substring(1) + " devices and plates";
+                foreach (var d in Devices.All.Where(x => x.Kind != DeviceKind.Disconnect))
+                {
+                    var v = Devices.Get(Devices.Colored(d.Id, code));
+                    list.Add(new StockDef { Id = v.Id, Name = v.Name, Group = grp, Kind = StockKind.Device, PackQty = 1, PackPrice = Math.Round(v.Price, 2), PackName = "each", PackBulk = 0.3, UsedFor = DeviceUse(v) });
+                }
+                foreach (var (id, name, _, price) in Devices.Plates)
+                    list.Add(new StockDef { Id = Devices.Colored(id, code), Name = name + ", " + cname, Group = grp, Kind = StockKind.Plate, PackQty = 2, PackPrice = Math.Round(price * 2 + 0.3, 2), PackName = "2-pack", PackBulk = 0.1,
+                        UsedFor = id == "plate-duplex" ? "Round-slot duplex receptacles" : "Decorator devices: GFCI, AFCI, rocker switches, dimmers" });
+            }
             // rough-in (v0.5): new-work boxes, staples and nail plates
             foreach (var b in RoughBoxes.All)
             {

@@ -41,6 +41,8 @@ namespace PanelGame.Core
         /// <summary>Arc-fault protection built in: an AFCI receptacle, or a dual-function (AFCI + GFCI) receptacle.</summary>
         public bool Afci;
         public double Price;
+        /// <summary>The device's color: "" white, "iv" ivory, "la" light almond, "bk" black, "gy" gray.</summary>
+        public string Color = "";
 
         public bool IsReceptacle => Kind == DeviceKind.Receptacle || Kind == DeviceKind.Gfci || Kind == DeviceKind.AfciReceptacle;
         public bool IsSwitch => Kind == DeviceKind.Switch || Kind == DeviceKind.Dimmer;
@@ -72,8 +74,37 @@ namespace PanelGame.Core
         static DeviceDef D(string id, string name, string shortName, DeviceKind kind, int amps, bool tr, bool decora, double price, bool afci = false) =>
             new DeviceDef { Id = id, Name = name, Short = shortName, Kind = kind, Amps = amps, TamperResistant = tr, Decora = decora, Price = price, Afci = afci };
 
-        public static DeviceDef Get(string id) => All.FirstOrDefault(d => d.Id == id);
-        public static bool IsDevice(string id) => All.Any(d => d.Id == id);
+        /// <summary>Device and plate colors. White is the plain id; the others add "~" and a code (rec15tr~iv is an ivory one).</summary>
+        public static readonly (string code, string name)[] Colors = { ("", "white"), ("iv", "ivory"), ("la", "light almond"), ("bk", "black"), ("gy", "gray") };
+        public static string ColorName(string code) => Colors.FirstOrDefault(c => c.code == (code ?? "")).name ?? "white";
+        static bool IsColor(string code) => Colors.Any(c => c.code == code);
+        public static string BaseOf(string id) { int i = id?.IndexOf('~') ?? -1; return i < 0 ? id : id.Substring(0, i); }
+        public static string ColorOf(string id) { int i = id?.IndexOf('~') ?? -1; return i < 0 ? "" : id.Substring(i + 1); }
+        public static string Colored(string baseId, string code) => string.IsNullOrEmpty(code) ? baseId : baseId + "~" + code;
+
+        static readonly Dictionary<string, DeviceDef> variants = new Dictionary<string, DeviceDef>();
+
+        public static DeviceDef Get(string id)
+        {
+            if (id == null) return null;
+            var b = All.FirstOrDefault(d => d.Id == BaseOf(id));
+            string c = ColorOf(id);
+            if (b == null || c == "") return b;
+            if (b.Kind == DeviceKind.Disconnect || !IsColor(c)) return null;
+            lock (variants)
+            {
+                if (variants.TryGetValue(id, out var v)) return v;
+                string cn = ColorName(c);
+                v = new DeviceDef
+                {
+                    Id = id, Name = b.Name + ", " + cn, Short = b.Short + " (" + cn + ")", Kind = b.Kind, Amps = b.Amps, TamperResistant = b.TamperResistant,
+                    Decora = b.Decora, Afci = b.Afci, Price = b.Price, Color = c,
+                };
+                variants[id] = v;
+                return v;
+            }
+        }
+        public static bool IsDevice(string id) => Get(id) != null;
 
         /// <summary>Wall plates: one for a duplex receptacle, one for anything decorator style (GFCI, AFCI, rocker, dimmer).</summary>
         public static readonly (string id, string name, string style, double price)[] Plates =
@@ -82,8 +113,8 @@ namespace PanelGame.Core
             ("plate-decora", "Decorator wall plate", "decora", 0.65),
         };
         public static string PlateFor(string style) => style == "decora" ? "plate-decora" : style == "duplex" ? "plate-duplex" : null;
-        public static bool IsPlate(string id) => Plates.Any(p => p.id == id);
-        public static string PlateStyleOf(string id) => Plates.FirstOrDefault(p => p.id == id).style;
+        public static bool IsPlate(string id) => Plates.Any(p => p.id == BaseOf(id)) && IsColor(ColorOf(id));
+        public static string PlateStyleOf(string id) => Plates.FirstOrDefault(p => p.id == BaseOf(id)).style;
     }
 
     /// <summary>A device in the box: the old one you found there, or the new one you're putting in.</summary>
@@ -191,6 +222,14 @@ namespace PanelGame.Core
         public bool PlateOn = true;
         /// <summary>The style of the plate you took off: you can put it back on a device that takes the same style.</summary>
         public string OldPlate = "duplex";
+        /// <summary>The color of the plate you took off ("" white, "iv" ivory...).</summary>
+        public string OldPlateColor = "iv";
+        /// <summary>What the customer asked for: a device and plate color (null: they don't mind), and for a receptacle
+        /// swap, decorator (true) or a standard duplex (false), null: up to you.</summary>
+        public string WantColor;
+        public bool? WantDecora;
+        /// <summary>The color of the plate on the box now.</summary>
+        public string PlateColor => NewPlateId != null ? PanelGame.Core.Devices.ColorOf(NewPlateId) : OldPlateColor;
         /// <summary>A plate from the truck went on (a different style than the old one).</summary>
         public string NewPlateId;
         /// <summary>The fixture a switch box controls, in watts.</summary>
@@ -478,7 +517,7 @@ namespace PanelGame.Core
             box.Splice(job, false, line.Wire("N"), light.Wire("N"));
             GroundBundle(job, box, old);
             Tight(old);
-            box.OldPlate = "decora";
+            box.OldPlate = "decora"; box.OldPlateColor = "";
             return box;
         }
 
@@ -666,6 +705,23 @@ namespace PanelGame.Core
                         _ => d.Def.Kind == b.Want,
                     };
                     return ok ? None : new[] { $"The work order asks for a {BoxCheck.Noun(b.Want)}. A {d.Def.Short} is installed." };
+                },
+            },
+            new Rule
+            {
+                Id = "customer-choice", Title = "The color and style the customer asked for", Sections = Both("customer's request"),
+                Check = j =>
+                {
+                    var b = j.Box; var d = b.New;
+                    if (d == null || (b.WantColor == null && b.WantDecora == null)) return None;
+                    var o = new List<string>();
+                    if (b.WantColor != null && d.Def.Color != b.WantColor)
+                        o.Add($"The customer asked for {PanelGame.Core.Devices.ColorName(b.WantColor)}. The new {BoxCheck.Noun(b.Want)} is {PanelGame.Core.Devices.ColorName(d.Def.Color)}.");
+                    if (b.WantDecora.HasValue && d.Def.IsReceptacle && d.Def.Decora != b.WantDecora.Value)
+                        o.Add(b.WantDecora.Value ? "The customer asked for a decorator (rectangular face) receptacle." : "The customer asked for a standard duplex receptacle, not a decorator.");
+                    if (b.WantColor != null && b.PlateOn && b.PlateColor != b.WantColor)
+                        o.Add($"The plate is {PanelGame.Core.Devices.ColorName(b.PlateColor)}: the customer wants {PanelGame.Core.Devices.ColorName(b.WantColor)} to match. Put a new plate on.");
+                    return o.ToArray();
                 },
             },
             new Rule

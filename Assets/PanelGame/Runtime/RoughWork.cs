@@ -700,10 +700,15 @@ namespace PanelGame
             foreach (var w in Site.Walls)
             {
                 double dn = (g.A.X - w.X0) * -w.Dz + (g.A.Z - w.Z0) * w.Dx;
-                if (System.Math.Abs(dn) < bestD) { bestD = System.Math.Abs(dn); best = w; }
+                double along = (g.A.X - w.X0) * w.Dx + (g.A.Z - w.Z0) * w.Dz;
+                // the wall the riser is in: near its line and within its length (at a corner both lines are close)
+                double score = System.Math.Abs(dn) + (along < -0.02 || along > w.Length + 0.02 ? 1.0 : 0.0);
+                if (score < bestD) { bestD = score; best = w; }
             }
             var n = best == null ? Vector3.forward : new Vector3((float)-best.Dz, 0f, (float)best.Dx);
-            return n * k;
+            // stay inside the stud depth: the fan never reaches the drywall side
+            float room = best == null ? 0.03f : (float)best.Depth / 2f - dia / 2f - 0.003f;
+            return n * Mathf.Clamp(k, -room, room);
         }
 
         (Vector3 at, Vector3 dir) PointOn(Pull p, double s)
@@ -749,12 +754,28 @@ namespace PanelGame
         /// <summary>Rough-in jobs: what you carried in sits on the subfloor a step inside the doorway.</summary>
         void BuildRoughMaterials()
         {
-            roughBagLabels.Clear();
+            roughBagLabels.Clear(); roughBagIds.Clear();
             // a pile in the middle of the floor, a step inside the doorway, clear of the walls and their marks
             // everything goes in one grid on the floor: rows across the room, a row further in each time a row fills
             int slot = 0;
             Vector3 Spot() { int k = slot++; return new Vector3(-2.3f + (k % 13) * 0.37f, FloorY, 0.95f + (k / 13) * 0.42f); }
-            foreach (var def in tableCables.Select(Catalog.Cable))
+            // used-up coils, stacks and cartons don't take a spot: they get tossed in the back corner, broken down
+            var shown = new Dictionary<string, int>();
+            bool Empty(string id)
+            {
+                shown.TryGetValue(id, out int k);
+                shown[id] = k + 1;
+                return k >= Units(id) - EmptyUnits(id);   // the first ones still have something in them, the rest are spent
+            }
+            int pile = 0;
+            builtEmpties = EmptySignature();
+            foreach (var id in tableCables.Concat(tableBoxes).Concat(tableBags).ToList())
+            {
+                if (!Empty(id)) continue;
+                BuildTrash(id, pile++);
+            }
+            shown.Clear();
+            foreach (var def in tableCables.Where(id => !Empty(id)).Select(Catalog.Cable).ToList())
             {
                 var go = new GameObject($"Coil {def.Name}");
                 go.transform.SetParent(tableItems, false);
@@ -777,7 +798,7 @@ namespace PanelGame
                 AddPickup(go, new Pickup { Kind = HeldKind.Cable, Cable = def, Name = def.Name, StockId = def.Id, Label = CoilLabel(def), LabelOffset = new Vector3(0, 0.14f, 0) },
                     $"{def.Name}: grab the end and pull it from box to box (${def.PerFoot:0.00}/ft)");
             }
-            foreach (var def in tableBoxes.Select(RoughBoxes.Get).Where(d => d != null))
+            foreach (var def in tableBoxes.Where(id => !Empty(id)).Select(RoughBoxes.Get).Where(d => d != null).ToList())
             {
                 var go = new GameObject($"Boxes {def.Name}");
                 go.transform.SetParent(tableItems, false);
@@ -801,7 +822,7 @@ namespace PanelGame
                 AddPickup(go, new Pickup { Kind = HeldKind.NewBox, RoughBox = def, StockId = def.Id, Name = def.Name, Label = $"{def.Short} ({BoxesLeft(def)}{(Units(def.Id) > 1 ? " in all" : "")})", LabelOffset = new Vector3(0, 0.33f, 0) },
                     $"{def.Name}: take one and click a box mark to nail it up");
             }
-            foreach (var id in tableBags)
+            foreach (var id in tableBags.Where(id => !Empty(id)).ToList())
             {
                 var go = new GameObject("Carton " + id);
                 go.transform.SetParent(tableItems, false);
@@ -812,6 +833,7 @@ namespace PanelGame
                 bc.center = new Vector3(0, 0.04f, 0); bc.size = new Vector3(0.15f, 0.09f, 0.11f);
                 MakeClickable(go, new RoughBag { Id = id }, BagName(id));
                 roughBagLabels.Add((go.transform.position + new Vector3(0, 0.14f, 0), BagLabel(id)));
+                roughBagIds.Add(id);
             }
             SetLayer(tableItems, AdditionLayer);
         }
@@ -843,8 +865,82 @@ namespace PanelGame
             }
             for (int i = 0; i < roughBagLabels.Count; i++)
             {
-                string id = tableBags.ElementAtOrDefault(i);
+                string id = roughBagIds.ElementAtOrDefault(i);
                 if (id != null) roughBagLabels[i] = (roughBagLabels[i].at, BagLabel(id));
+            }
+            CheckEmpties();
+        }
+
+        // ================= spent materials =================
+
+        readonly List<string> roughBagIds = new List<string>();
+        string builtEmpties = "";
+
+        /// <summary>How much of id is left in the room (feet, boxes or pieces).</summary>
+        int LeftOf(string id)
+        {
+            var s = Site;
+            if (Catalog.IsCable(id)) return CoilLeft(Catalog.Cable(id));
+            if (RoughBoxes.IsBox(id)) return BoxesLeft(RoughBoxes.Get(id));
+            int used = s == null ? 0 : id == "staples" ? s.StaplesUsed : id == "nailplate" ? s.PlatesUsed : id == "wirenut" ? s.WireNutsUsed : 0;
+            return System.Math.Max(0, Carried(id) - used);
+        }
+
+        /// <summary>How many of the coils, stacks or cartons of id you carried in are used up.</summary>
+        int EmptyUnits(string id)
+        {
+            int units = Units(id), per = PerUnit(id);
+            if (units == 0 || per >= 1000000) return 0;
+            int left = LeftOf(id);
+            int stillGoing = (left + per - 1) / per;
+            return System.Math.Max(0, units - stillGoing);
+        }
+
+        string EmptySignature() => string.Join(",", tableCables.Concat(tableBoxes).Concat(tableBags).Distinct().Select(id => id + ":" + EmptyUnits(id)));
+
+        /// <summary>When a coil, stack or carton runs out, it goes on the pile (once your hands are free of it).</summary>
+        void CheckEmpties()
+        {
+            if (Site == null || tableItems == null) return;
+            if (EmptySignature() == builtEmpties) return;
+            if (heldItem != null && heldItem.Go != null && heldItem.Go.transform.IsChildOf(tableItems)) return;   // not while you're holding it
+            BuildTableItems();
+        }
+
+        /// <summary>A spent coil or carton, tossed in the back corner: the cardboard broken down flat, an empty coil's
+        /// wrap balled up, the bag a stack of boxes came in.</summary>
+        void BuildTrash(string id, int k)
+        {
+            var go = new GameObject("Spent " + id);
+            go.transform.SetParent(tableItems, false);
+            // the back corner (north-east, away from the doorway), each piece a little off the last
+            float jx = ((k * 37) % 11) / 11f - 0.5f, jz = ((k * 53) % 7) / 7f - 0.5f;
+            go.transform.localPosition = new Vector3(2.55f + jx * 0.25f, FloorY + 0.004f + (k % 6) * 0.007f, 3.95f + jz * 0.25f);
+            go.transform.localRotation = Quaternion.Euler(0, (k * 47) % 90 - 45, 0);
+            if (Catalog.IsCable(id))
+            {
+                // the shrink wrap off an empty coil, balled up, and its paper label
+                var ball = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                ball.name = "Wrap"; ball.transform.SetParent(go.transform, false);
+                ball.transform.localPosition = new Vector3(0, 0.05f, 0);
+                ball.transform.localScale = new Vector3(0.16f, 0.09f, 0.13f);
+                ball.GetComponent<Renderer>().sharedMaterial = PanelArt.Mat(new Color(0.9f, 0.9f, 0.92f), 0f, 0.85f);
+                NoCollider(ball);
+                NoCollider(Box("Label", new Vector3(0.09f, 0.003f, 0.02f), new Vector3(0.12f, 0.004f, 0.08f), PanelArt.Mat(JacketColor(Catalog.Cable(id)), 0f, 0.3f), go.transform));
+            }
+            else if (RoughBoxes.IsBox(id))
+            {
+                // the clear bag the boxes came in, flat on the floor
+                NoCollider(Box("Empty bag", new Vector3(0, 0.003f, 0), new Vector3(0.32f, 0.006f, 0.24f), PanelArt.Mat(new Color(0.85f, 0.88f, 0.9f), 0f, 0.9f), go.transform));
+            }
+            else
+            {
+                // a carton broken down flat: the four sides in a row, flaps and all
+                var col = id == "wirenut" ? new Color(0.85f, 0.75f, 0.2f) : id == "nailplate" ? new Color(0.55f, 0.57f, 0.6f) : new Color(0.66f, 0.53f, 0.36f);
+                var m = PanelArt.Mat(col, 0f, 0.3f);
+                NoCollider(Box("Flattened carton", new Vector3(0, 0.003f, 0), new Vector3(0.5f, 0.005f, 0.18f), m, go.transform));
+                for (int i = 1; i < 4; i++)
+                    NoCollider(Box("Fold", new Vector3(-0.25f + i * 0.125f, 0.0058f, 0), new Vector3(0.003f, 0.001f, 0.18f), PanelArt.Mat(col * 0.7f, 0f, 0.3f), go.transform));
             }
         }
 

@@ -128,7 +128,7 @@ Every job is a random work order on a freshly scrambled panel: different existin
 Press T (or click the van) for the truck screen. Its tabs:
 
 - On the truck: everything on the van's shelves. Standing at the van, put things on the table: up to 7 breakers, 3 coils and 3 bags. Anything on the table can go back on the truck. What you used comes off the truck when you get paid.
-- Supply house: Bus Bar Electric Supply. Open a section, add boxes, coils, breakers, devices or plates to your order and buy it. Cash goes first and the rest goes on your account (up to $750), which comes out of your next payday. A run in the middle of a job takes 40 minutes and 8 energy; the "Restock the truck" button on the payday screen is free.
+- Supply house: Bus Bar Electric Supply. Open a section, add boxes, coils, breakers, devices or plates to your order and buy it. Devices and plates come in white, ivory, light almond, black and gray (a section for each color): device jobs say which color the customer wants. Cash goes first and the rest goes on your account (up to $750), which comes out of your next payday. A run in the middle of a job takes 40 minutes and 8 energy; the "Restock the truck" button on the payday screen is free.
 - Van upgrades: more shelf room (steel shelving, stacking bins, a high-roof van) and racks (ladder, conduit tube, wire reels). Paid in cash.
 - Tool tree: the same as on the career screen.
 
