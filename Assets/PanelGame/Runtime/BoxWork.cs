@@ -68,7 +68,8 @@ namespace PanelGame
         {
             public Material White, Ivory, NewBack, OldBack, Yoke, Brass, Nickel, GreenScrew, Slot, Copper, Burnt,
                 InsBlack, InsWhite, InsRed, InsGreen, Tape, BoxBlue, Steel, SteelDark, Lever, LeverTab, NutYellow, NutRed,
-                JacketWhite, JacketYellow, JacketOrange, Flex, Label, Handle, Bucket, BucketIn, Insulator, Tin, LedGreen, LedRed, Sticker;
+                JacketWhite, JacketYellow, JacketOrange, Flex, Label, Handle, Bucket, BucketIn, Insulator, Tin, LedGreen, LedRed, Sticker,
+                WpGray, FuseBody, Condenser, CondenserDark, Pad, Bubble, Copper2, Armaflex;
         }
 
         static Material Glow(Color c) { var m = PanelArt.Mat(c, 0f, 0.6f); PanelArt.SetEmission(m, c * 1.4f); return m; }
@@ -114,6 +115,14 @@ namespace PanelGame
                 LedGreen = Glow(new Color(0.2f, 0.9f, 0.3f)),
                 LedRed = Glow(new Color(0.95f, 0.15f, 0.1f)),
                 Sticker = PanelArt.Mat(new Color(0.98f, 0.85f, 0.1f), 0f, 0.4f),
+                WpGray = PanelArt.Mat(new Color(0.5f, 0.52f, 0.53f), 0.3f, 0.4f),        // die-cast weatherproof box and covers
+                FuseBody = PanelArt.Mat(new Color(0.62f, 0.5f, 0.33f), 0f, 0.3f),         // fiber cartridge fuse tube
+                Condenser = PanelArt.Mat(new Color(0.78f, 0.77f, 0.72f), 0.2f, 0.45f, true, 3f),
+                CondenserDark = PanelArt.Mat(new Color(0.16f, 0.17f, 0.17f), 0.4f, 0.35f),
+                Pad = PanelArt.Mat(new Color(0.6f, 0.6f, 0.58f), 0f, 0.15f, true, 2f),
+                Bubble = PanelArt.Mat(new Color(0.72f, 0.74f, 0.76f), 0f, 0.85f),         // the in-use cover's hood
+                Copper2 = PanelArt.Mat(new Color(0.78f, 0.47f, 0.28f), 0.9f, 0.55f),
+                Armaflex = PanelArt.Mat(new Color(0.05f, 0.05f, 0.05f), 0f, 0.2f),
             };
         }
 
@@ -139,6 +148,27 @@ namespace PanelGame
             var b = job.Box;
             if (b == null) return;
             MakeBoxMats();
+            if (acSolid.HasValue) { solids[Level.Main].Remove(acSolid.Value); acSolid = null; }
+            if (b.Site == "ac")
+            {
+                // outside, on the garage's driveway wall past the big door, the condenser on its pad below it
+                boxPos = new Vector3(-3.335f, FloorY + 1.25f, -0.42f);
+                boxRot = Quaternion.LookRotation(Vector3.right);
+                boxLayer = 0;
+                bucketPos = new Vector3(-4.0f, FloorY, -0.8f);
+                acSolid = Rect.MinMaxRect(CondenserAt.x - 0.4f, CondenserAt.z - 0.36f, -3.33f, CondenserAt.z + 0.36f);
+                solids[Level.Main].Add(acSolid.Value);
+                return;
+            }
+            if (b.Site == "outdoor")
+            {
+                // a weatherproof box on a siding block on the garage's driveway wall, beside the big door
+                boxPos = new Vector3(-3.33f - WpBoxDepth - 0.012f, FloorY + 0.55f, -0.15f);
+                boxRot = Quaternion.LookRotation(Vector3.right);
+                boxLayer = 0;
+                bucketPos = new Vector3(-3.8f, FloorY, 0.15f);
+                return;
+            }
             if (b.Place == BoxPlace.Disconnect)
             {
                 // the garage's back wall, above and to the right of the water heater
@@ -171,6 +201,17 @@ namespace PanelGame
             // the switch in the box runs the room's light now; the house's own switch state no longer matters
             if (b.Place == BoxPlace.Switch && boxWall.Controls != null) SetRoomLights(boxWall.Controls, true);
         }
+
+        Rect? acSolid;                                              // the condenser on its pad (an A/C job's obstacle)
+        static readonly Vector3 CondenserAt = new Vector3(-3.76f, 0f, 0.04f);  // its pad's center (x, z)
+        const float WpBoxDepth = 0.058f;                            // a die-cast weatherproof box stands this far off the siding
+
+        /// <summary>Where the job's box is, in words: "above the water heater", "in the kitchen".</summary>
+        string BoxWhere(DeviceBox b) =>
+            b.Site == "ac" ? "outside on the garage wall, by the A/C condenser"
+            : b.Site == "outdoor" ? "outside on the garage wall, beside the big door"
+            : b.Place == BoxPlace.Disconnect ? "above the water heater"
+            : "in the " + RoomName(b.Room);
 
         void Hide(GameObject go)
         {
@@ -249,7 +290,7 @@ namespace PanelGame
             b.SplicesMadeLever = mySplices.Count(s => s.Lever && b.Splices.Contains(s));
             b.SplicesMadeNut = mySplices.Count(s => !s.Lever && b.Splices.Contains(s));
 
-            if (b.Place == BoxPlace.Disconnect) BuildWaterHeaterSite(b);
+            if (b.Place == BoxPlace.Disconnect) BuildDisconnectSite(b);
             else BuildWallBox(b);
             foreach (var d in b.Devices)
                 if (d.Def.Kind != DeviceKind.Disconnect) BuildDeviceModel(d, DevicePos(b, d));
@@ -331,32 +372,44 @@ namespace PanelGame
         {
             var t = boxRig;
             const float hw = 0.0285f, hh = 0.0485f, depth = 0.057f;
-            Cube("Box side", t, new Vector3(-hw, 0, depth / 2f), new Vector3(0.003f, hh * 2f, depth), bm.BoxBlue);
-            Cube("Box side", t, new Vector3(hw, 0, depth / 2f), new Vector3(0.003f, hh * 2f, depth), bm.BoxBlue);
-            Cube("Box top", t, new Vector3(0, hh, depth / 2f), new Vector3(hw * 2f, 0.003f, depth), bm.BoxBlue);
-            Cube("Box bottom", t, new Vector3(0, -hh, depth / 2f), new Vector3(hw * 2f, 0.003f, depth), bm.BoxBlue);
-            Cube("Box back", t, new Vector3(0, 0, depth), new Vector3(hw * 2f, hh * 2f, 0.003f), bm.BoxBlue);
+            bool wp = b.Outdoor;
+            var bx = wp ? bm.WpGray : bm.BoxBlue;
+            float wall = wp ? 0.006f : 0.003f;   // die-cast walls are thicker
+            Cube("Box side", t, new Vector3(-hw, 0, depth / 2f), new Vector3(wall, hh * 2f, depth), bx);
+            Cube("Box side", t, new Vector3(hw, 0, depth / 2f), new Vector3(wall, hh * 2f, depth), bx);
+            Cube("Box top", t, new Vector3(0, hh, depth / 2f), new Vector3(hw * 2f, wall, depth), bx);
+            Cube("Box bottom", t, new Vector3(0, -hh, depth / 2f), new Vector3(hw * 2f, wall, depth), bx);
+            Cube("Box back", t, new Vector3(0, 0, depth), new Vector3(hw * 2f, hh * 2f, 0.003f), bx);
             foreach (float y in new[] { 0.052f, -0.052f })   // the ears the device screws into
-                Cube("Box ear", t, new Vector3(0, y, 0.001f), new Vector3(0.014f, 0.009f, 0.002f), bm.BoxBlue);
+                Cube("Box ear", t, new Vector3(0, y, 0.001f), new Vector3(0.014f, 0.009f, 0.002f), bx);
+            if (wp)
+            {
+                // a surface box: it sits out on a siding mounting block, its hub plugs on the top showing
+                Cube("Mounting block", t, new Vector3(0, 0, depth + 0.007f), new Vector3(0.13f, 0.19f, 0.012f), bm.Label);
+                Cube("Mounting block face", t, new Vector3(0, 0, depth + 0.0005f), new Vector3(0.1f, 0.15f, 0.002f), bm.Label);
+                foreach (float x in new[] { -0.014f, 0.014f })
+                    Rod("Hub plug", t, new Vector3(x, hh + 0.004f, depth / 2f), Vector3.up, 0.014f, 0.006f, bm.WpGray);
+            }
             Hit(t, new Vector3(0, 0, 0.004f), new Vector3(hw * 2f, hh * 2f, 0.002f), new BoxPart { What = "box" },
                 "The box (a device or a plate in your hand goes here; a screwdriver mounts the device)");
 
-            // the cables come down inside the wall and in through the top of the box
+            // the cables come down inside the wall and in through the top of the box (outside: through the wall, into its back)
             int n = b.Cables.Count;
             for (int i = 0; i < n; i++)
             {
                 var c = b.Cables[i];
                 float x = (i - (n - 1) / 2f) * 0.019f;
-                StaticBoxTube("Cable " + c.Id, new[] { new Vector3(x, 0.2f, 0.04f), new Vector3(x, 0.039f, 0.036f) }, 0.0045f, JacketFor(c.Awg));
+                if (wp) StaticBoxTube("Cable " + c.Id, new[] { new Vector3(x, 0.02f, 0.12f), new Vector3(x, 0.02f, 0.05f), new Vector3(x, 0.039f, 0.036f) }, 0.0045f, JacketFor(c.Awg));
+                else StaticBoxTube("Cable " + c.Id, new[] { new Vector3(x, 0.2f, 0.04f), new Vector3(x, 0.039f, 0.036f) }, 0.0045f, JacketFor(c.Awg));
                 if (BoxOpen(b)) boxLabels.Add((new Vector3(x, 0.03f, -0.01f), c.Id.ToUpperInvariant()));
                 for (int k = 0; k < c.Wires.Count; k++)
                     boxAnchor[c.Wires[k]] = new Vector3(x + (k - (c.Wires.Count - 1) / 2f) * 0.0032f, 0.038f, 0.036f);
             }
 
             if (!b.PlateOn) return;
+            if (wp) { BuildOutdoorCover(b); return; }
             // the plate: the one you put on, or the one you found
             string style = b.NewPlateId != null ? Devices.PlateStyleOf(b.NewPlateId) : b.OldPlate;
-            bool oldOne = b.NewPlateId == null && b.Old != null;
             var plateMat = DevColor(b.PlateColor);
             var plate = Cube("Plate", t, new Vector3(0, 0, -0.0025f), new Vector3(0.07f, 0.115f, 0.005f), plateMat);
             MakeClickable(plate, new BoxPart { What = "plate", Device = b.Current },
@@ -369,35 +422,102 @@ namespace PanelGame
             }
         }
 
-        // ---------- the water heater's junction box, or the disconnect that replaces it ----------
-
-        void BuildWaterHeaterSite(DeviceBox b)
+        /// <summary>The weatherproof cover on an outdoor box: a flat cover with spring lids (the old, cracked one, or a
+        /// new one), or an in-use cover whose hood stays shut with a cord plugged in.</summary>
+        void BuildOutdoorCover(DeviceBox b)
         {
             var t = boxRig;
-            // the flexible whip from the bottom of the box down to the junction box on top of the water heater
-            var tank = boxRig.InverseTransformPoint(new Vector3(-2.36f, FloorY + 1.63f, -0.27f));
+            bool inUse = b.NewPlateId != null && Devices.BaseOf(b.NewPlateId) == "cover-inuse";
+            bool old = b.NewPlateId == null;
+            var part = new BoxPart { What = "plate", Device = b.Current };
+            string tip = (inUse ? "In-use (bubble) cover" : old ? "The old flat weatherproof cover (cracked lids)" : "Flat weatherproof cover")
+                         + ": screwdriver takes it off; meter or pen tests the receptacle; empty hand uses the device";
+            var plate = Cube("Cover plate", t, new Vector3(0, 0, -0.004f), new Vector3(0.08f, 0.125f, 0.008f), bm.WpGray);
+            MakeClickable(plate, part, tip);
+            plate.AddComponent<BoxCollider>();
+            foreach (var (sx, sy) in new[] { (-0.03f, 0.052f), (0.03f, 0.052f), (-0.03f, -0.052f), (0.03f, -0.052f) })
+                Rod("Cover screw", t, new Vector3(sx, sy, -0.0085f), Vector3.back, 0.005f, 0.0012f, bm.Nickel);
+            if (inUse)
+            {
+                // the hood, hinged at the top, deep enough to close over a plug
+                var hood = Cube("Bubble hood", t, new Vector3(0, -0.004f, -0.045f), new Vector3(0.088f, 0.13f, 0.074f), bm.Bubble);
+                MakeClickable(hood, part, tip);
+                hood.AddComponent<BoxCollider>();
+                Cube("Hood hinge", t, new Vector3(0, 0.062f, -0.012f), new Vector3(0.09f, 0.008f, 0.01f), bm.WpGray);
+                Cube("Cord knockout", t, new Vector3(0, -0.068f, -0.07f), new Vector3(0.03f, 0.004f, 0.012f), bm.WpGray);
+                boxLabels.Add((new Vector3(0, 0.09f, -0.04f), "IN-USE COVER"));
+                return;
+            }
+            // two spring-loaded lids over the receptacle's faces (or one over a GFCI)
+            bool one = b.Current != null && b.Current.Def.Kind == DeviceKind.Gfci;
+            foreach (float y in one ? new[] { 0f } : new[] { 0.021f, -0.021f })
+            {
+                var lid = Cube("Lid", t, new Vector3(0, y, -0.0095f), new Vector3(0.05f, one ? 0.074f : 0.034f, 0.003f), bm.WpGray);
+                MakeClickable(lid, part, tip);
+                lid.AddComponent<BoxCollider>();
+                if (old) Cube("Crack", t, new Vector3(0.006f, y + 0.004f, -0.0112f), new Vector3(0.03f, 0.0012f, 0.0004f), bm.Slot, Quaternion.Euler(0, 0, 28f));
+            }
+        }
+
+        // ---------- the appliance's junction box, or the disconnect that replaces it ----------
+
+        /// <summary>A disconnect's enclosure and where its parts sit (rig-local: x across, y up, z out of the wall is -z).</summary>
+        struct DiscBox { public float W, Top, Bot, Deep, LineY, BladeY, LoadY, FuseTop, FuseBot, LugX, FuseDia; }
+
+        static DiscBox DiscGeom(DeviceDef d)
+        {
+            bool big = d.Amps > 30;
+            float s = big ? 1.2f : 1f;
+            if (!d.Fusible)
+                return new DiscBox { W = 0.085f * s, Top = 0.105f * s, Bot = -0.145f * s, Deep = 0.09f * s, LineY = 0.05f * s, BladeY = -0.02f * s, LoadY = -0.09f * s, LugX = 0.026f * s };
+            // fusible: the fuses hang in their clips under the switch, on its load side (dead with the handle OFF)
+            float flen = big ? 0.076f : 0.051f, ft = -0.02f * s;
+            return new DiscBox
+            {
+                W = 0.09f * s, Top = 0.13f * s, Bot = ft - flen - 0.075f, Deep = 0.095f * s, LineY = 0.085f * s, BladeY = 0.03f * s,
+                FuseTop = ft, FuseBot = ft - flen, LoadY = ft - flen - 0.03f, LugX = 0.028f * s, FuseDia = big ? 0.027f : 0.021f,
+            };
+        }
+
+        void BuildDisconnectSite(DeviceBox b)
+        {
+            var t = boxRig;
+            bool ac = b.Site == "ac";
             bool disc = b.New != null;
-            float bottom = disc ? -0.145f : -0.052f;
-            StaticBoxTube("Whip", new[] { new Vector3(0.02f, bottom + 0.012f, -0.03f), new Vector3(0.02f, bottom - 0.08f, -0.04f), tank + new Vector3(0, 0.12f, 0), tank }, 0.008f, bm.Flex);
-            var tj = Cube("Water heater junction box", t, tank + new Vector3(0, -0.01f, 0), new Vector3(0.07f, 0.03f, 0.05f), bm.Steel);
+            var g = disc ? DiscGeom(b.New.Def) : default;
+            float bottom = disc ? g.Bot : -0.052f;
             Cube("Whip connector", t, new Vector3(0.02f, bottom - 0.004f, -0.03f), new Vector3(0.016f, 0.012f, 0.016f), bm.Tin);
             if (b.Load != null)
                 for (int k = 0; k < b.Load.Wires.Count; k++)
                     boxAnchor[b.Load.Wires[k]] = new Vector3(0.02f + (k - 1) * 0.0034f, bottom + 0.014f, -0.03f);
+            if (ac)
+            {
+                // liquidtight whip down to the condenser's electrical panel, then the condenser itself
+                var end = BuildCondenser(b);
+                StaticBoxTube("Whip", new[] { new Vector3(0.02f, bottom + 0.012f, -0.03f), new Vector3(0.02f, bottom - 0.1f, -0.045f), end + new Vector3(0, 0.16f, 0), end }, 0.009f, bm.CondenserDark);
+            }
+            else
+            {
+                // the flexible whip from the bottom of the box down to the junction box on top of the water heater
+                var tank = boxRig.InverseTransformPoint(new Vector3(-2.36f, FloorY + 1.63f, -0.27f));
+                StaticBoxTube("Whip", new[] { new Vector3(0.02f, bottom + 0.012f, -0.03f), new Vector3(0.02f, bottom - 0.08f, -0.04f), tank + new Vector3(0, 0.12f, 0), tank }, 0.008f, bm.Flex);
+                Cube("Water heater junction box", t, tank + new Vector3(0, -0.01f, 0), new Vector3(0.07f, 0.03f, 0.05f), bm.Steel);
+            }
 
             if (!disc)
             {
-                // a 4 in square box on the drywall, a blank cover screwed on
+                // a 4 in square box on the wall (a gray weatherproof one outside), a blank cover screwed on
                 const float h = 0.052f, d = 0.054f;
-                Cube("Junction box back", t, new Vector3(0, 0, -0.001f), new Vector3(h * 2f, h * 2f, 0.002f), bm.Steel);
-                Cube("Junction box side", t, new Vector3(-h, 0, -d / 2f), new Vector3(0.002f, h * 2f, d), bm.Steel);
-                Cube("Junction box side", t, new Vector3(h, 0, -d / 2f), new Vector3(0.002f, h * 2f, d), bm.Steel);
-                Cube("Junction box top", t, new Vector3(0, h, -d / 2f), new Vector3(h * 2f, 0.002f, d), bm.Steel);
-                Cube("Junction box bottom", t, new Vector3(0, -h, -d / 2f), new Vector3(h * 2f, 0.002f, d), bm.Steel);
+                var m = b.Outdoor ? bm.WpGray : bm.Steel;
+                Cube("Junction box back", t, new Vector3(0, 0, -0.001f), new Vector3(h * 2f, h * 2f, 0.002f), m);
+                Cube("Junction box side", t, new Vector3(-h, 0, -d / 2f), new Vector3(0.002f, h * 2f, d), m);
+                Cube("Junction box side", t, new Vector3(h, 0, -d / 2f), new Vector3(0.002f, h * 2f, d), m);
+                Cube("Junction box top", t, new Vector3(0, h, -d / 2f), new Vector3(h * 2f, 0.002f, d), m);
+                Cube("Junction box bottom", t, new Vector3(0, -h, -d / 2f), new Vector3(h * 2f, 0.002f, d), m);
                 Hit(t, new Vector3(0, 0, -0.004f), new Vector3(h * 2f, h * 2f, 0.004f), new BoxPart { What = "jbox" }, "Junction box (the disconnect goes here once its wire nuts are off)");
                 if (b.PlateOn)
                 {
-                    var cover = Cube("Blank cover", t, new Vector3(0, 0, -d - 0.001f), new Vector3(h * 2f + 0.002f, h * 2f + 0.002f, 0.0015f), bm.Steel);
+                    var cover = Cube("Blank cover", t, new Vector3(0, 0, -d - 0.001f), new Vector3(h * 2f + 0.002f, h * 2f + 0.002f, 0.0015f), m);
                     MakeClickable(cover, new BoxPart { What = "jcover" }, "Junction box cover (a screwdriver takes it off)");
                     cover.AddComponent<BoxCollider>();
                     foreach (var (sx, sy) in new[] { (-0.038f, 0.038f), (0.038f, -0.038f) })
@@ -407,25 +527,26 @@ namespace PanelGame
                 return;
             }
 
-            // the 30 A non-fused disconnect, screwed to the wall in the junction box's place
+            // the disconnect, screwed to the wall in the junction box's place
             var dv = b.New;
-            const float w = 0.085f, top = 0.105f, bot = -0.145f, deep = 0.09f;
+            float w = g.W, top = g.Top, bot = g.Bot, deep = g.Deep;
             float cy = (top + bot) / 2f, hgt = top - bot;
-            Cube("Disconnect back", t, new Vector3(0, cy, -0.001f), new Vector3(w * 2f, hgt, 0.002f), bm.SteelDark);
-            Cube("Disconnect side", t, new Vector3(-w, cy, -deep / 2f), new Vector3(0.002f, hgt, deep), bm.SteelDark);
-            Cube("Disconnect side", t, new Vector3(w, cy, -deep / 2f), new Vector3(0.002f, hgt, deep), bm.SteelDark);
-            Cube("Disconnect top", t, new Vector3(0, top, -deep / 2f), new Vector3(w * 2f, 0.002f, deep), bm.SteelDark);
-            Cube("Disconnect bottom", t, new Vector3(0, bot, -deep / 2f), new Vector3(w * 2f, 0.002f, deep), bm.SteelDark);
-            Cube("Insulating base", t, new Vector3(0, -0.02f, -0.008f), new Vector3(0.1f, 0.2f, 0.012f), bm.Insulator);
-            Cube("Switch block", t, new Vector3(0, -0.02f, -0.03f), new Vector3(0.085f, 0.07f, 0.034f), bm.Insulator);
-            var blade = Cube("Blades", t, new Vector3(0, -0.02f, -0.049f), new Vector3(0.07f, 0.012f, 0.004f), dv.On ? bm.Tin : bm.SteelDark);
-            boxLabels.Add((new Vector3(0, -0.02f, -0.06f), dv.On ? "ON" : "OFF"));
+            var shell = b.Outdoor ? bm.WpGray : bm.SteelDark;
+            Cube("Disconnect back", t, new Vector3(0, cy, -0.001f), new Vector3(w * 2f, hgt, 0.002f), shell);
+            Cube("Disconnect side", t, new Vector3(-w, cy, -deep / 2f), new Vector3(0.002f, hgt, deep), shell);
+            Cube("Disconnect side", t, new Vector3(w, cy, -deep / 2f), new Vector3(0.002f, hgt, deep), shell);
+            Cube("Disconnect top", t, new Vector3(0, top, -deep / 2f), new Vector3(w * 2f + 0.01f, 0.003f, deep + 0.008f), shell);   // a rain hood on a 3R
+            Cube("Disconnect bottom", t, new Vector3(0, bot, -deep / 2f), new Vector3(w * 2f, 0.002f, deep), shell);
+            Cube("Insulating base", t, new Vector3(0, cy, -0.008f), new Vector3(w * 2f - 0.07f, hgt - 0.05f, 0.012f), bm.Insulator);
+            Cube("Switch block", t, new Vector3(0, g.BladeY, -0.03f), new Vector3(g.LugX * 2f + 0.033f, 0.07f, 0.034f), bm.Insulator);
+            Cube("Blades", t, new Vector3(0, g.BladeY, -0.049f), new Vector3(g.LugX * 2f + 0.018f, 0.012f, 0.004f), dv.On ? bm.Tin : bm.SteelDark);
+            boxLabels.Add((new Vector3(0, g.BladeY, -0.06f), dv.On ? "ON" : "OFF"));
             // line lugs on top, load lugs on the bottom, the ground bar on the left wall
             foreach (var code in new[] { "L1", "L2", "T1", "T2" })
             {
                 var term = dv.T(code);
                 bool line = code[0] == 'L';
-                var at = new Vector3(code[1] == '1' ? -0.026f : 0.026f, line ? 0.05f : -0.09f, -0.036f);
+                var at = new Vector3(code[1] == '1' ? -g.LugX : g.LugX, line ? g.LineY : g.LoadY, -0.036f);
                 Cube("Lug", t, at, new Vector3(0.014f, 0.012f, 0.012f), bm.Tin);
                 Rod("Lug screw", t, at + new Vector3(0, 0, -0.0068f), Vector3.back, 0.0062f, 0.0016f, bm.Nickel);
                 Cube("Lug screw slot", t, at + new Vector3(0, 0, -0.0078f), new Vector3(0.005f, 0.0008f, 0.0003f), bm.Slot);
@@ -433,10 +554,31 @@ namespace PanelGame
                 boxTermFrom[term] = line ? Vector3.up : Vector3.down;
                 Hit(t, at + new Vector3(0, 0, -0.004f), new Vector3(0.016f, 0.016f, 0.012f), term, TermTip(term));
             }
-            boxLabels.Add((new Vector3(0, 0.068f, -0.05f), "LINE  L1 L2"));
-            boxLabels.Add((new Vector3(0, -0.11f, -0.05f), "LOAD  T1 T2"));
+            boxLabels.Add((new Vector3(0, g.LineY + 0.018f, -0.05f), "LINE  L1 L2"));
+            boxLabels.Add((new Vector3(0, g.LoadY - 0.02f, -0.05f), "LOAD  T1 T2"));
+            if (dv.Def.Fusible)
+            {
+                // two pairs of spring clips; a cartridge fuse snaps into each pair
+                float flen = g.FuseTop - g.FuseBot, fy = (g.FuseTop + g.FuseBot) / 2f;
+                for (int k = 0; k < 2; k++)
+                {
+                    float x = k == 0 ? -g.LugX : g.LugX;
+                    foreach (float y in new[] { g.FuseTop - 0.006f, g.FuseBot + 0.006f })
+                        Cube("Fuse clip", t, new Vector3(x, y, -0.03f), new Vector3(g.FuseDia + 0.004f, 0.008f, 0.02f), bm.Tin);
+                    int a = dv.Fuses[k];
+                    if (a > 0)
+                    {
+                        Rod("Fuse", t, new Vector3(x, fy, -0.036f), Vector3.up, g.FuseDia, flen - 0.016f, bm.FuseBody);
+                        foreach (float y in new[] { g.FuseTop - 0.005f, g.FuseBot + 0.005f })
+                            Rod("Fuse ferrule", t, new Vector3(x, y, -0.036f), Vector3.up, g.FuseDia + 0.001f, 0.01f, bm.Tin);
+                        boxLabels.Add((new Vector3(x, fy, -0.06f), a + "A"));
+                    }
+                    Hit(t, new Vector3(x, fy, -0.036f), new Vector3(g.FuseDia + 0.008f, flen, 0.03f), new BoxPart { What = "fuse" + k, Device = dv },
+                        a > 0 ? $"{a} A fuse, {(k == 0 ? "L1" : "L2")} side (empty hand pulls it)" : $"Empty fuse clips, {(k == 0 ? "L1" : "L2")} side (a fuse from your bucket snaps in)");
+                }
+            }
             var gb = dv.T("GB");
-            var gat = new Vector3(-0.072f, -0.06f, -0.016f);
+            var gat = new Vector3(-w + 0.013f, g.LoadY + 0.03f, -0.016f);
             Cube("Ground bar", t, gat, new Vector3(0.008f, 0.05f, 0.008f), bm.Tin);
             for (int i = 0; i < 3; i++) Rod("Ground screw", t, gat + new Vector3(0.0045f, (i - 1) * 0.015f, 0), Vector3.right, 0.005f, 0.0015f, bm.GreenScrew);
             boxTerm[gb] = gat;
@@ -446,22 +588,69 @@ namespace PanelGame
             // the handle on the right side: up is ON
             var pivot = new GameObject("Handle pivot").transform;
             pivot.SetParent(t, false);
-            pivot.localPosition = new Vector3(w + 0.006f, 0.0f, -0.05f);
+            pivot.localPosition = new Vector3(w + 0.006f, g.BladeY + 0.02f, -0.05f);
             pivot.localRotation = Quaternion.Euler(0, 0, dv.On ? 35f : -35f);
             Cube("Handle", pivot, new Vector3(0.0f, 0.03f, 0), new Vector3(0.01f, 0.06f, 0.012f), bm.Handle);
             Hit(pivot, new Vector3(0, 0.03f, 0), new Vector3(0.022f, 0.07f, 0.024f), new BoxPart { What = "handle", Device = dv },
                 $"Disconnect handle: {(dv.On ? "ON" : "OFF")} (click to flip it)");
-            boxLabels.Add((new Vector3(w + 0.03f, 0.05f, -0.05f), dv.On ? "ON" : "OFF"));
+            boxLabels.Add((new Vector3(w + 0.03f, g.BladeY + 0.07f, -0.05f), dv.On ? "ON" : "OFF"));
             // the cover: closed, or swung open on its left hinge
             var hinge = new GameObject("Cover hinge").transform;
             hinge.SetParent(t, false);
             hinge.localPosition = new Vector3(-w, cy, -deep - 0.001f);
             hinge.localRotation = Quaternion.Euler(0, b.PlateOn ? 0f : -105f, 0);
-            var cov = Cube("Cover", hinge, new Vector3(w, 0, 0), new Vector3(w * 2f + 0.004f, hgt + 0.004f, 0.002f), bm.Steel);
-            Cube("Cover label", hinge, new Vector3(w, 0.06f, -0.0015f), new Vector3(0.09f, 0.05f, 0.001f), bm.Label);
+            var cov = Cube("Cover", hinge, new Vector3(w, 0, 0), new Vector3(w * 2f + 0.004f, hgt + 0.004f, 0.002f), b.Outdoor ? bm.WpGray : bm.Steel);
+            Cube("Cover label", hinge, new Vector3(w, hgt / 2f - 0.045f, -0.0015f), new Vector3(0.09f, 0.05f, 0.001f), bm.Label);
             MakeClickable(cov, new BoxPart { What = "cover", Device = dv }, b.PlateOn ? "Disconnect cover (empty hand opens it, with the handle OFF)" : "Disconnect cover (click to close it)");
             cov.AddComponent<BoxCollider>();
-            LineFromBack(b, new Vector3(0, 0.08f, 0f));
+            LineFromBack(b, new Vector3(0, g.LineY + 0.03f, 0f));
+        }
+
+        /// <summary>The A/C condenser on its pad below the disconnect, with its nameplate. Returns where its whip goes in
+        /// (rig-local).</summary>
+        Vector3 BuildCondenser(DeviceBox b)
+        {
+            var u = new GameObject("Condenser").transform;
+            u.SetParent(boxRig, false);
+            u.position = new Vector3(CondenserAt.x, FloorY, CondenserAt.z);
+            u.rotation = Quaternion.identity;
+            const float s = 0.68f, h = 0.76f, py = 0.07f;
+            Cube("Pad", u, new Vector3(0, py / 2f - 0.04f, 0), new Vector3(0.84f, py + 0.04f, 0.84f), bm.Pad);
+            float y0 = py, ym = py + h / 2f;
+            Cube("Base pan", u, new Vector3(0, y0 + 0.03f, 0), new Vector3(s, 0.06f, s), bm.Condenser);
+            Cube("Coil", u, new Vector3(0, ym + 0.02f, 0), new Vector3(s - 0.03f, h - 0.1f, s - 0.03f), bm.CondenserDark);
+            // corner posts and louvered guard slats on the four sides
+            foreach (var (cx, cz) in new[] { (-1, -1), (-1, 1), (1, -1), (1, 1) })
+                Cube("Corner post", u, new Vector3(cx * (s / 2f - 0.02f), ym, cz * (s / 2f - 0.02f)), new Vector3(0.045f, h, 0.045f), bm.Condenser);
+            for (int i = 0; i < 9; i++)
+            {
+                float y = y0 + 0.1f + i * 0.065f;
+                Cube("Guard slat", u, new Vector3(0, y, -s / 2f), new Vector3(s - 0.04f, 0.012f, 0.006f), bm.Condenser);
+                Cube("Guard slat", u, new Vector3(0, y, s / 2f), new Vector3(s - 0.04f, 0.012f, 0.006f), bm.Condenser);
+                Cube("Guard slat", u, new Vector3(-s / 2f, y, 0), new Vector3(0.006f, 0.012f, s - 0.04f), bm.Condenser);
+            }
+            // the top: a fan guard over the fan
+            Cube("Top", u, new Vector3(0, y0 + h - 0.01f, 0), new Vector3(s, 0.02f, s), bm.Condenser);
+            Rod("Fan guard", u, new Vector3(0, y0 + h + 0.005f, 0), Vector3.up, 0.56f, 0.012f, bm.CondenserDark);
+            for (int i = 0; i < 3; i++)
+                Cube("Fan blade", u, new Vector3(0, y0 + h - 0.005f, 0), new Vector3(0.5f, 0.004f, 0.09f), bm.Slot, Quaternion.Euler(0, i * 60f, 8f));
+            Rod("Fan motor cap", u, new Vector3(0, y0 + h + 0.014f, 0), Vector3.up, 0.09f, 0.012f, bm.Condenser);
+            // the electrical access panel on the corner facing the disconnect, its nameplate beside it
+            var panelAt = new Vector3(s / 2f - 0.1f, y0 + h - 0.22f, -s / 2f - 0.006f);
+            Cube("Access panel", u, panelAt, new Vector3(0.16f, 0.26f, 0.008f), bm.Condenser);
+            Cube("Nameplate", u, panelAt + new Vector3(-0.16f, 0.06f, 0), new Vector3(0.1f, 0.06f, 0.009f), bm.Label);
+            var np = boxRig.InverseTransformPoint(u.TransformPoint(panelAt + new Vector3(-0.16f, 0.06f, -0.02f)));
+            boxLabels.Add((np, $"MCA {b.UnitMca:0.#} A  MAX FUSE {b.UnitMocp} A"));
+            var hitGo = new GameObject("Click condenser");
+            hitGo.transform.SetParent(u, false);
+            hitGo.transform.localPosition = new Vector3(0, ym, 0);
+            var bc = hitGo.AddComponent<BoxCollider>();
+            bc.size = new Vector3(s, h, s);
+            MakeClickable(hitGo, new BoxPart { What = "unit" }, $"A/C condenser. Nameplate: MCA {b.UnitMca:0.#} A, MAX FUSE (MOCP) {b.UnitMocp} A, 208/230 V 1 phase");
+            // the refrigerant lines into the wall: the big insulated suction line and the small liquid line
+            Rod("Suction line", u, new Vector3(s / 2f + 0.03f, y0 + 0.2f, 0.18f), Vector3.right, 0.032f, 0.06f, bm.Armaflex);
+            Rod("Liquid line", u, new Vector3(s / 2f + 0.03f, y0 + 0.2f, 0.24f), Vector3.right, 0.01f, 0.06f, bm.Copper2);
+            return boxRig.InverseTransformPoint(u.TransformPoint(panelAt + new Vector3(0, -0.11f, -0.004f)));
         }
 
         /// <summary>The NM cable from the panel comes through the drywall into the back of the box.</summary>
@@ -634,7 +823,7 @@ namespace PanelGame
             int i = b.Splices.IndexOf(s), n = b.Splices.Count;
             float x = (i - (n - 1) / 2f);
             if (b.Place == BoxPlace.Disconnect)
-                return b.New == null ? new Vector3(x * 0.03f, -0.012f, -0.032f) : new Vector3(x * 0.026f + 0.02f, -0.118f, -0.05f);
+                return b.New == null ? new Vector3(x * 0.03f, -0.012f, -0.032f) : new Vector3(x * 0.026f + 0.02f, DiscGeom(b.New.Def).Bot + 0.027f, -0.05f);
             return BoxOpen(b) ? new Vector3(x * 0.024f, -0.082f, -0.036f) : new Vector3(x * 0.013f, -0.026f, 0.046f);
         }
 
@@ -902,9 +1091,38 @@ namespace PanelGame
             Vector3 Next() { var p = bucketPos - right * 0.27f + right * (0.14f * (slot % 4)) * -1f + toward * (0.2f + 0.16f * (slot / 4)); slot++; return p; }
             string installed = b.New?.Def.Id;
             bool installedShown = false, plateShown = false;
+            var fusesIn = new Dictionary<string, int>();   // fuses in the disconnect's clips don't lie by the bucket
+            if (b.New != null) foreach (int a in b.New.Fuses) if (a > 0) { string fid = Devices.FuseId(a); fusesIn[fid] = fusesIn.TryGetValue(fid, out int c0) ? c0 + 1 : 1; }
             foreach (var id in tableDevices)
             {
                 var at = Next();
+                if (Devices.IsFuse(id))
+                {
+                    int a = Devices.FuseAmps(id);
+                    bool big = a > 30;
+                    var g = At("Fuse", at);
+                    Rod("Fuse", g, new Vector3(0, 0.014f, 0), Vector3.forward, big ? 0.027f : 0.021f, big ? 0.076f : 0.051f, bm.FuseBody);
+                    foreach (float z in new[] { -1f, 1f })
+                        Rod("Ferrule", g, new Vector3(0, 0.014f, z * (big ? 0.033f : 0.021f)), Vector3.forward, (big ? 0.027f : 0.021f) + 0.001f, 0.01f, bm.Tin);
+                    var col = g.gameObject.AddComponent<BoxCollider>(); col.center = new Vector3(0, 0.015f, 0); col.size = new Vector3(0.04f, 0.035f, big ? 0.09f : 0.065f);
+                    var fp = new Pickup { Kind = HeldKind.Fuse, StockId = id, Name = $"{a} A cartridge fuse", Label = $"{a} A fuse", LabelOffset = new Vector3(0, 0.05f, 0) };
+                    AddPickup(g.gameObject, fp, $"Ampguard {a} A dual-element time-delay fuse ({(big ? "60" : "30")} A class)");
+                    if (fusesIn.TryGetValue(id, out int n) && n > 0) { fusesIn[id] = n - 1; fp.Consumed = true; g.gameObject.SetActive(false); }
+                    continue;
+                }
+                if (Devices.IsOutdoorCover(id))
+                {
+                    bool inUse = Devices.BaseOf(id) == "cover-inuse";
+                    var g = At("Cover", at);
+                    Cube("Cover", g, new Vector3(0, 0.005f, 0), new Vector3(0.08f, 0.008f, 0.125f), bm.WpGray);
+                    if (inUse) Cube("Hood", g, new Vector3(0, 0.045f, 0), new Vector3(0.088f, 0.074f, 0.13f), bm.Bubble);
+                    var col = g.gameObject.AddComponent<BoxCollider>(); col.center = new Vector3(0, 0.04f, 0); col.size = new Vector3(0.09f, 0.08f, 0.14f);
+                    var pk = new Pickup { Kind = HeldKind.Plate, StockId = id, Name = inUse ? "In-use (bubble) weatherproof cover" : "Flat weatherproof cover",
+                                          Label = inUse ? "In-use cover" : "Flat cover", LabelOffset = new Vector3(0, 0.1f, 0) };
+                    AddPickup(g.gameObject, pk, pk.Name + " (from your truck)");
+                    if (id == b.NewPlateId && b.PlateOn && !plateShown) { plateShown = true; pk.Consumed = true; g.gameObject.SetActive(false); }
+                    continue;
+                }
                 if (Devices.IsPlate(id))
                 {
                     var g = At("Plate", at);
@@ -952,10 +1170,11 @@ namespace PanelGame
             if (oldPlateOff && b.Place != BoxPlace.Disconnect)
             {
                 var g = At("Old plate", bucketPos + toward * 0.05f - right * 0.24f);
-                Cube("Plate", g, new Vector3(0, 0.003f, 0), new Vector3(0.07f, 0.005f, 0.115f), DevColor(b.OldPlateColor));
+                if (b.Outdoor) Cube("Cover", g, new Vector3(0, 0.005f, 0), new Vector3(0.08f, 0.008f, 0.125f), bm.WpGray);
+                else Cube("Plate", g, new Vector3(0, 0.003f, 0), new Vector3(0.07f, 0.005f, 0.115f), DevColor(b.OldPlateColor));
                 var col = g.gameObject.AddComponent<BoxCollider>(); col.center = new Vector3(0, 0.01f, 0); col.size = new Vector3(0.08f, 0.03f, 0.12f);
-                AddPickup(g.gameObject, new Pickup { Kind = HeldKind.Plate, StockId = null, Name = $"The old {b.OldPlate} plate", Label = "Old plate", LabelOffset = new Vector3(0, 0.05f, 0) },
-                    $"The {b.OldPlate} plate you took off (it fits a device with a {b.OldPlate} face)");
+                AddPickup(g.gameObject, new Pickup { Kind = HeldKind.Plate, StockId = null, Name = b.Outdoor ? "The old flat weatherproof cover" : $"The old {b.OldPlate} plate", Label = b.Outdoor ? "Old cover" : "Old plate", LabelOffset = new Vector3(0, 0.05f, 0) },
+                    b.Outdoor ? "The old flat cover you took off (its lids are cracked)" : $"The {b.OldPlate} plate you took off (it fits a device with a {b.OldPlate} face)");
             }
             if (removedOld != null)
             {
@@ -1012,6 +1231,7 @@ namespace PanelGame
             if (boxRig == null) return;
             var inward = boxRot * Vector3.back;
             var stand = boxPos + inward * 0.75f;
+            if (job.Box.Site == "ac") stand += new Vector3(0, 0, -0.22f);   // beside the condenser, not in it
             if (!walkMode) { walkMode = true; boxView = false; cam.fieldOfView = fpFov; }
             GoTo(Level.Main, new Vector3(stand.x, EyeY, stand.z), 0f, null);
             FacePoint(boxPos);
@@ -1047,6 +1267,7 @@ namespace PanelGame
                 case HeldKind.Driver: BoxDriver(target); break;
                 case HeldKind.Device: BoxPlaceDevice(); break;
                 case HeldKind.Plate: BoxPutPlate(); break;
+                case HeldKind.Fuse: BoxInsertFuse(target); break;
                 case HeldKind.Lever: BoxSplice(target, true); break;
                 case HeldKind.WireNut: BoxSplice(target, false); break;
                 case HeldKind.Tape: BoxTape(target); break;
@@ -1072,6 +1293,8 @@ namespace PanelGame
                         case "body": BoxRemoveDevice(p.Device); return;
                         case "mount": Say("The mounting screws need a screwdriver."); return;
                         case "jcover": Say("The junction box's cover is held on with two screws: take it off with a screwdriver."); return;
+                        case "fuse0": case "fuse1": BoxPullFuse(p.Device, p.What[4] - '0'); return;
+                        case "unit": Say($"The condenser's nameplate: MCA {b.UnitMca:0.#} A (minimum circuit ampacity), MAX FUSE {b.UnitMocp} A. Fuse it at or under MAX FUSE, never under MCA, and the disconnect has to be rated at least 115% of the compressor's rated load current (440.12(A))."); return;
                         default: Say(DeviceBlocker() ?? "Your work here is done."); return;
                     }
                 case Terminal t:
@@ -1153,6 +1376,8 @@ namespace PanelGame
                         case "slider": SetDimmer(p.Device); return;
                         case "mount": case "body": case "face": BoxMountOrPull(p.Device ?? b.Current); return;
                         case "box": BoxMountOrPull(b.Current); return;
+                        case "fuse0": case "fuse1": Say("Cartridge fuses come out by hand (empty hand), with the handle OFF."); return;
+                        case "unit": Say("The condenser's own panel is the HVAC tech's: your work ends at its whip."); return;
                         default: Say(DeviceBlocker() ?? "Your work here is done."); return;
                     }
                 case Terminal t:
@@ -1194,7 +1419,7 @@ namespace PanelGame
             bucketDirty = true;
             if (b.Place == BoxPlace.Disconnect)
             {
-                Say($"You took the junction box's cover off: {b.Splices.Count} wire nuts inside, joining the cable from the panel to the water heater's whip.");
+                Say($"You took the junction box's cover off: {b.Splices.Count} wire nuts inside, joining the cable from the panel to the {b.Appliance}'s whip.");
                 return;
             }
             if (b.NewPlateId != null)
@@ -1208,7 +1433,7 @@ namespace PanelGame
             }
             oldPlateOff = true;
             var d = b.Current;
-            Say($"You backed out the plate screw and set the old {b.OldPlate} plate by your bucket." + (d != null && d.InBox ? $" Next: a screwdriver on the mounting screws pulls the {d.Def.Short} out." : ""));
+            Say((b.Outdoor ? "You backed out the cover's screws and set the old flat cover by your bucket. Its lids are cracked: rain's been getting in." : $"You backed out the plate screw and set the old {b.OldPlate} plate by your bucket.") + (d != null && d.InBox ? $" Next: a screwdriver on the mounting screws pulls the {d.Def.Short} out." : ""));
         }
 
         void BoxMountOrPull(BoxDevice d)
@@ -1275,10 +1500,41 @@ namespace PanelGame
             {
                 d.InBox = true;   // screwed to the wall where the junction box was
                 d.On = false;     // it comes out of the carton OFF
-                Say("You took the empty junction box off the wall and screwed the 30 A disconnect up in its place, handle OFF, cover open. The cable from the panel comes in the back, the whip to the water heater out the bottom. Land the panel's wires on LINE (L1, L2), the whip on LOAD (T1, T2), both grounds on the ground bar, and torque the lugs.");
+                Say($"You took the empty junction box off the wall and screwed the {def.Short} up in its place, handle OFF, cover open. The cable from the panel comes in the back, the whip to the {b.Appliance} out the bottom. Land the panel's wires on LINE (L1, L2), the whip on LOAD (T1, T2), both grounds on the ground bar, and torque the lugs."
+                    + (def.Fusible ? " Then fuse it: a fuse from your bucket in each pair of clips, sized from the unit's nameplate." : ""));
             }
             else Say($"Your new {def.Short} is out in front of the box, ready for its wires." +
                      (def.Protective ? " A yellow sticker covers its LOAD screws: those feed the outlets past it. The supply from the panel goes on LINE." : ""));
+        }
+
+        void BoxInsertFuse(object target)
+        {
+            var b = job.Box;
+            var d = b.New;
+            int amps = Devices.FuseAmps(heldItem.StockId);
+            int k = target is BoxPart p && p.What.StartsWith("fuse") ? p.What[4] - '0' : d != null ? System.Array.IndexOf(d.Fuses, 0) : 0;
+            if (k < 0) { Say("Both fuse clips are full. Pull a fuse first (empty hand on it)."); return; }
+            var why = b.WhyCantFuse(k, amps);
+            if (why != null) { Say(why); return; }
+            if (!Work(WorkAction.Test)) return;
+            d.Fuses[k] = amps;
+            heldItem.Consumed = true;
+            heldItem = null;
+            bucketDirty = true;
+            Say($"Snapped a {amps} A fuse into the {(k == 0 ? "L1" : "L2")} clips." + (d.Fuses[1 - k] == 0 ? " The other leg needs one too." : " Both legs are fused."));
+        }
+
+        void BoxPullFuse(BoxDevice d, int k)
+        {
+            var b = job.Box;
+            if (d == null || !d.Def.Fusible) return;
+            if (b.PlateOn) { Say("Open the disconnect's cover first (handle OFF)."); return; }
+            if (d.Fuses[k] == 0) { Say("Those clips are empty. Pick up a fuse from your bucket and click them."); return; }
+            if (heldItem != null) PutBack();
+            int a = d.Fuses[k];
+            d.Fuses[k] = 0;
+            bucketDirty = true;
+            Say($"You pulled the {a} A fuse out of its clips and set it by your bucket.");
         }
 
         void BoxPutPlate()
@@ -1415,8 +1671,9 @@ namespace PanelGame
             if (d == null || d.Def.Kind != DeviceKind.Disconnect) return;
             d.On = !d.On;
             MarkPowerDirty();
-            Say(d.On ? "Disconnect handle ON." + (BoxCheck.Downstream(Power, job) > 200 ? " The water heater's element has 240 V." : "")
-                     : "Disconnect handle OFF: the water heater side is dead. The plumber can hang a lock on it.");
+            string unit = job.Box.Appliance;
+            Say(d.On ? "Disconnect handle ON." + (BoxCheck.Downstream(Power, job) > 200 ? $" The {unit} has 240 V." : d.Def.Fusible && d.Fuses.Any(f => f == 0) ? " (A fuse clip is empty: that leg is open.)" : "")
+                     : $"Disconnect handle OFF: the {unit} side is dead. " + (unit == "condenser" ? "The HVAC tech can hang a lock on it." : "The plumber can hang a lock on it."));
         }
 
         void ToggleDisconnectCover()
@@ -1502,13 +1759,15 @@ namespace PanelGame
             {
                 if (b.Place == BoxPlace.Disconnect)
                 {
-                    if (!onHand) return "Bring the 30 A disconnect in from your van: it goes by your bucket beside the water heater. (No disconnect on the truck? Order one at the supply house.)";
-                    if (b.PlateOn) return "Take the cover off the junction box above the water heater: a screwdriver on its screws.";
+                    if (!onHand) return b.Site == "ac"
+                        ? $"Bring a rainproof (NEMA 3R) fusible disconnect and two fuses sized from the condenser's nameplate (MCA {b.UnitMca:0.#} A, MAX FUSE {b.UnitMocp} A) out of your van. (Not on the truck? Order them at the supply house.)"
+                        : "Bring the 30 A disconnect in from your van: it goes by your bucket beside the water heater. (No disconnect on the truck? Order one at the supply house.)";
+                    if (b.PlateOn) return $"Take the cover off the junction box {BoxWhere(b)}: a screwdriver on its screws.";
                     if (b.Splices.Count > 0) return "Untwist the wire nuts (empty hand on each) so the wires are free.";
                     return "Pick up the disconnect by your bucket and click the junction box to hang it there.";
                 }
                 if (!onHand) return $"Bring a new {want} in from your van (walk out to it, or Look at: Van) and put it in your bucket by the box.";
-                if (b.PlateOn) return $"Take the plate off the {(b.Place == BoxPlace.Switch ? "light switch" : want)} in the {room}: a screwdriver on its screw (Look at: Box takes you there).";
+                if (b.PlateOn) return $"Take the {(b.Outdoor ? "cover" : "plate")} off the {(b.Place == BoxPlace.Switch ? "light switch" : want)} {BoxWhere(b)}: a screwdriver on its screw (Look at: Box takes you there).";
                 if (b.Old != null && b.Old.InBox) return $"Pull the old {BoxDevice.Noun(b.Old.Def)} out of the box: a screwdriver on its mounting screws.";
                 return $"Pick up the new {want} from your bucket and click the box.";
             }
@@ -1519,12 +1778,14 @@ namespace PanelGame
             if (d.Def.Kind == DeviceKind.Disconnect)
             {
                 if (b.LooseEnds.Any()) return "Land every wire in the disconnect: the panel's black and taped white on L1 and L2, the whip's black and red on T1 and T2, both grounds on the ground bar.";
+                if (d.Def.Fusible && d.Fuses.Any(f => f == 0)) return $"Fuse it: pick up a fuse from your bucket and click each pair of empty clips (at or under MAX FUSE {b.UnitMocp} A, at or over MCA {b.UnitMca:0.#} A).";
                 if (!b.PlateOn) return "Close the disconnect's cover (empty hand on it).";
             }
             else
             {
                 if (!d.InBox) return b.LooseEnds.Any() ? "Every wire end has to be landed, spliced or capped. Then a screwdriver on the mounting screws folds the wires in and screws the device to the box."
                                                        : "Fold the wires in and screw the device to the box: a screwdriver on its mounting screws.";
+                if (!b.PlateOn && b.Outdoor) return "Put a weatherproof cover on. Out in the rain it has to be an in-use (bubble) cover: bring one from the van.";
                 if (!b.PlateOn) return b.WhyCantPlate(null) == null ? "Put the plate back on: the old one by your bucket fits." : $"Put a plate on: the {d.Def.PlateStyle} kind, from your bucket (bring one in from the van).";
             }
             if (!BoxCircuitOn) return powered ? $"Turn the \"{BoxSlot.ExistingLabel}\" breaker (space {BoxSlot.Index}) back ON." : "Turn the main breaker back ON.";
@@ -1586,7 +1847,9 @@ namespace PanelGame
             var parts = new List<string>();
             foreach (var g in tableDevices.GroupBy(x => x))
             {
-                string name = Devices.IsPlate(g.Key) ? (Devices.ColorOf(g.Key) == "" ? "" : Devices.ColorName(Devices.ColorOf(g.Key)) + " ") + (Devices.PlateStyleOf(g.Key) == "decora" ? "Decora plate" : "duplex plate") : Devices.Get(g.Key)?.Short ?? g.Key;
+                string name = Devices.IsFuse(g.Key) ? $"{Devices.FuseAmps(g.Key)} A fuse"
+                    : Devices.IsOutdoorCover(g.Key) ? (Devices.BaseOf(g.Key) == "cover-inuse" ? "in-use cover" : "flat weatherproof cover")
+                    : Devices.IsPlate(g.Key) ? (Devices.ColorOf(g.Key) == "" ? "" : Devices.ColorName(Devices.ColorOf(g.Key)) + " ") + (Devices.PlateStyleOf(g.Key) == "decora" ? "Decora plate" : "duplex plate") : Devices.Get(g.Key)?.Short ?? g.Key;
                 parts.Add(g.Count() > 1 ? $"{g.Count()} x {name}" : name);
             }
             foreach (var id in tableBags) parts.Add(id == "wirenut" ? "wire nuts" : id == "lever" ? "lever connectors" : SupplyHouse.Get(id)?.Name ?? id);
@@ -1598,6 +1861,7 @@ namespace PanelGame
             "Screwdriver: on the plate's screw takes the plate off; on the mounting screws pulls the device out of the box, or screws it back in; on a terminal screw tightens it. Use the torque screwdriver on a disconnect's lugs.\n" +
             "Empty hand: click a wire's end to take it off its screw (or out of a back-stab hole or a lever connector), then click a screw to wrap it under. Click the old device to set it aside once its wires are off.\n" +
             "From your bucket: a device or a plate goes on the box. Lever connectors or wire nuts: click the wire ends to join (a nut on one wire caps it). The buttons on the left cut pigtails.\n" +
+            "Fusible disconnect: with the handle OFF and the cover open, a fuse from your bucket snaps into each pair of clips. Size them from the unit's nameplate: at or under MAX FUSE, never under MCA.\n" +
             "Receptacle: hot (black) on brass, neutral (white) on silver, ground on green. GFCI: the supply from the panel goes on LINE, and LOAD feeds the outlets past it. Press TEST, then RESET, before you finish.\n" +
             "Your meter or pen reads the box live: a receptacle's slots, any screw or wire end. Then breaker on, check it works, call the inspector (I) and finish (F).";
 
@@ -1606,11 +1870,12 @@ namespace PanelGame
         {
             var b = job.Box;
             GUILayout.Space(6);
-            GUILayout.Label("<b>The box</b>" + (b.Place == BoxPlace.Disconnect ? " (above the water heater)" : $" ({RoomName(b.Room)})"), wrap);
+            GUILayout.Label($"<b>The box</b> ({BoxWhere(b)})", wrap);
             var d = b.Current;
             string inside = b.Place == BoxPlace.Disconnect && b.New == null ? $"Junction box, {b.Splices.Count} wire nut splices" + (b.PlateOn ? ", cover on." : ", cover off.")
                 : d == null ? "Empty: nothing mounted." : $"{Cap(d.Name)}{(d.InBox || d.Def.Kind == DeviceKind.Disconnect ? ", mounted" : ", pulled out")}{(b.PlateOn ? (d.Def.Kind == DeviceKind.Disconnect ? ", cover closed." : ", plate on.") : (d.Def.Kind == DeviceKind.Disconnect ? ", cover open." : ", plate off."))}";
             if (b.Old != null && b.New != null) inside += $" The old {b.Old.Def.Short} is out here too.";
+            if (b.New != null && b.New.Def.Fusible) inside += " Fuses: " + string.Join(" and ", b.New.Fuses.Select(f => f > 0 ? f + " A" : "empty")) + ".";
             GUILayout.Label(inside, small);
             if (b.WhyCantReach() == null)
             {

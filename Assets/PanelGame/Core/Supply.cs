@@ -9,7 +9,7 @@ using System.Linq;
 
 namespace PanelGame.Core
 {
-    public enum StockKind { Cable, Breaker, Connector, WireNut, Coming, Device, Plate, Lever, Box, Staples, NailPlate }
+    public enum StockKind { Cable, Breaker, Connector, WireNut, Coming, Device, Plate, Lever, Box, Staples, NailPlate, Fuse }
 
     /// <summary>Something the supply house sells. Cable is counted in feet, everything else in pieces.</summary>
     public sealed class StockDef
@@ -104,15 +104,22 @@ namespace PanelGame.Core
                 bool pack = d.Id == "rec15tr";
                 list.Add(new StockDef
                 {
-                    Id = d.Id, Name = d.Name, Group = d.Kind == DeviceKind.Disconnect ? "Disconnects" : d.IsSwitch ? "Switches and dimmers" : "Receptacles",
+                    Id = d.Id, Name = d.Name, Group = d.Kind == DeviceKind.Disconnect ? "Disconnects" : d.WeatherResistant ? "Outdoor" : d.IsSwitch ? "Switches and dimmers" : "Receptacles",
                     Kind = StockKind.Device, PackQty = pack ? 10 : 1, PackPrice = Math.Round(d.Price * (pack ? 10 : 1), 2), PackName = pack ? "contractor 10-pack" : "each",
                     PackBulk = d.Kind == DeviceKind.Disconnect ? 3 : pack ? 2 : 0.3,
                     UsedFor = DeviceUse(d),
                 });
             }
-            foreach (var (id, name, _, price) in Devices.Plates)
+            foreach (var (id, name, _, price) in Devices.Plates.Where(x => !Devices.IsOutdoorCover(x.id)))
                 list.Add(new StockDef { Id = id, Name = name, Group = "Wall plates", Kind = StockKind.Plate, PackQty = 10, PackPrice = Math.Round(price * 10, 2), PackName = "pack of 10", PackBulk = 0.5,
                     UsedFor = id == "plate-duplex" ? "Round-slot duplex receptacles" : "Decorator devices: GFCI, AFCI, rocker switches, dimmers" });
+            // v0.7: outdoor covers and cartridge fuses
+            foreach (var (id, name, _, price) in Devices.Plates.Where(x => Devices.IsOutdoorCover(x.id)))
+                list.Add(new StockDef { Id = id, Name = name, Group = "Outdoor", Kind = StockKind.Plate, PackQty = 1, PackPrice = price, PackName = "each", PackBulk = 0.4,
+                    UsedFor = id == "cover-inuse" ? "Any 15 or 20 A receptacle out in the weather (406.9(B)(1)): it stays closed with a cord plugged in" : "Damp locations only, like under a covered porch (406.9(A))" });
+            foreach (int a in Devices.FuseSizes)
+                list.Add(new StockDef { Id = Devices.FuseId(a), Name = $"Ampguard {a} A dual-element time-delay cartridge fuse ({(a <= 30 ? "30" : "60")} A class)", Group = "Fuses", Kind = StockKind.Fuse,
+                    PackQty = 2, PackPrice = a <= 30 ? 13 : 19, PackName = "pair", PackBulk = 0.1, UsedFor = $"Fusible disconnects: fuse at the nameplate's MAX FUSE or below, never under its MCA ({(a <= 30 ? "30" : "60")} A disconnects)" });
             // the same devices and plates in the other colors customers ask for, a section per color (sold each, plates in 2-packs)
             foreach (var (code, cname) in Devices.Colors.Where(c => c.code != ""))
             {
@@ -122,7 +129,7 @@ namespace PanelGame.Core
                     var v = Devices.Get(Devices.Colored(d.Id, code));
                     list.Add(new StockDef { Id = v.Id, Name = v.Name, Group = grp, Kind = StockKind.Device, PackQty = 1, PackPrice = Math.Round(v.Price, 2), PackName = "each", PackBulk = 0.3, UsedFor = DeviceUse(v) });
                 }
-                foreach (var (id, name, _, price) in Devices.Plates)
+                foreach (var (id, name, _, price) in Devices.Plates.Where(x => !Devices.IsOutdoorCover(x.id)))
                     list.Add(new StockDef { Id = Devices.Colored(id, code), Name = name + ", " + cname, Group = grp, Kind = StockKind.Plate, PackQty = 2, PackPrice = Math.Round(price * 2 + 0.3, 2), PackName = "2-pack", PackBulk = 0.1,
                         UsedFor = id == "plate-duplex" ? "Round-slot duplex receptacles" : "Decorator devices: GFCI, AFCI, rocker switches, dimmers" });
             }
@@ -307,6 +314,7 @@ namespace PanelGame.Core
             {
                 if (box.New != null) Use(box.New.Def.Id, 1, box.New.Def.Name);
                 if (box.NewPlateId != null) Use(box.NewPlateId, 1, SupplyHouse.Get(box.NewPlateId)?.Name ?? "Wall plate");
+                if (box.New != null) foreach (var g in box.New.Fuses.Where(f => f > 0).GroupBy(f => f)) Use(Devices.FuseId(g.Key), g.Count(), $"{g.Key} A fuses");
                 if (box.SplicesMadeLever > 0) Use("lever", box.SplicesMadeLever, "Lever connectors");
                 if (box.SplicesMadeNut > 0) Use("wirenut", box.SplicesMadeNut, "Wire nuts");
             }

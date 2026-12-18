@@ -7,7 +7,7 @@ using UnityEngine;
 
 namespace PanelGame
 {
-    public enum HeldKind { None, Breaker, Cable, Connector, Driver, Pen, Meter, Tape, Clamp, WireNut, Device, Plate, Lever, Drill, Hammer, Stapler, NewBox }
+    public enum HeldKind { None, Breaker, Cable, Connector, Driver, Pen, Meter, Tape, Clamp, WireNut, Device, Plate, Lever, Drill, Hammer, Stapler, NewBox, Fuse }
 
     public enum DriverKind { Flat14, Flat316, Square2, Phillips2, Torque }
 
@@ -444,7 +444,8 @@ namespace PanelGame
                 : p.Kind == HeldKind.WireNut && box ? "Click the bare ends of the wires to twist together (one alone gets capped). "
                 : p.Kind == HeldKind.WireNut ? "Click the bare end of a conductor you won't use to twist a nut on it (click again to take it off). "
                 : p.Kind == HeldKind.Lever ? "Click the bare ends of the wires to join: each one goes in a port of a 3-port connector. "
-                : p.Kind == HeldKind.Device ? (p.Device.Kind == DeviceKind.Disconnect ? "Click the junction box over the water heater to hang it there. " : "Click the open box to set it out in front, ready for its wires. ")
+                : p.Kind == HeldKind.Device ? (p.Device.Kind == DeviceKind.Disconnect ? "Click the junction box to hang the disconnect in its place. " : "Click the open box to set it out in front, ready for its wires. ")
+                : p.Kind == HeldKind.Fuse ? "Click a pair of empty fuse clips in the open disconnect. "
                 : p.Kind == HeldKind.Plate ? "Click the box to screw it on (the device has to be screwed in first). " : "")) + "Right-click puts it back.");
         }
 
@@ -572,7 +573,7 @@ namespace PanelGame
                 {
                     // materials (breakers, Romex, connectors) get blue labels so they stand out from the tools
                     bool material = p.Kind == HeldKind.Breaker || p.Kind == HeldKind.Cable || p.Kind == HeldKind.Connector || p.Kind == HeldKind.WireNut
-                                    || p.Kind == HeldKind.Device || p.Kind == HeldKind.Plate || p.Kind == HeldKind.Lever || p.Kind == HeldKind.NewBox;
+                                    || p.Kind == HeldKind.Device || p.Kind == HeldKind.Plate || p.Kind == HeldKind.Lever || p.Kind == HeldKind.NewBox || p.Kind == HeldKind.Fuse;
                     if (material) WorldLabel(p.Go.transform.position + p.LabelOffset, p.Label, materialLabel, 150);
                     else WorldLabel(p.Go.transform.position + p.LabelOffset, p.Label);
                 }

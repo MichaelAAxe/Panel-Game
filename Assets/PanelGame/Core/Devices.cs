@@ -43,6 +43,10 @@ namespace PanelGame.Core
         public double Price;
         /// <summary>The device's color: "" white, "iv" ivory, "la" light almond, "bk" black, "gy" gray.</summary>
         public string Color = "";
+        /// <summary>A fusible disconnect: two cartridge fuses between its line and load lugs.</summary>
+        public bool Fusible;
+        /// <summary>Weather-resistant (WR on its face): for damp and wet locations, 406.9.</summary>
+        public bool WeatherResistant;
 
         public bool IsReceptacle => Kind == DeviceKind.Receptacle || Kind == DeviceKind.Gfci || Kind == DeviceKind.AfciReceptacle;
         public bool IsSwitch => Kind == DeviceKind.Switch || Kind == DeviceKind.Dimmer;
@@ -69,10 +73,28 @@ namespace PanelGame.Core
             D("rocker", "15 A single-pole rocker switch (decorator)", "Rocker switch", DeviceKind.Switch, 15, true, true, 3.20),
             D("dimmer", "Single-pole LED dimmer (decorator, 150 W LED / 600 W incandescent)", "LED dimmer", DeviceKind.Dimmer, 5, true, true, 21.90),
             D("disc30", "30 A 240 V non-fused disconnect (general duty, lockable)", "30 A disconnect", DeviceKind.Disconnect, 30, true, false, 64.00),
+            // v0.7: outdoor rated (NEMA 3R) disconnects for A/C condensers and the like, and fusible ones
+            D("disc60", "60 A 240 V non-fused disconnect (NEMA 3R, outdoor)", "60 A non-fused disconnect", DeviceKind.Disconnect, 60, true, false, 39.00),
+            D("disc30f", "30 A 240 V fusible disconnect (NEMA 3R, takes two 30 A class cartridge fuses)", "30 A fusible disconnect", DeviceKind.Disconnect, 30, true, false, 58.00, fusible: true),
+            D("disc60f", "60 A 240 V fusible disconnect (NEMA 3R, takes two 60 A class cartridge fuses)", "60 A fusible disconnect", DeviceKind.Disconnect, 60, true, false, 79.00, fusible: true),
+            // v0.7: weather-resistant receptacles for outdoors (WR + TR)
+            D("gfci15wr", "15 A weather-resistant, tamper-resistant GFCI receptacle (self-test)", "15 A WR GFCI", DeviceKind.Gfci, 15, true, true, 24.50, wr: true),
+            D("gfci20wr", "20 A weather-resistant, tamper-resistant GFCI receptacle (self-test)", "20 A WR GFCI", DeviceKind.Gfci, 20, true, true, 27.90, wr: true),
+            D("rec15wr", "15 A weather-resistant, tamper-resistant duplex receptacle", "15 A WR duplex", DeviceKind.Receptacle, 15, true, false, 4.10, wr: true),
+            D("rec20wr", "20 A weather-resistant, tamper-resistant duplex receptacle", "20 A WR duplex", DeviceKind.Receptacle, 20, true, false, 6.30, wr: true),
         };
 
-        static DeviceDef D(string id, string name, string shortName, DeviceKind kind, int amps, bool tr, bool decora, double price, bool afci = false) =>
-            new DeviceDef { Id = id, Name = name, Short = shortName, Kind = kind, Amps = amps, TamperResistant = tr, Decora = decora, Price = price, Afci = afci };
+        static DeviceDef D(string id, string name, string shortName, DeviceKind kind, int amps, bool tr, bool decora, double price, bool afci = false, bool fusible = false, bool wr = false) =>
+            new DeviceDef { Id = id, Name = name, Short = shortName, Kind = kind, Amps = amps, TamperResistant = tr, Decora = decora, Price = price, Afci = afci, Fusible = fusible, WeatherResistant = wr };
+
+        /// <summary>Dual-element time-delay cartridge fuses (made-up brand Ampguard), sold in pairs. A 30 A class fuse
+        /// (up to 30 A) fits a 30 A fusible disconnect's clips; 35 to 60 A fits a 60 A one.</summary>
+        public static readonly int[] FuseSizes = { 15, 20, 25, 30, 35, 40, 45, 50, 60 };
+        public static string FuseId(int amps) => "fuse" + amps;
+        public static int FuseAmps(string id) => id != null && id.StartsWith("fuse") && int.TryParse(id.Substring(4), out int a) && FuseSizes.Contains(a) ? a : 0;
+        public static bool IsFuse(string id) => FuseAmps(id) > 0;
+        /// <summary>Does a fuse of this size fit this disconnect's clips?</summary>
+        public static bool FuseFits(DeviceDef disc, int amps) => disc != null && disc.Fusible && (disc.Amps <= 30 ? amps <= 30 : amps > 30 && amps <= 60);
 
         /// <summary>Device and plate colors. White is the plain id; the others add "~" and a code (rec15tr~iv is an ivory one).</summary>
         public static readonly (string code, string name)[] Colors = { ("", "white"), ("iv", "ivory"), ("la", "light almond"), ("bk", "black"), ("gy", "gray") };
@@ -98,7 +120,7 @@ namespace PanelGame.Core
                 v = new DeviceDef
                 {
                     Id = id, Name = b.Name + ", " + cn, Short = b.Short + " (" + cn + ")", Kind = b.Kind, Amps = b.Amps, TamperResistant = b.TamperResistant,
-                    Decora = b.Decora, Afci = b.Afci, Price = b.Price, Color = c,
+                    Decora = b.Decora, Afci = b.Afci, Price = b.Price, Color = c, WeatherResistant = b.WeatherResistant,
                 };
                 variants[id] = v;
                 return v;
@@ -111,9 +133,14 @@ namespace PanelGame.Core
         {
             ("plate-duplex", "Duplex receptacle wall plate", "duplex", 0.65),
             ("plate-decora", "Decorator wall plate", "decora", 0.65),
+            // v0.7: outdoor covers. An in-use ("bubble") cover stays weatherproof with a cord plugged in, and 406.9(B)(1)
+            // wants one on every 15 and 20 A receptacle in a wet location; a flat flip-lid cover is only for damp ones.
+            ("cover-inuse", "Extra-duty in-use weatherproof cover (bubble cover)", "outdoor", 11.50),
+            ("cover-flat", "Weatherproof flip-lid cover (flat, damp locations)", "outdoor", 4.20),
         };
+        public static bool IsOutdoorCover(string id) => BaseOf(id) == "cover-inuse" || BaseOf(id) == "cover-flat";
         public static string PlateFor(string style) => style == "decora" ? "plate-decora" : style == "duplex" ? "plate-duplex" : null;
-        public static bool IsPlate(string id) => Plates.Any(p => p.id == BaseOf(id)) && IsColor(ColorOf(id));
+        public static bool IsPlate(string id) => Plates.Any(p => p.id == BaseOf(id)) && IsColor(ColorOf(id)) && !(IsOutdoorCover(id) && ColorOf(id) != "");
         public static string PlateStyleOf(string id) => Plates.FirstOrDefault(p => p.id == BaseOf(id)).style;
     }
 
@@ -133,6 +160,8 @@ namespace PanelGame.Core
         public bool Tripped;
         /// <summary>A worn-out GFCI whose TEST button no longer trips it.</summary>
         public bool WornOut;
+        /// <summary>A fusible disconnect's two fuses, in amps (0: the clip is empty).</summary>
+        public readonly int[] Fuses = new int[2];
 
         public bool Old => Tag == "o";
         public Terminal T(string code) => Terminals.FirstOrDefault(t => t.Id == Tag + "." + code);
@@ -227,6 +256,18 @@ namespace PanelGame.Core
         /// <summary>What the customer asked for: a device and plate color (null: they don't mind), and for a receptacle
         /// swap, decorator (true) or a standard duplex (false), null: up to you.</summary>
         public string WantColor;
+        /// <summary>Where the job is: null (a wall box in a room), "wh" (the garage water heater), "ac" (the A/C condenser
+        /// outside), "outdoor" (a receptacle on the outside wall).</summary>
+        public string Site;
+        /// <summary>Outside: damp or wet location rules (406.9). Wet: out in the weather, no roof over it.</summary>
+        public bool Outdoor, Wet;
+        /// <summary>The condenser's nameplate: minimum circuit ampacity and maximum overcurrent protection (fuse or breaker).</summary>
+        public double UnitMca;
+        public int UnitMocp;
+        /// <summary>The work order asks for a fusible disconnect.</summary>
+        public bool WantFused;
+        /// <summary>What the disconnect feeds, for messages: "water heater" or "condenser".</summary>
+        public string Appliance => Site == "ac" ? "condenser" : "water heater";
         public bool? WantDecora;
         /// <summary>The color of the plate on the box now.</summary>
         public string PlateColor => NewPlateId != null ? PanelGame.Core.Devices.ColorOf(NewPlateId) : OldPlateColor;
@@ -361,9 +402,10 @@ namespace PanelGame.Core
                 if (Place != BoxPlace.Disconnect) return "A disconnect doesn't go in a wall box.";
                 if (PlateOn) return "Take the junction box's cover off first.";
                 if (Splices.Count > 0) return "Take the wires out of the old wire nuts first, so they're free to land in the disconnect.";
+                if (Outdoor && def.Amps < 60 && def.Id == "disc30") return "That 30 A disconnect is an indoor (NEMA 1) one. Outside it has to be rainproof: a NEMA 3R disconnect.";
                 return null;
             }
-            if (Place == BoxPlace.Disconnect) return "This job is the water heater's disconnect.";
+            if (Place == BoxPlace.Disconnect) return $"This job is the {Appliance}'s disconnect.";
             if (PlateOn) return "Take the plate off first.";
             if (Old != null && Old.InBox) return $"Pull the {Old.Name} out of the box first.";
             return null;
@@ -383,7 +425,7 @@ namespace PanelGame.Core
             if (PlateOn) return "The plate is already on.";
             var d = Current;
             if (d == null || !d.InBox) return "Screw the device into the box first.";
-            string need = d.Def.PlateStyle;
+            string need = d.Def.PlateStyle == "cover" ? "cover" : Outdoor ? "outdoor" : d.Def.PlateStyle;
             if (need == "cover") return null;
             if (plateId == null)
                 return OldPlate == need ? null : $"The old {OldPlate} plate doesn't fit a {d.Def.Short}: it takes a {need} plate. Bring one in from the van.";
@@ -395,7 +437,20 @@ namespace PanelGame.Core
 
         /// <summary>What this box's job used off the truck, at supply house prices.</summary>
         public double MaterialCost =>
-            (New != null ? New.Def.Price : 0) + (NewPlateId != null ? 0.65 : 0) + 0.48 * SplicesMadeLever + 0.15 * SplicesMadeNut;
+            (New != null ? New.Def.Price : 0) + (NewPlateId != null ? (PanelGame.Core.Devices.IsOutdoorCover(NewPlateId) ? 8 : 0.65) : 0) + 0.48 * SplicesMadeLever + 0.15 * SplicesMadeNut
+            + (New != null ? New.Fuses.Count(f => f > 0) * 6.5 : 0);
+
+        /// <summary>Can this fuse go in clip k (0 or 1) of the new disconnect?</summary>
+        public string WhyCantFuse(int k, int amps)
+        {
+            var d = New;
+            if (d == null || d.Def.Kind != DeviceKind.Disconnect) return "Put the disconnect up first.";
+            if (!d.Def.Fusible) return $"The {d.Def.Short} is non-fused: it has no fuse clips.";
+            if (PlateOn) return "Open the disconnect's cover first (handle OFF).";
+            if (d.Fuses[k] > 0) return $"There's already a {d.Fuses[k]} A fuse in that clip. Pull it first (empty hand).";
+            if (!PanelGame.Core.Devices.FuseFits(d.Def, amps)) return d.Def.Amps <= 30 ? $"A {amps} A fuse is a 60 A class fuse: it's too big for a 30 A disconnect's clips." : $"A {amps} A fuse is a 30 A class fuse: it's too short for a 60 A disconnect's clips.";
+            return null;
+        }
         /// <summary>Lever connectors and wire nuts you used for new splices on this job (they come off the truck).</summary>
         public int SplicesMadeLever, SplicesMadeNut;
     }
@@ -525,7 +580,7 @@ namespace PanelGame.Core
         /// nuts: the line's black to the whip's black, its taped white to the red, bare to green.</summary>
         public static DeviceBox WaterHeaterJBox(Job job, Random rng, int circuit)
         {
-            var box = new DeviceBox { Room = "Garage", Circuit = circuit, Place = BoxPlace.Disconnect, Want = DeviceKind.Disconnect, OldPlate = "cover" };
+            var box = new DeviceBox { Room = "Garage", Circuit = circuit, Place = BoxPlace.Disconnect, Want = DeviceKind.Disconnect, OldPlate = "cover", Site = "wh" };
             job.Box = box;
             var line = Cable("a", CableRole.Line, 10, 3 + rng.Next(3), twoHots: true);
             var whip = Cable("b", CableRole.Whip, 10, 1.5, whip: true);
@@ -534,6 +589,39 @@ namespace PanelGame.Core
             box.Splice(job, false, line.Wire("H"), whip.Wire("H"));
             box.Splice(job, false, line.Wire("H2"), whip.Wire("H2"));
             box.Splice(job, false, line.Wire("G"), whip.Wire("G"));
+            return box;
+        }
+    }
+
+    public static class OutdoorSetups
+    {
+        /// <summary>The A/C condenser outside: the old disconnect rusted off and the HVAC tech left the circuit spliced to
+        /// the condenser's whip in a weatherproof junction box on the wall. 10 AWG UF from the panel (black, white taped
+        /// red as the second hot, bare), liquidtight whip to the unit (black, red, green).</summary>
+        public static DeviceBox AcJBox(Job job, Random rng, int circuit, double mca, int mocp)
+        {
+            var box = new DeviceBox
+            {
+                Room = "Outside", Circuit = circuit, Place = BoxPlace.Disconnect, Want = DeviceKind.Disconnect, OldPlate = "cover",
+                Site = "ac", Outdoor = true, Wet = true, UnitMca = mca, UnitMocp = mocp, WantFused = true,
+            };
+            job.Box = box;
+            var line = BoxSetups.Cable("a", CableRole.Line, 10, 6 + rng.Next(6), twoHots: true);
+            var whip = BoxSetups.Cable("b", CableRole.Whip, 10, 1.5, whip: true);
+            line.Wire("H2").Reidentified = true;
+            box.Cables.Add(line); box.Cables.Add(whip);
+            box.Splice(job, false, line.Wire("H"), whip.Wire("H"));
+            box.Splice(job, false, line.Wire("H2"), whip.Wire("H2"));
+            box.Splice(job, false, line.Wire("G"), whip.Wire("G"));
+            return box;
+        }
+
+        /// <summary>The receptacle on the outside wall: an old indoor-grade GFCI that quit, under a cracked flat cover.</summary>
+        public static DeviceBox OutdoorGfci(Job job, Random rng, int circuit, int awg)
+        {
+            var box = BoxSetups.GfciHead(job, rng, circuit, "Outside", awg, true, false);
+            box.Site = "outdoor"; box.Outdoor = true; box.Wet = true;
+            box.OldPlate = "outdoor"; box.OldPlateColor = "";
             return box;
         }
     }
@@ -682,7 +770,7 @@ namespace PanelGame.Core
 
         /// <summary>Rooms where 210.8(A) wants GFCI protection on 125 V receptacles (dwelling units).</summary>
         public static bool GfciRoom(string room) =>
-            room.Contains("bath") || room.Contains("Bath") || room == "Garage" || room.StartsWith("Kitchen") || room.StartsWith("Laundry") || room.StartsWith("Basement");
+            room.Contains("bath") || room.Contains("Bath") || room == "Garage" || room == "Outside" || room.StartsWith("Kitchen") || room.StartsWith("Laundry") || room.StartsWith("Basement");
         /// <summary>Rooms on the 210.12(A) list for AFCI protection.</summary>
         public static bool AfciRoom(string room) =>
             !GfciRoom(room) || room.StartsWith("Kitchen") || room.StartsWith("Laundry");
@@ -760,6 +848,54 @@ namespace PanelGame.Core
             },
             new Rule
             {
+                Id = "ac-disconnect", Title = "A/C disconnect: rated for the unit, fused per its nameplate", Sections = Both("440.12(A), 440.22, 110.3(B)"),
+                Check = j =>
+                {
+                    var b = j.Box; var d = b.New;
+                    if (b.Site != "ac" || d == null || d.Def.Kind != DeviceKind.Disconnect) return None;
+                    var o = new List<string>();
+                    double rla = b.UnitMca / 1.25;
+                    if (d.Def.Amps < 1.15 * rla) o.Add($"The {d.Def.Short} is too small: an A/C disconnect has to be rated at least 115% of the compressor's load ({1.15 * rla:0.#} A here).");
+                    if (b.WantFused && !d.Def.Fusible) o.Add("The work order asks for a fusible disconnect, fused at the unit per its nameplate.");
+                    if (d.Def.Fusible)
+                    {
+                        if (d.Fuses[0] == 0 || d.Fuses[1] == 0) o.Add("A fuse clip is empty: that leg of the condenser gets no power.");
+                        else
+                        {
+                            if (d.Fuses[0] != d.Fuses[1]) o.Add($"The two fuses don't match ({d.Fuses[0]} A and {d.Fuses[1]} A).");
+                            int hi = Math.Max(d.Fuses[0], d.Fuses[1]), lo = Math.Min(d.Fuses[0], d.Fuses[1]);
+                            if (hi > b.UnitMocp) o.Add($"{hi} A fuses are bigger than the nameplate's MAX FUSE of {b.UnitMocp} A.");
+                            if (lo < b.UnitMca) o.Add($"{lo} A fuses are smaller than the unit's minimum circuit ampacity ({b.UnitMca:0.#} A): they'll blow when the compressor starts.");
+                        }
+                    }
+                    return o;
+                },
+            },
+            new Rule
+            {
+                Id = "weather-resistant", Title = "Weather-resistant receptacle outdoors", Sections = Both("406.9(A), 406.9(B)(1)"),
+                Check = j =>
+                {
+                    var d = j.Box.New;
+                    return j.Box.Outdoor && d != null && d.Def.IsReceptacle && !d.Def.WeatherResistant
+                        ? new[] { "Receptacles outdoors have to be weather-resistant (WR on the face). This one is an indoor receptacle." }
+                        : None;
+                },
+            },
+            new Rule
+            {
+                Id = "in-use-cover", Title = "Wet location: extra-duty in-use cover", Sections = Both("406.9(B)(1)"),
+                Check = j =>
+                {
+                    var b = j.Box; var d = b.New;
+                    if (!b.Outdoor || !b.Wet || d == null || !d.Def.IsReceptacle || !b.PlateOn) return None;
+                    string cover = b.NewPlateId != null ? PanelGame.Core.Devices.BaseOf(b.NewPlateId) : "old flat";
+                    return cover == "cover-inuse" ? None
+                        : new[] { "Out in the weather, a 15 or 20 A receptacle needs an extra-duty in-use (bubble) cover that stays weatherproof with a cord plugged in. A flat flip-lid cover is only for damp locations." };
+                },
+            },
+            new Rule
+            {
                 Id = "box-ends", Title = "Every conductor in the box terminated", Sections = Both("110.14(B), 110.12"),
                 Check = j => j.Box.LooseEnds.Select(w => $"A {w.Color} {(w.Mate != null ? "pigtail's" : "wire's")} bare end is loose in the box. Land it, splice it, or cap it with a wire nut."),
             },
@@ -815,7 +951,7 @@ namespace PanelGame.Core
                         var msgs = new List<string>();
                         if (r > 2) msgs.Add("The disconnect's metal can isn't bonded: land the circuit's bare ground on its ground bar.");
                         var whipG = j.Box.Load?.Wire("G");
-                        if (whipG != null && !Connected(j.Box, whipG, d.T("GB"))) msgs.Add("The whip's green ground isn't on the disconnect's ground bar, so the water heater's tank isn't grounded.");
+                        if (whipG != null && !Connected(j.Box, whipG, d.T("GB"))) msgs.Add($"The whip's green ground isn't on the disconnect's ground bar, so the {j.Box.Appliance} isn't grounded.");
                         return msgs;
                     }
                     return r > 2 ? new[] { $"The {d.Name}'s green screw isn't connected to the equipment ground." } : None;
@@ -912,7 +1048,7 @@ namespace PanelGame.Core
                         var g = BoxCheck.Live(j, handleOn: false);
                         double t1 = Math.Abs(g.V(Grid.NodeOf(d.T("T1")))), t2 = Math.Abs(g.V(Grid.NodeOf(d.T("T2"))));
                         return t1 > 60 || t2 > 60
-                            ? new[] { "The supply is on the LOAD lugs (T1, T2). With the handle OFF, the blades and the water heater's wires are still live. The panel's circuit lands on L1 and L2." }
+                            ? new[] { $"The supply is on the LOAD lugs (T1, T2). With the handle OFF, the blades and the {j.Box.Appliance}'s wires are still live. The panel's circuit lands on L1 and L2." }
                             : None;
                     }
                     return None;

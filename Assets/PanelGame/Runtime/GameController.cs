@@ -178,9 +178,13 @@ namespace PanelGame
                 : job.IsRoughJob
                 ? "Rough-in: the new bonus room behind the garage is framed, and its doorway is cut in the panel wall, left of the panel. Bring Romex, boxes, staples and nail plates in from your van (T beside it). Your drill and hammer are on your belt."
                 : job.IsDeviceJob
-                ? (job.Box.Place == BoxPlace.Disconnect
+                ? (job.Box.Site == "ac"
+                    ? "Outdoor work: the A/C condenser sits on its pad by the garage's big door, outside on the driveway wall, with the old disconnect gone and the circuit spliced in a weatherproof junction box. Bring a rainproof fusible disconnect and fuses from your van (T beside it); they go in a bucket by the condenser. Read the condenser's nameplate first. Kill the circuit at the panel before you open anything."
+                    : job.Box.Site == "outdoor"
+                    ? "Outdoor work: the receptacle is outside on the garage wall, beside the big door. Bring a weather-resistant GFCI and a weatherproof cover from your van (T beside it): they go in a bucket by the box. Kill the circuit at the panel before you open anything, or work it live with insulated tools."
+                    : job.Box.Place == BoxPlace.Disconnect
                     ? "Device work: the water heater's junction box is on the garage wall, left of the panel. Bring the disconnect in from your van (T beside it): it goes in a bucket by the water heater. Kill the circuit at the panel before you open anything."
-                    : $"Device work in the {RoomName(job.Box.Room)}. Bring what you need in from your van (T beside it): it goes in a bucket by the box. Kill the circuit at the panel before you open anything, or work it live with insulated tools. Look at: Box walks you there.")
+                    : $"Device work {BoxWhere(job.Box)}. Bring what you need in from your van (T beside it): it goes in a bucket by the box. Kill the circuit at the panel before you open anything, or work it live with insulated tools. Look at: Box walks you there.")
                 : tableBreakers.Count + tableCables.Count > 0
                 ? "Starting over. What you brought in is still on the table, and the house is live: turning the main breaker OFF is safest."
                 : "Your van is in the driveway, out the open garage door on the left. Click it (or press T beside it) and put this job's breaker, cable and connectors on the table. The house is live: turning the main OFF before you work is safest."));
@@ -1600,7 +1604,7 @@ namespace PanelGame
 
         void WorldLabel(Vector3 world, string text, GUIStyle style, float width)
         {
-            bool inHouse = walkMode ? !InGarage : boxView && boxRoom != null;
+            bool inHouse = walkMode ? !InGarage && !Outside : boxView && boxRoom != null;
             if (inHouse && world.z > -4.1f) return;    // garage labels don't show through the house walls
             if (!inHouse && world.z < -4.1f) return;   // nor the house's (the box, your bucket) through the garage wall
             if (HiddenByAdditionWall(world)) return;   // the bonus room's labels stay on their side of the garage wall

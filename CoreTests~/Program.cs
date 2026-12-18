@@ -556,6 +556,45 @@ static class Program
         return j;
     }
 
+    /// The A/C condenser's junction box replaced with a rainproof fusible disconnect, fused at the nameplate's MAX FUSE.
+    static Job SolveAc(int seed, CodeEdition e = CodeEdition.NEC2026, string disc = null, int fuse = -1, bool torque = true)
+    {
+        var j = Levels.Scrambled(e, seed, Levels.Scenario.AcDisconnect);
+        var b = j.Box;
+        b.PlateOn = false;
+        foreach (var w in b.Wires.ToList()) j.Unland(w);
+        var d = NewDevice(j, disc ?? (b.UnitMocp > 30 ? "disc60f" : "disc30f"));
+        Put(j, b.Line.Wire("H"), d.T("L1"), torque);
+        Put(j, b.Line.Wire("H2"), d.T("L2"), torque);
+        Put(j, b.Load.Wire("H"), d.T("T1"), torque);
+        Put(j, b.Load.Wire("H2"), d.T("T2"), torque);
+        Put(j, b.Line.Wire("G"), d.T("GB"), torque);
+        Put(j, b.Load.Wire("G"), d.T("GB"), torque);
+        if (d.Def.Fusible)
+        {
+            int a = fuse < 0 ? b.UnitMocp : fuse;
+            for (int k = 0; k < 2; k++) if (a > 0) { Ok(b.WhyCantFuse(k, a), "fuse"); d.Fuses[k] = a; }
+        }
+        CloseUp(j);
+        return j;
+    }
+
+    /// The outdoor receptacle: a weather-resistant GFCI under an in-use (bubble) cover.
+    static Job SolveOutdoor(int seed, CodeEdition e = CodeEdition.NEC2026, string id = null, string cover = "cover-inuse")
+    {
+        var j = Levels.Scrambled(e, seed, Levels.Scenario.OutdoorReceptacle);
+        var b = Open(j);
+        var brk = j.Panel.Circuits[b.Circuit].Slot.Breaker;
+        var d = NewDevice(j, id ?? (brk.Amps >= 20 ? "gfci20wr" : "gfci15wr"));
+        var gl = GroundLead(b);
+        Put(j, b.Line.Wire("H"), d.T("LH"));
+        Put(j, b.Line.Wire("N"), d.T("LN"));
+        if (b.Load != null) { Put(j, b.Load.Wire("H"), d.T("OH")); Put(j, b.Load.Wire("N"), d.T("ON")); }
+        Put(j, gl, d.T("G"));
+        CloseUp(j, cover);
+        return j;
+    }
+
     /// Moves every back-stabbed wire under its screw and tightens it.
     static void FixBackstab(Job j)
     {
@@ -840,6 +879,8 @@ static class Program
                     Levels.Scenario.ReceptacleSwap => SolveReceptacle(seed, ed),
                     Levels.Scenario.GfciSwap => SolveGfci(seed, ed),
                     Levels.Scenario.DimmerSwap => SolveDimmer(seed, ed),
+                    Levels.Scenario.AcDisconnect => SolveAc(seed, ed),
+                    Levels.Scenario.OutdoorReceptacle => SolveOutdoor(seed, ed),
                     _ => SolveDisconnect(seed, ed),
                 };
                 var report = Inspector.Inspect(j, ed);
@@ -973,6 +1014,43 @@ static class Program
         Check(wjb.Box.WhyCantPlaceNew(Devices.Get("disc30")) != null, "the disconnect can't go up until the old wire nuts are off");
         Check(wjb.Box.Splices.Count == 3 && wjb.Box.Splices.All(t => t.Landed.Count == 2), "the junction box has three wire nuts, two wires each");
 
+        // ---- A/C condenser disconnect, outside (v0.7) ----
+        int sAc = SeedOf(Levels.Scenario.AcDisconnect, x => x.Box.UnitMocp > 30);
+        var aj = SolveAc(sAc);
+        Check(Passes(aj) && aj.Box.New.Def.Id == "disc60f" && BoxCheck.Downstream(BoxCheck.Live(aj), aj) > 225, "condenser over 30 A MAX FUSE: a 60 A fusible disconnect fused at MAX FUSE passes and feeds 240 V");
+        Check(aj.WorkOrder.Contains("MCA") || aj.WorkOrder.Contains("nameplate"), "the A/C work order gives the nameplate");
+        var ajb = Levels.Scrambled(CodeEdition.NEC2026, sAc, Levels.Scenario.AcDisconnect);
+        ajb.Box.PlateOn = false;
+        foreach (var w in ajb.Box.Wires.ToList()) ajb.Unland(w);
+        Check(ajb.Box.WhyCantPlaceNew(Devices.Get("disc30")) != null && ajb.Box.WhyCantPlaceNew(Devices.Get("disc60")) == null, "outside, the indoor 30 A disconnect is refused; a NEMA 3R one goes up");
+        Check(Has(SolveAc(sAc, disc: "disc60"), "ac-disconnect"), "a non-fused disconnect where the work order asks for fusing is written up");
+        Check(Has(SolveAc(sAc, fuse: 60), "ac-disconnect"), "fuses over the nameplate's MAX FUSE are written up (440.22)");
+        Check(ajb.Box.WhyCantFuse(0, 40) != null, "no fuse goes in before the disconnect is up");
+        var half = SolveAc(sAc);
+        half.Box.New.Fuses[1] = 0;
+        Check(!Works(half) && Has(half, "ac-disconnect"), "one fuse missing: that leg is open, the condenser gets no 240 V, and it fails");
+        var small = Levels.Scrambled(CodeEdition.NEC2026, SeedOf(Levels.Scenario.AcDisconnect, x => x.Box.UnitMocp <= 30), Levels.Scenario.AcDisconnect);
+        small.Box.PlateOn = false;
+        foreach (var w in small.Box.Wires.ToList()) small.Unland(w);
+        small.Box.New = BoxDevice.Create(Devices.Get("disc30f"), "n");
+        Check(small.Box.WhyCantFuse(0, 40) != null && small.Box.WhyCantFuse(0, 30) == null, "a 30 A fusible disconnect takes 30 A class fuses only");
+        var dl = SolveAc(sAc);
+        dl.Box.New.On = false;
+        bool dead = BoxCheck.Downstream(Grid.Build(dl, new PowerState()), dl) < 1;
+        Check(dead, "handle OFF: the condenser is dead");
+
+        // ---- outdoor receptacle (v0.7) ----
+        var oj = SolveOutdoor(3);
+        Check(Passes(oj) && Works(oj), "outdoor GFCI: weather-resistant, under an in-use cover, passes and works");
+        Check(Has(SolveOutdoor(3, id: oj.Panel.Circuits[oj.Box.Circuit].Slot.Breaker.Amps >= 20 ? "gfci20" : "gfci15"), "weather-resistant"), "an indoor-grade GFCI outside fails 406.9 (weather-resistant)");
+        Check(Has(SolveOutdoor(3, cover: "cover-flat"), "in-use-cover"), "a flat cover out in the rain fails 406.9(B)(1): it needs an in-use cover");
+        Check(Devices.IsPlate("cover-inuse") && !Devices.IsPlate("cover-inuse~iv") && SupplyHouse.Get("cover-inuse") != null && SupplyHouse.Get("fuse35") != null, "the supply house sells in-use covers (gray only) and fuses");
+        var payJob = SolveAc(sAc);
+        var pp = new Profile();
+        pp.Truck.Add("disc60f", 1); pp.Truck.Add(Devices.FuseId(payJob.Box.UnitMocp), 2);
+        pp.CompleteJob(payJob, true, null, 40);
+        Check(pp.Truck.Count("disc60f") == 0 && pp.Truck.Count(Devices.FuseId(payJob.Box.UnitMocp)) == 0, "payday takes the fusible disconnect and both fuses off the truck");
+
         // ---- splices ----
         var job2 = Levels.Scrambled(CodeEdition.NEC2026, sMid, Levels.Scenario.ReceptacleSwap);
         var b2 = Open(job2);
@@ -1013,7 +1091,7 @@ static class Program
         var again = Profile.Deserialize(v03.Serialize());
         Check(again.Truck.Count("rec15tr") == 10, "...and not again on the next load");
         Check(Profile.Deserialize("money=500\nxp=10\n").Truck.Count("rec15tr") == 10, "a save from before v0.3 gets one kit with the starter van");
-        Check(SupplyHouse.Items.Count(d => d.Kind == StockKind.Device) == Devices.All.Count + 4 * (Devices.All.Count - 1) && SupplyHouse.Get("disc30") != null && SupplyHouse.Get("plate-decora") != null
+        Check(SupplyHouse.Items.Count(d => d.Kind == StockKind.Device) == Devices.All.Count + 4 * Devices.All.Count(d => d.Kind != DeviceKind.Disconnect) && SupplyHouse.Get("disc30") != null && SupplyHouse.Get("plate-decora") != null
             && SupplyHouse.Get("rec15tr~iv") != null && SupplyHouse.Get("plate-decora~bk") != null && SupplyHouse.Get("disc30~iv") == null,
             "the supply house sells every device and both wall plates, in white, ivory, light almond, black and gray (no colored disconnects)");
 

@@ -2,6 +2,18 @@
 
 Each tested build gets a version number. It shows in the game (bottom right while walking, and at the top of "How to play"), and the commit on GitHub starts with it.
 
+## v0.7: outdoor A/C disconnects and weatherproof receptacles (Dec 18, 2026)
+
+Asked for by the person (the first part of a long list; doorbells, generators and service work come in the next builds):
+- New disconnects at the supply house: a 60 A non-fused (NEMA 3R, rainproof), a 30 A fusible and a 60 A fusible (both NEMA 3R). The 30 A non-fused one from v0.4 stays indoor-only (NEMA 1).
+- Cartridge fuses ("Ampguard" dual-element time-delay, sold in pairs): 15 to 30 A (30 A class) and 35 to 60 A (60 A class). A 30 A disconnect only takes 30 A class fuses, a 60 A one only 60 A class.
+- New device job: the A/C condenser's disconnect, outside. The condenser sits on its pad by the garage's big door, with the old disconnect gone and the circuit spliced to its whip in a weatherproof junction box. Read the nameplate (MCA and MAX FUSE, on the unit and in the work order), take the junction box off, hang a fusible 3R disconnect, land the panel on LINE and the whip on LOAD, torque the lugs, and snap a fuse into each pair of clips (empty hand pulls one back out). The inspector checks 440.12(A) (disconnect at least 115% of the compressor's load current), 440.22 and the nameplate (fuses at or under MAX FUSE, never under MCA, both the same), 110.3(B), and that it's rainproof. A missing fuse leaves that leg open and the condenser gets no 240 V.
+- New device job: the outdoor receptacle on the garage wall beside the big door. An old indoor-grade GFCI under a cracked flat cover quit. Put in a weather-resistant, tamper-resistant GFCI (15 or 20 A to match the breaker) under an in-use (bubble) cover. The inspector checks 406.9(A) and (B)(1): weather-resistant receptacles outside, and an in-use cover in a wet location.
+- Supply house: an "Outdoor" section (WR/TR GFCIs and receptacles, 15 and 20 A, the in-use cover and a flat weatherproof cover), a "Fuses" section, and the new disconnects under "Disconnects".
+- Already in the game from earlier builds, for reference: water heater circuits and A/C condenser circuits run from the panel (v0.1 to v0.3 panel jobs), baseboard heat circuits, and the 30 A water heater disconnect job (v0.4).
+- Guesses: prices of the new disconnects, fuses and covers; the condenser nameplates used (MCA 16.2 to 24.1 A, MAX FUSE 30 to 40 A); how often each job comes up. The 2026 NEC section numbers are assumed the same as 2023's.
+- Not yet seen in Unity: the condenser, the weatherproof box and covers, and the fuse clips are drawn blind. Tell me if anything floats or sits in the wrong place.
+
 ## v0.6.1: spent materials, device colors, cleaner corners (Dec 18, 2026)
 
 Asked for by the person:

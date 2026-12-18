@@ -159,7 +159,7 @@ namespace PanelGame.Core
             // service calls: something in the house is wrong; find it with your meter and fix it
             LooseNeutral, LooseHot, ServiceNeutral, SharedNeutral, OpenGround, TrippedGfci,
             // device work (v0.4): swap or add a device in a box out in the house
-            ReceptacleSwap, GfciSwap, DimmerSwap, WhDisconnect,
+            ReceptacleSwap, GfciSwap, DimmerSwap, WhDisconnect, AcDisconnect, OutdoorReceptacle,
             // device service call (v0.4)
             Backstab,
             // rough-in (v0.5): new work in the open framing of the bonus room going up behind the garage
@@ -168,7 +168,7 @@ namespace PanelGame.Core
         public static readonly Scenario[] AllScenarios = (Scenario[])Enum.GetValues(typeof(Scenario));
         public static readonly Scenario[] RepairScenarios =
             { Scenario.LooseNeutral, Scenario.LooseHot, Scenario.ServiceNeutral, Scenario.SharedNeutral, Scenario.OpenGround, Scenario.TrippedGfci, Scenario.Backstab };
-        public static readonly Scenario[] DeviceScenarios = { Scenario.ReceptacleSwap, Scenario.GfciSwap, Scenario.DimmerSwap, Scenario.WhDisconnect };
+        public static readonly Scenario[] DeviceScenarios = { Scenario.ReceptacleSwap, Scenario.GfciSwap, Scenario.DimmerSwap, Scenario.WhDisconnect, Scenario.AcDisconnect, Scenario.OutdoorReceptacle };
         public static readonly Scenario[] RoughScenarios = { Scenario.RoughReceptacles, Scenario.RoughFan, Scenario.RoughRoom };
         public static readonly Scenario[] InstallScenarios = AllScenarios.Where(x => !RepairScenarios.Contains(x) && !DeviceScenarios.Contains(x) && !RoughScenarios.Contains(x)).ToArray();
         public static bool IsRepair(Scenario s) => RepairScenarios.Contains(s);
@@ -714,6 +714,35 @@ namespace PanelGame.Core
                     job.Fee = 165;
                     break;
                 }
+                case Scenario.AcDisconnect:
+                {
+                    var c = p.Circuits.FirstOrDefault(x => x.Use == CircuitUse.Fixed240 && x.Label.StartsWith("A/C")) ?? AddAcCircuit(p, rng);
+                    var plates = new[] { (18.6, 30), (21.6, 35), (24.1, 40), (16.2, 30) };
+                    var (mca, mocp) = plates[rng.Next(plates.Length)];
+                    c.Loads.Clear();
+                    c.Loads.Add(new CircuitLoad { Name = "compressor and condenser fan", A = "H", B = "H2", Watts = (int)Math.Round(mca * 0.8 * 240) });
+                    OutdoorSetups.AcJBox(job, rng, p.Circuits.IndexOf(c), mca, mocp);
+                    job.Title = "Fused disconnect for the A/C condenser";
+                    job.Room = "Outside";
+                    job.Device = "A/C condenser";
+                    job.Mca = mca; job.Mocp = mocp;
+                    job.WorkOrder = $"The disconnect beside the A/C condenser rusted through, and the HVAC tech spliced the unit to its circuit in a weatherproof junction box on the wall to keep it running. Put in a new outdoor (NEMA 3R) fusible disconnect there and fuse it per the condenser's nameplate: MIN CIRCUIT AMPS {mca:0.0}, MAX FUSE {mocp} A. The circuit from the panel on LINE, the liquidtight whip to the unit on LOAD. The condenser sits beside the house, off the driveway.";
+                    job.Fee = 325;
+                    return;
+                }
+                case Scenario.OutdoorReceptacle:
+                {
+                    var c = Pick(x => x.Use == CircuitUse.General && x.Label.StartsWith("Porch")) ?? Pick(x => x.Use == CircuitUse.General && x.Rooms.Contains("Garage"))
+                        ?? Pick(x => x.Use == CircuitUse.General && x.Rooms.Count > 0);
+                    c.Gfci = false; c.GfciTripped = false;
+                    OutdoorSetups.OutdoorGfci(job, rng, p.Circuits.IndexOf(c), c.Awg);
+                    if (!c.Loads.Any()) c.Loads.Add(new CircuitLoad { Name = "string lights", Watts = 120 });
+                    job.Title = "Replace the outdoor receptacle";
+                    job.Room = "Outside";
+                    job.WorkOrder = "The receptacle on the outside of the garage, beside the big door, quit: its GFCI won't reset, and the flat cover's lid is cracked. It's out in the weather with no roof over it. Replace it with what code wants outdoors now and close it up properly.";
+                    job.Fee = 195;
+                    return;
+                }
                 default: // WhDisconnect
                 {
                     WaterHeaterDisconnect();
@@ -757,6 +786,16 @@ namespace PanelGame.Core
 
         /// <summary>The worn-out receptacle you find in a room: the old non-TR kind, in the room's style.</summary>
         static string OldReceptacle(HousePlan plan, string room) => plan.Rooms.FirstOrDefault(r => r.Name == room)?.Decora == true ? "rec15d" : "rec15";
+
+        /// <summary>Puts a 30 A 2-pole A/C circuit in the panel (10 AWG), in the first two free spaces in a column.</summary>
+        static HouseCircuit AddAcCircuit(Panel p, Random rng)
+        {
+            var c = AddWaterHeaterCircuit(p, rng);
+            c.Label = "A/C condenser";
+            foreach (var s in new[] { c.Slot, p.SlotBelow(c.Slot) }) if (s != null) s.ExistingLabel = "A/C condenser";
+            c.Meters = 12 + rng.Next(8);
+            return c;
+        }
 
         /// <summary>Puts a 30 A 2-pole water heater circuit in the panel, in the first two free spaces in a column.</summary>
         static HouseCircuit AddWaterHeaterCircuit(Panel p, Random rng)

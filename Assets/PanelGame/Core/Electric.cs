@@ -367,7 +367,12 @@ namespace PanelGame.Core
                         if (d.On) n.R(N("T1"), N("T2"), d.Def.Kind == DeviceKind.Dimmer ? 0.01 : 0.001, "switch");
                         break;
                     case DeviceKind.Disconnect:
-                        if (d.On) { n.R(N("L1"), N("T1"), 0.0008, "blade"); n.R(N("L2"), N("T2"), 0.0008, "blade"); }
+                        if (d.On)
+                        {
+                            // a fusible disconnect only passes power through a pole with a fuse in it
+                            if (!d.Def.Fusible || d.Fuses[0] > 0) n.R(N("L1"), N("T1"), 0.0008, "blade");
+                            if (!d.Def.Fusible || d.Fuses[1] > 0) n.R(N("L2"), N("T2"), 0.0008, "blade");
+                        }
                         break;
                 }
             }

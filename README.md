@@ -76,7 +76,7 @@ Fans and in-wall work come in later builds.
 
 ## Device work
 
-About 3 in 10 work orders are device jobs out in the house: replace a worn receptacle, put in a GFCI, put a dimmer on a room's light, or put a 30 A disconnect on the garage water heater. The job's receptacle or switch is cut into the drywall as a real box you can open up. Look at: Box walks you there; press V beside it to get up close and V again to walk.
+About 3 in 10 work orders are device jobs out in the house: replace a worn receptacle, put in a GFCI, put a dimmer on a room's light, put a 30 A disconnect on the garage water heater, put a fused rainproof disconnect on the A/C condenser outside, or replace the outdoor receptacle with a weather-resistant GFCI under an in-use (bubble) cover. A fusible disconnect takes a cartridge fuse in each pair of clips: size them from the condenser's nameplate (at or under MAX FUSE, never under MCA). The job's receptacle or switch is cut into the drywall as a real box you can open up. Look at: Box walks you there; press V beside it to get up close and V again to walk.
 
 - Bring the device (and a plate, lever connectors or wire nuts if you want them) in from the van. On a device job they go in a bucket by the box, not on the garage table.
 - Turn the circuit's breaker off at the panel first, or work it live with insulated screwdrivers and risk a zap on a fumble.

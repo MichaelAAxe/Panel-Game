@@ -224,7 +224,7 @@ namespace PanelGame
                 if (d.Group != group) { group = d.Group; GUILayout.Label(group, small); }
                 int n = t.Count(d.Id);
                 int onTable = d.Kind == StockKind.Breaker ? tableBreakers.Count(x => x == d.Id)
-                    : d.Kind == StockKind.Device || d.Kind == StockKind.Plate ? tableDevices.Count(x => x == d.Id)
+                    : d.Kind == StockKind.Device || d.Kind == StockKind.Plate || d.Kind == StockKind.Fuse ? tableDevices.Count(x => x == d.Id)
                     : job.IsRoughJob ? Units(d.Id) : 0;
                 GUILayout.BeginHorizontal(GUI.skin.box);
                 string extra = onTable > 0 ? (job.IsRoughJob ? $"  ({Carried(d.Id)} of {n} carried in)" : job.IsDeviceJob ? $"  ({onTable} in your bucket)" : $"  ({onTable} on the table)") : "";
@@ -284,6 +284,7 @@ namespace PanelGame
                     return "Not stocked yet";
                 case StockKind.Device:
                 case StockKind.Plate:
+                case StockKind.Fuse:
                     if (!boxJob) return "For device work";
                     if (t.Count(d.Id) - tableDevices.Count(x => x == d.Id) <= 0) return "All in your bucket";
                     if (tableDevices.Count >= TableDeviceRoom) return "Your bucket is full";
@@ -326,7 +327,7 @@ namespace PanelGame
             if (WhyCantTable(d) != null) return;
             if (d.Kind == StockKind.Breaker) tableBreakers.Add(d.Id);
             else if (d.Kind == StockKind.Cable) tableCables.Add(d.Id);
-            else if (d.Kind == StockKind.Device || d.Kind == StockKind.Plate) tableDevices.Add(d.Id);
+            else if (d.Kind == StockKind.Device || d.Kind == StockKind.Plate || d.Kind == StockKind.Fuse) tableDevices.Add(d.Id);
             else if (d.Kind == StockKind.Box) tableBoxes.Add(d.Id);
             else tableBags.Add(d.Id);
             profile.Fatigue.Minutes += 1;   // a trip in and out
@@ -335,7 +336,7 @@ namespace PanelGame
             Say(job.IsRoughJob ? $"You carried the {d.Name} into the bonus room and set it on the floor inside the doorway."
                 : d.Kind == StockKind.Cable
                 ? $"You carried the {d.Name} in and set it on the table: {profile.Truck.Count(d.Id)} ft on the coil."
-                : job.IsDeviceJob ? $"You put the {d.Name} in your bucket. It's by the box" + (job.Box.Place == BoxPlace.Disconnect ? ", under the water heater's junction box." : $" in the {RoomName(job.Box.Room)}.")
+                : job.IsDeviceJob ? $"You put the {d.Name} in your bucket. It's by the box {BoxWhere(job.Box)}."
                 : $"You carried the {d.Name} in and set it on the table.");
         }
 
