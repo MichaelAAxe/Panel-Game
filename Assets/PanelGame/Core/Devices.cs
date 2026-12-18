@@ -10,7 +10,7 @@ using System.Linq;
 
 namespace PanelGame.Core
 {
-    public enum DeviceKind { Receptacle, Gfci, AfciReceptacle, Switch, Dimmer, Disconnect, Transformer, TransferSwitch }
+    public enum DeviceKind { Receptacle, Gfci, AfciReceptacle, Switch, Dimmer, Disconnect, Transformer, TransferSwitch, MeterSocket }
 
     /// <summary>Where the box sits on its circuit.</summary>
     public enum BoxPlace
@@ -27,10 +27,12 @@ namespace PanelGame.Core
         Disconnect,
         /// <summary>A doorbell transformer on a junction box (v0.8): 120 V in on its leads, 16 V out its screws to the chime.</summary>
         Doorbell,
+        /// <summary>The meter socket outside (v1.0): the service drop's SEU in the top, the service conductors out the bottom.</summary>
+        Service,
     }
 
     /// <summary>Where a cable in the box goes: back toward the panel, on to more outlets, up to the light, or to the appliance.</summary>
-    public enum CableRole { Line, Load, Light, Whip, Lead, Bell, Gen }
+    public enum CableRole { Line, Load, Light, Whip, Lead, Bell, Gen, Gec }
 
     public sealed class DeviceDef
     {
@@ -53,9 +55,9 @@ namespace PanelGame.Core
         public double SecVolts, VA;
         /// <summary>Mounted on the wall or a box and wired in place (a disconnect, a doorbell transformer): its terminals
         /// are reached where it hangs, it never gets pulled out of a box on its wires.</summary>
-        public bool WallMounted => Kind == DeviceKind.Disconnect || Kind == DeviceKind.Transformer || Kind == DeviceKind.TransferSwitch;
+        public bool WallMounted => Kind == DeviceKind.Disconnect || Kind == DeviceKind.Transformer || Kind == DeviceKind.TransferSwitch || Kind == DeviceKind.MeterSocket;
         /// <summary>Box lugs torqued to a label value, one conductor each, a ground bar, a cover (a disconnect, a transfer switch).</summary>
-        public bool HasLugs => Kind == DeviceKind.Disconnect || Kind == DeviceKind.TransferSwitch;
+        public bool HasLugs => Kind == DeviceKind.Disconnect || Kind == DeviceKind.TransferSwitch || Kind == DeviceKind.MeterSocket;
         /// <summary>Comes in the customer's colors (receptacles, switches, dimmers).</summary>
         public bool Colorable => !WallMounted;
 
@@ -99,6 +101,9 @@ namespace PanelGame.Core
             // v0.9: automatic transfer switches for standby generators (outdoor, non-service rated, solid neutral)
             D("ats50", "50 A automatic transfer switch (NEMA 3R, 2-pole, solid neutral, non-service rated)", "50 A transfer switch", DeviceKind.TransferSwitch, 50, true, false, 389.00),
             D("ats100", "100 A automatic transfer switch (NEMA 3R, 2-pole, solid neutral, non-service rated)", "100 A transfer switch", DeviceKind.TransferSwitch, 100, true, false, 529.00),
+            // v1.0: the meter socket (ringless, 4 jaws, lugs listed for aluminum)
+            D("meter200", "200 A ringless meter socket (overhead feed, 4 jaw, lugs AL9CU, NEMA 3R)", "200 A meter socket", DeviceKind.MeterSocket, 200, true, false, 89.00),
+            D("meter100", "100 A meter socket (overhead feed, 4 jaw, lugs AL9CU, NEMA 3R)", "100 A meter socket", DeviceKind.MeterSocket, 100, true, false, 58.00),
             T("xfmr24-40", "Control transformer, 24 V 40 VA (Class 2, for furnaces and thermostats)", "24 V 40 VA control transformer", 24, 40, 19.50),
         };
 
@@ -233,6 +238,13 @@ namespace PanelGame.Core
                     Add("T2", TerminalKind.DeviceHot, "LOAD lug T2");
                     Add("GB", TerminalKind.DeviceGround, "ground bar", 3);
                     break;
+                case DeviceKind.MeterSocket:
+                    Add("L1", TerminalKind.DeviceHot, "LINE lug L1 (top)");
+                    Add("L2", TerminalKind.DeviceHot, "LINE lug L2 (top)");
+                    Add("T1", TerminalKind.DeviceHot, "LOAD lug T1 (bottom)");
+                    Add("T2", TerminalKind.DeviceHot, "LOAD lug T2 (bottom)");
+                    Add("NB", TerminalKind.DeviceNeutral, "neutral lug block", 3);
+                    break;
                 case DeviceKind.TransferSwitch:
                     Add("N1", TerminalKind.DeviceHot, "UTILITY lug N1");
                     Add("N2", TerminalKind.DeviceHot, "UTILITY lug N2");
@@ -261,6 +273,7 @@ namespace PanelGame.Core
             DeviceKind.Disconnect => "disconnect",
             DeviceKind.Transformer => "transformer",
             DeviceKind.TransferSwitch => "transfer switch",
+            DeviceKind.MeterSocket => "meter socket",
             _ => "receptacle",
         };
     }
@@ -318,11 +331,17 @@ namespace PanelGame.Core
         public int GenBreaker;
         public bool GenAuto = true;
         public BoxCable GenCable => Cables.FirstOrDefault(c => c.Role == CableRole.Gen);
+        /// <summary>Service jobs: which of the drop's three conductors are tapped to the SEU at the weatherhead ("H", "H2",
+        /// "N"), whether the meter is in its jaws, and the old socket's burned jaw.</summary>
+        public readonly HashSet<string> DropTapped = new HashSet<string>();
+        public bool MeterIn = true;
+        public int TapsMade;
+        public BoxCable GecCable => Cables.FirstOrDefault(c => c.Role == CableRole.Gec);
         public bool? WantDecora;
         /// <summary>Doorbell jobs: the customer put in a video doorbell (it needs 16 V at 30 VA), and you're pressing the button right now.</summary>
         public bool VideoDoorbell, BellPressed;
         /// <summary>A junction box with a blank cover: a disconnect's old J-box or a doorbell transformer's box.</summary>
-        public bool JBoxSite => Place == BoxPlace.Disconnect || Place == BoxPlace.Doorbell;
+        public bool JBoxSite => Place == BoxPlace.Disconnect || Place == BoxPlace.Doorbell || Place == BoxPlace.Service;
         /// <summary>Low-voltage parts outside the box: a transformer's screws, the bell wire. Reached with the cover on.</summary>
         public bool OutsideBox(Terminal t) => t != null && t.Kind == TerminalKind.LowVolt;
         public bool OutsideBox(Conductor w) => CableOf(w)?.Role == CableRole.Bell;
@@ -399,6 +418,7 @@ namespace PanelGame.Core
         /// <summary>Why you can't get at the wires in the box (the plate or cover is on), or null if you can.</summary>
         public string WhyCantReach() =>
             !PlateOn ? null
+            : Place == BoxPlace.Service ? "Take the meter socket's cover off first (empty hand on it)."
             : !JBoxSite ? "Take the plate off first (a screwdriver on its screw)."
             : New == null || Place == BoxPlace.Doorbell ? "Take the junction box's cover off first (a screwdriver on its screws)." : "Open the disconnect's cover first.";
 
@@ -419,6 +439,51 @@ namespace PanelGame.Core
         // ---------- the steps ----------
 
         public string WhyCantRemovePlate() => !PlateOn ? "The plate is already off." : null;
+
+        // ---------- the service (v1.0): the meter and the drop ----------
+
+        /// <summary>A ringless socket: the cover holds the meter in, so the cover comes off first, then the meter pulls straight out.</summary>
+        public string WhyCantPullMeter()
+        {
+            if (Place != BoxPlace.Service) return "There's no meter here.";
+            if (!MeterIn) return "The meter is already out.";
+            if (PlateOn) return "Take the socket's cover off first: on a ringless socket the cover holds the meter in.";
+            return null;
+        }
+
+        public string WhyCantSetMeter()
+        {
+            if (Place != BoxPlace.Service) return "There's no meter here.";
+            if (MeterIn) return "The meter is already in.";
+            var d = Current;
+            if (d == null || !d.InBox) return "There's no meter socket on the wall to plug it into.";
+            if (PlateOn) return "Take the cover off to set the meter.";
+            return null;
+        }
+
+        /// <summary>Cutting the drop at the weatherhead: the two legs first, the neutral last (so nothing on the house
+        /// is left with its neutral gone while the legs are still on).</summary>
+        public string WhyCantCutDrop(string w)
+        {
+            if (Place != BoxPlace.Service) return "There's no service drop on this job.";
+            if (!DropTapped.Contains(w)) return "That conductor is already cut loose.";
+            if (w == "N" && (DropTapped.Contains("H") || DropTapped.Contains("H2"))) return "Cut both legs first: the neutral comes off last.";
+            return null;
+        }
+
+        public void CutDrop(string w) => DropTapped.Remove(w);
+
+        /// <summary>Tapping the drop back on: the neutral first, then the legs. Each tap is one insulated multi-tap connector.</summary>
+        public string WhyCantTapDrop(string w, bool haveConnector)
+        {
+            if (Place != BoxPlace.Service) return "There's no service drop on this job.";
+            if (DropTapped.Contains(w)) return "That one is already tapped.";
+            if (w != "N" && !DropTapped.Contains("N")) return "Tap the neutral first: the legs go on after it.";
+            if (!haveConnector) return "You need an insulated multi-tap connector from the truck.";
+            return null;
+        }
+
+        public void TapDrop(string w) { DropTapped.Add(w); TapsMade++; }
 
         public string WhyCantPullOut(BoxDevice d)
         {
@@ -446,6 +511,8 @@ namespace PanelGame.Core
         public string WhyCantRemoveOld()
         {
             if (Old == null) return "The old device is already out.";
+            if (Old.Def.Kind == DeviceKind.MeterSocket)
+                return MeterIn ? "Pull the meter first." : Old.Wires.Any() ? "Take every conductor off the old socket's lugs first." : null;
             if (Old.Def.Kind == DeviceKind.Transformer)
                 return Old.AllWires.Any() ? "Untwist the wire nuts on the old transformer's leads and take the bell wires off its screws first." : null;
             if (Old.InBox) return $"The {Old.Name} is still screwed into the box.";
@@ -463,6 +530,13 @@ namespace PanelGame.Core
                 return null;
             }
             if (Place == BoxPlace.Doorbell) return "This job is the doorbell transformer.";
+            if (def.Kind == DeviceKind.MeterSocket || Place == BoxPlace.Service)
+            {
+                if (Place != BoxPlace.Service) return "A meter socket is service equipment: it goes where the service drop comes in.";
+                if (def.Kind != DeviceKind.MeterSocket) return "This job is the meter socket.";
+                if (Old != null) return "Take the old meter socket off the wall first.";
+                return null;
+            }
             if (def.Kind == DeviceKind.TransferSwitch || Site == "gen")
             {
                 if (Site != "gen") return "A transfer switch is for a generator hookup.";
@@ -728,6 +802,41 @@ namespace PanelGame.Core
             return box;
         }
 
+        /// <summary>Aluminum SEU service cable: two black insulated conductors with the bare neutral
+        /// wrapped around them.</summary>
+        public static BoxCable Seu(string id, CableRole role, int awg, double meters)
+        {
+            var c = new BoxCable { Id = id, Role = role, Awg = awg, Meters = meters };
+            c.Wires.Add(new Conductor { Id = id + ".H", Color = "black", Role = ConductorRole.Hot });
+            c.Wires.Add(new Conductor { Id = id + ".H2", Color = "black", Role = ConductorRole.Hot });
+            c.Wires.Add(new Conductor { Id = id + ".N", Color = "bare", Role = ConductorRole.Neutral });
+            return c;
+        }
+
+        /// <summary>The meter socket on the garage's driveway wall: corroded, one jaw burned. SEU (2/0 Al) up the wall to the
+        /// weatherhead where the drop is tapped on, SEU down to the service disconnect, and the grounding electrode
+        /// conductor (#4 bare copper) to the ground rods.</summary>
+        public static DeviceBox ServiceSocket(Job job, Random rng)
+        {
+            var box = new DeviceBox { Room = "Outside", Circuit = 0, Place = BoxPlace.Service, Want = DeviceKind.MeterSocket, OldPlate = "cover", OldPlateColor = "", Site = "service", Outdoor = true, Wet = true };
+            job.Box = box;
+            var line = Seu("a", CableRole.Line, 2, 4);
+            var load = Seu("b", CableRole.Load, 2, 1.5 + rng.NextDouble());
+            var gec = new BoxCable { Id = "c", Role = CableRole.Gec, Awg = 4, Meters = 3 };
+            gec.Wires.Add(new Conductor { Id = "c.G", Color = "bare", Role = ConductorRole.Ground });
+            box.Cables.Add(line); box.Cables.Add(load); box.Cables.Add(gec);
+            var old = box.Old = BoxDevice.Create(PanelGame.Core.Devices.Get("meter100"), "o");
+            old.InBox = true;
+            old.WornOut = true;
+            old.On = false;
+            job.Land(line.Wire("H"), old.T("L1")); job.Land(line.Wire("H2"), old.T("L2"));
+            job.Land(load.Wire("H"), old.T("T1")); job.Land(load.Wire("H2"), old.T("T2"));
+            job.Land(line.Wire("N"), old.T("NB")); job.Land(load.Wire("N"), old.T("NB")); job.Land(gec.Wire("G"), old.T("NB"));
+            foreach (var t in old.Terminals) if (t.Landed.Count > 0) t.Torqued = true;
+            foreach (var w in new[] { "H", "H2", "N" }) box.DropTapped.Add(w);
+            return box;
+        }
+
         /// <summary>A cable with two hots and a neutral: black, red, white and bare (6/3 or 4/3 NM).</summary>
         public static BoxCable Cable3(string id, CableRole role, int awg, double meters)
         {
@@ -825,6 +934,9 @@ namespace PanelGame.Core
         /// <summary>Volts across the doorbell chime's coil (TRANS to FRONT).</summary>
         public static double ChimeVolts(Grid g) => g.Volts(Grid.BellTrans, Grid.BellFront);
 
+        /// <summary>Volts across the two service legs past the meter (what the house gets).</summary>
+        public static double ServiceVolts(Grid g) => g.Volts("S1", "S2");
+
         /// <summary>The house with the transfer switch's utility breaker OFF: a power outage, as the transfer switch sees it.</summary>
         public static Grid Outage(Job job)
         {
@@ -868,7 +980,7 @@ namespace PanelGame.Core
             string room = box.Room.Contains("'") ? box.Room : box.Room.ToLowerInvariant();
             if (d == null || d != box.New) { list.Add($"Install the new {Noun(box.Want)}."); return list; }
             if (!d.InBox) list.Add($"Fold the wires in and screw the {d.Name} into the box.");
-            else if (!box.PlateOn) list.Add(d.Def.Kind == DeviceKind.Disconnect ? "Close the disconnect's cover." : d.Def.Kind == DeviceKind.Transformer ? "Put the junction box's cover back on." : "Put a plate on.");
+            else if (!box.PlateOn) list.Add(d.Def.Kind == DeviceKind.Disconnect ? "Close the disconnect's cover." : d.Def.Kind == DeviceKind.MeterSocket ? "Put the socket's cover back on over the meter." : d.Def.Kind == DeviceKind.Transformer ? "Put the junction box's cover back on." : "Put a plate on.");
             if (!circuitOn) { list.Add("Turn the main and the circuit's breaker back ON."); return list; }
             switch (d.Def.Kind)
             {
@@ -885,6 +997,14 @@ namespace PanelGame.Core
                     double v = Downstream(g, job);
                     if (!d.On) list.Add("Turn the disconnect's handle ON.");
                     else if (v < 216) list.Add($"The {box.Appliance} gets {v:0} V instead of 240 V.");
+                    break;
+                }
+                case DeviceKind.MeterSocket:
+                {
+                    double v = ServiceVolts(g);
+                    if (!box.MeterIn) list.Add("Put the meter back in its jaws.");
+                    else if (box.DropTapped.Count < 3) list.Add("Tap the service drop back on at the weatherhead (ladder, insulated multi-tap connectors).");
+                    else if (v < 230) list.Add($"The service gets {v:0} V across the legs instead of 240 V.");
                     break;
                 }
                 case DeviceKind.TransferSwitch:
@@ -1080,6 +1200,37 @@ namespace PanelGame.Core
             },
             new Rule
             {
+                Id = "meter-socket", Title = "Meter socket: line on top, load on the bottom, neutrals and the GEC on the neutral block", Sections = Both("230.66, 250.24(A), 110.3(B)"),
+                Check = j =>
+                {
+                    var b = j.Box; var d = b.New;
+                    if (d == null || d.Def.Kind != DeviceKind.MeterSocket) return None;
+                    var o = new List<string>();
+                    bool On(BoxCable c, string a, string z) => c != null && (Connected(b, c.Wire("H"), d.T(a)) && Connected(b, c.Wire("H2"), d.T(z)) || Connected(b, c.Wire("H"), d.T(z)) && Connected(b, c.Wire("H2"), d.T(a)));
+                    if (!On(b.Line, "L1", "L2")) o.Add("The SEU from the weatherhead isn't on the LINE lugs at the top of the socket. Line on the bottom puts the meter's jaws in backwards and the load lugs stay live with the meter pulled.");
+                    if (!On(b.Load, "T1", "T2")) o.Add("The service conductors to the disconnect aren't on the LOAD lugs at the bottom.");
+                    foreach (var c in new[] { b.Line, b.Load })
+                        if (c != null && !Connected(b, c.Wire("N"), d.T("NB"))) o.Add($"The {(c == b.Line ? "drop side" : "load side")} SEU's bare neutral isn't on the neutral lug block.");
+                    var gec = b.GecCable?.Wire("G");
+                    if (gec != null && !Connected(b, gec, d.T("NB"))) o.Add("The grounding electrode conductor to the ground rods isn't landed on the neutral (250.24(A)).");
+                    if (d.Def.Amps < 200) o.Add("The work order calls for a 200 A meter socket.");
+                    if (!b.MeterIn) o.Add("The meter isn't in the socket.");
+                    return o;
+                },
+            },
+            new Rule
+            {
+                Id = "drop-taps", Title = "Service drop re-tapped with listed insulated connectors", Sections = Both("110.14(B), 230.81"),
+                Check = j =>
+                {
+                    var b = j.Box;
+                    if (b.Place != BoxPlace.Service) return None;
+                    var miss = new[] { "H", "H2", "N" }.Where(w => !b.DropTapped.Contains(w)).ToList();
+                    return miss.Count == 0 ? None : new[] { $"The service drop isn't tapped back on at the weatherhead ({string.Join(", ", miss.Select(w => w == "N" ? "neutral" : "a leg"))})." };
+                },
+            },
+            new Rule
+            {
                 Id = "ats-terminals", Title = "Transfer switch: utility, generator and load on the right lugs", Sections = Both("702.5, 110.3(B)"),
                 Check = j =>
                 {
@@ -1188,7 +1339,7 @@ namespace PanelGame.Core
                 Check = j =>
                 {
                     var d = j.Box.New;
-                    if (d == null) return None;
+                    if (d == null || d.Def.Kind == DeviceKind.MeterSocket) return None;   // the meter socket is bonded through its neutral block: see meter-socket
                     if (d.Def.Kind == DeviceKind.Transformer)
                     {
                         var lg = d.Leads.Wire("G"); var cg = j.Box.Line?.Wire("G");

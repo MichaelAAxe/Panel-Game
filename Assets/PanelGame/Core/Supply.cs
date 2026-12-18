@@ -9,7 +9,7 @@ using System.Linq;
 
 namespace PanelGame.Core
 {
-    public enum StockKind { Cable, Breaker, Connector, WireNut, Coming, Device, Plate, Lever, Box, Staples, NailPlate, Fuse }
+    public enum StockKind { Cable, Breaker, Connector, WireNut, Coming, Device, Plate, Lever, Box, Staples, NailPlate, Fuse, Tap }
 
     /// <summary>Something the supply house sells. Cable is counted in feet, everything else in pieces.</summary>
     public sealed class StockDef
@@ -98,13 +98,16 @@ namespace PanelGame.Core
             Add("mcc34", "3/4 in MC connector", "Connectors", StockKind.Connector, 10, 25, "bag of 10", 1, "MC cable 8 and 6 AWG");
             Add("wirenut", "Wirewell twist-on wire nut", "Wire nuts and splicing", StockKind.WireNut, 100, 15, "box of 100", 1, "Cap a spare conductor, or splice wires in a box");
             Add("lever", "Latchway 3-port lever connector", "Wire nuts and splicing", StockKind.Lever, 50, 24, "box of 50", 1, "Splices and pigtails in device boxes: lift the lever, push the wire in, snap it down");
+            // v1.0: insulated multi-tap connectors for re-tapping a service drop to the SEU at the weatherhead
+            Add("tapline", "Tapline insulated multi-tap connector (2/0-#6, AL/CU, 3 port)", "Meter sockets and service", StockKind.Tap, 3, 66, "3-pack", 0.5,
+                "Tapping the service drop to the SEU at the weatherhead: strip, push in, torque the set screws, cap the ports");
             // devices (v0.4): each, or a contractor 10-pack of the everyday receptacle
             foreach (var d in Devices.All)
             {
                 bool pack = d.Id == "rec15tr";
                 list.Add(new StockDef
                 {
-                    Id = d.Id, Name = d.Name, Group = d.Kind == DeviceKind.Disconnect ? "Disconnects" : d.Kind == DeviceKind.Transformer ? "Doorbells and low voltage" : d.Kind == DeviceKind.TransferSwitch ? "Generators and transfer switches" : d.WeatherResistant ? "Outdoor" : d.IsSwitch ? "Switches and dimmers" : "Receptacles",
+                    Id = d.Id, Name = d.Name, Group = d.Kind == DeviceKind.Disconnect ? "Disconnects" : d.Kind == DeviceKind.Transformer ? "Doorbells and low voltage" : d.Kind == DeviceKind.TransferSwitch ? "Generators and transfer switches" : d.Kind == DeviceKind.MeterSocket ? "Meter sockets and service" : d.WeatherResistant ? "Outdoor" : d.IsSwitch ? "Switches and dimmers" : "Receptacles",
                     Kind = StockKind.Device, PackQty = pack ? 10 : 1, PackPrice = Math.Round(d.Price * (pack ? 10 : 1), 2), PackName = pack ? "contractor 10-pack" : "each",
                     PackBulk = d.HasLugs ? 3 : pack ? 2 : 0.3,
                     UsedFor = DeviceUse(d),
@@ -173,6 +176,8 @@ namespace PanelGame.Core
             "dimmer" => "Dimming LED and incandescent lights",
             "ats50" => "Standby generators up to 50 A output (about 10 kW)",
             "ats100" => "Standby generators up to 100 A output",
+            "meter200" => "Meter socket replacements: 200 A services (the drop's SEU on top, the service on the bottom)",
+            "meter100" => "Old 100 A services only",
             "bell16-10" => "Plain doorbell chimes: 16 V",
             "bell16-30" => "Video doorbells (and chimes): 16 V at 30 VA",
             "xfmr24-40" => "Furnaces and thermostats: 24 V is too much for a 16 V chime",
@@ -207,7 +212,7 @@ namespace PanelGame.Core
             new TruckUpgrade { Id = "highroof", Name = "High-roof van", Branch = "Storage", Tier = 3, Price = 2500, Capacity = 120,
                 Effect = "Trade up to a high-roof van you can stand up in: 120 more units." },
             new TruckUpgrade { Id = "ladderrack", Name = "Ladder rack", Branch = "Racks", Tier = 1, Price = 450, Capacity = 15,
-                Effect = "Ladders ride on the roof instead of inside: 15 more units.", Later = "Ladder work in attics and on ceilings comes in a later build." },
+                Effect = "Ladders ride on the roof instead of inside: 15 more units.", Later = "Every van carries a fiberglass extension ladder for service work; the rack just gets it off the floor." },
             new TruckUpgrade { Id = "conduittube", Name = "Conduit tube", Branch = "Racks", Tier = 2, Price = 180, Capacity = 10,
                 Effect = "A locking tube on the rack for 10 ft sticks: 10 more units.", Later = "Conduit work comes in a later build." },
             new TruckUpgrade { Id = "reelrack", Name = "Wire reel rack", Branch = "Racks", Tier = 3, Price = 320, Capacity = 20,
@@ -322,6 +327,7 @@ namespace PanelGame.Core
                 if (box.New != null) foreach (var g in box.New.Fuses.Where(f => f > 0).GroupBy(f => f)) Use(Devices.FuseId(g.Key), g.Count(), $"{g.Key} A fuses");
                 if (box.SplicesMadeLever > 0) Use("lever", box.SplicesMadeLever, "Lever connectors");
                 if (box.SplicesMadeNut > 0) Use("wirenut", box.SplicesMadeNut, "Wire nuts");
+                if (box.TapsMade > 0) Use("tapline", box.TapsMade, "Multi-tap connectors");
             }
             return used;
         }

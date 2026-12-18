@@ -303,6 +303,11 @@ namespace PanelGame
                     if (tableBags.Contains(d.Id)) return "On the table";
                     if (tableBags.Count >= TableBagRoom) return "No room for another bag";
                     break;
+                case StockKind.Tap:
+                    if (job.Box?.Place != BoxPlace.Service) return "Stays on the truck: for service work";
+                    if (tableBags.Contains(d.Id)) return "In your bucket";
+                    if (tableBags.Count >= TableBagRoom) return "Your bucket is full";
+                    break;
                 case StockKind.Lever:
                     if (!boxJob) return "For device work";
                     if (tableBags.Contains(d.Id)) return "In your bucket";

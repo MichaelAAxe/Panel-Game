@@ -653,6 +653,32 @@ static class Program
         return j;
     }
 
+    /// Meter socket replacement done right: cut the drop (legs, then neutral), cover off, meter out, old socket down,
+    /// new 200 A socket with line on top and load on the bottom, neutrals and the GEC on the neutral block, meter in,
+    /// cover on, re-tap (neutral first).
+    static Job SolveService(int seed, CodeEdition e = CodeEdition.NEC2026, string socket = "meter200", bool swapped = false, bool gec = true, bool retap = true)
+    {
+        var j = Levels.Scrambled(e, seed, Levels.Scenario.Service);
+        var b = j.Box;
+        foreach (var w in new[] { "H", "H2", "N" }) { Ok(b.WhyCantCutDrop(w), "cut " + w); b.CutDrop(w); }
+        Ok(b.WhyCantRemovePlate(), "cover off"); b.PlateOn = false;
+        Ok(b.WhyCantPullMeter(), "pull meter"); b.MeterIn = false;
+        foreach (var w in b.Old.Wires.ToList()) j.Unland(w);
+        Ok(b.WhyCantRemoveOld(), "old socket off"); b.Old = null;
+        var d = NewDevice(j, socket);
+        d.InBox = true;
+        var top = swapped ? b.Load : b.Line;
+        var bottom = swapped ? b.Line : b.Load;
+        Put(j, top.Wire("H"), d.T("L1"), true); Put(j, top.Wire("H2"), d.T("L2"), true);
+        Put(j, bottom.Wire("H"), d.T("T1"), true); Put(j, bottom.Wire("H2"), d.T("T2"), true);
+        Put(j, b.Line.Wire("N"), d.T("NB"), true); Put(j, b.Load.Wire("N"), d.T("NB"), true);
+        if (gec) Put(j, b.GecCable.Wire("G"), d.T("NB"), true);
+        Ok(b.WhyCantSetMeter(), "set meter"); b.MeterIn = true;
+        b.PlateOn = true;
+        if (retap) foreach (var w in new[] { "N", "H", "H2" }) { Ok(b.WhyCantTapDrop(w, true), "tap " + w); b.TapDrop(w); }
+        return j;
+    }
+
     /// Moves every back-stabbed wire under its screw and tightens it.
     static void FixBackstab(Job j)
     {
@@ -941,6 +967,7 @@ static class Program
                     Levels.Scenario.OutdoorReceptacle => SolveOutdoor(seed, ed),
                     Levels.Scenario.Doorbell => SolveDoorbell(seed, ed),
                     Levels.Scenario.Generator => SolveGen(seed, ed),
+                    Levels.Scenario.Service => SolveService(seed, ed),
                     _ => SolveDisconnect(seed, ed),
                 };
                 var report = Inspector.Inspect(j, ed);
@@ -1157,6 +1184,33 @@ static class Program
         gj.Box.GenAuto = false;
         Check(!Works(gj), "generator switch OFF: no transfer, and the job isn't done");
         gj.Box.GenAuto = true;
+
+        // ---- service work (v1.0) ----
+        var sj = SolveService(3);
+        double sv = BoxCheck.ServiceVolts(BoxCheck.Live(sj));
+        Check(Passes(sj) && sv > 230 && sj.Box.TapsMade == 3, $"meter socket swapped and the drop re-tapped: the house gets {sv:0} V across the legs, three taps made");
+        var sst = Levels.Scrambled(CodeEdition.NEC2026, 3, Levels.Scenario.Service);
+        Check(sst.Box.WhyCantCutDrop("N") != null && sst.Box.WhyCantPullMeter() != null && sst.Box.WhyCantRemoveOld() != null,
+            "the neutral can't be cut before the legs, the meter stays in until the cover's off, and the old socket stays until the meter's out");
+        sst.Box.CutDrop("H"); sst.Box.CutDrop("H2");
+        double cutV = BoxCheck.Live(sst).V(Grid.BoxNode(sst.Box.Line.Wire("H")));
+        Check(cutV < 1, $"with the drop's legs cut, the socket's line side is dead ({cutV:0.0} V)");
+        var hot = Levels.Scrambled(CodeEdition.NEC2026, 3, Levels.Scenario.Service);
+        hot.Box.PlateOn = false; hot.Box.MeterIn = false;
+        double lineV = BoxCheck.Live(hot).V(Grid.BoxNode(hot.Box.Line.Wire("H"))), loadV = BoxCheck.ServiceVolts(BoxCheck.Live(hot));
+        Check(lineV > 100 && loadV < 1, $"meter pulled with the drop still on: the line lugs stay live ({lineV:0} V to ground) and the house goes dark ({loadV:0} V)");
+        Check(Has(SolveService(3, swapped: true), "meter-socket"), "line and load swapped on the meter socket is written up");
+        Check(Has(SolveService(3, gec: false), "meter-socket"), "the grounding electrode conductor left off is written up");
+        Check(Has(SolveService(3, socket: "meter100"), "meter-socket"), "a 100 A socket where the work order calls for 200 A is written up");
+        var nt = SolveService(3, retap: false);
+        Check(Has(nt, "drop-taps") && !Works(nt), "the drop left cut: written up, and the house stays dark");
+        Check(nt.Box.WhyCantTapDrop("H", true) != null && nt.Box.WhyCantTapDrop("N", false) != null && nt.Box.WhyCantTapDrop("N", true) == null,
+            "re-tapping: the neutral goes on first, and each tap needs a connector off the truck");
+        var q2 = new Profile();
+        q2.Truck.Add("meter200", 1); q2.Truck.Add("tapline", 3);
+        var spay = q2.CompleteJob(SolveService(3), true, null, 40);
+        Check(q2.Truck.Count("meter200") == 0 && q2.Truck.Count("tapline") == 0 && SupplyHouse.Get("tapline") != null && SupplyHouse.Get("meter200").Group == "Meter sockets and service",
+            "payday takes the meter socket and the three multi-tap connectors off the truck; the supply house sells both");
 
         // ---- splices ----
         var job2 = Levels.Scrambled(CodeEdition.NEC2026, sMid, Levels.Scenario.ReceptacleSwap);

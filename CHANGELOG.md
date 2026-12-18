@@ -2,6 +2,21 @@
 
 Each tested build gets a version number. It shows in the game (bottom right while walking, and at the top of "How to play"), and the commit on GitHub starts with it.
 
+## v1.0: service work (Dec 18, 2026)
+
+Asked for by the person: meter enclosures, SEU aluminum service cable, a ladder up to where the power comes in, cutting the drop to kill the socket, and tapping it back on with insulated multi-tap connectors.
+- New device job: "Replace the meter socket". The lights dim when the A/C starts; the utility found a burned jaw in the old 100 A socket on the garage's driveway wall and wants a new 200 A ringless socket before they set the meter for good. Fee $900.
+- The site: the socket on the siding, 2 AWG aluminum SEU up the wall to the weatherhead (strapped), the triplex drop sagging in from a utility pole past the driveway and dead-ended on a clevis, three drip loops tapped under the weatherhead. Below the socket: the SEU to the outdoor service disconnect (2026 mode) or into the wall to the panel (2023 mode), and a #4 bare copper grounding electrode conductor down to the ground rod.
+- Your fiberglass extension ladder is footed under the weatherhead (every van has one now; the ladder rack upgrade just gets it off the floor). Click it, or the left panel button, to climb up or down. On the ladder you can look around and work the taps, not walk.
+- The steps, enforced like a real job: main OFF (never cut under load), climb, cut both legs, then the neutral last. Lift the cover's latch (on a ringless socket the cover holds the meter in), pull the meter, take the SEUs and GEC off the old lugs, take the old socket down, hang the new one, line on top (L1, L2), load on the bottom (T1, T2), both bare neutrals and the GEC on the neutral block, torque every lug, meter in, cover on, climb back up, tap the neutral on first, then the legs, climb down, main ON.
+- Real electricity: the drop feeds the SEU only through the taps you leave on; the meter's blades bridge the line jaws to the load jaws (the burned jaw is a bad contact). Pull the meter with the drop still on and the line lugs stay live (your meter reads 120 V to ground on them) while the house goes dark. Cut the legs and the socket is dead.
+- Supply house: a "Meter sockets and service" section: 200 A and 100 A ringless sockets (lugs rated AL9CU) and "Tapline" insulated multi-tap connectors (3-pack). Payday takes the socket and every connector you used off the truck.
+- Inspector: line on the LINE lugs and load on the LOAD lugs, both neutrals and the GEC on the neutral block (230.66, 250.24(A), 110.3(B)), a 200 A socket per the work order, the meter in, the cover on, every lug torqued, and the drop tapped back on (110.14(B), 230.81).
+- The work order says it plainly: in real life the utility cuts and re-taps the drop, or pulls the meter for you. Call them first.
+- Not yet: SER cable (4-wire) for a feeder from an outdoor disconnect to an indoor panel; that comes with panel swaps. The meter-main combo and a 200 A service-rated transfer switch are also later.
+- Guesses: socket and connector prices, the fee, the jaw resistance, 2026 NEC section numbers assumed to match 2023.
+- Not yet seen in Unity: the socket, the drop, the pole and the ladder are drawn blind.
+
 ## v0.9: standby generators (Dec 18, 2026)
 
 Asked for by the person: whole-home generators as job scopes.

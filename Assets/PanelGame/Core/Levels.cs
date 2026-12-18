@@ -168,11 +168,13 @@ namespace PanelGame.Core
             Doorbell,
             // standby generators (v0.9): the automatic transfer switch on the outside wall
             Generator,
+            // service work (v1.0): the meter socket, with the drop cut and re-tapped at the weatherhead
+            Service,
         }
         public static readonly Scenario[] AllScenarios = (Scenario[])Enum.GetValues(typeof(Scenario));
         public static readonly Scenario[] RepairScenarios =
             { Scenario.LooseNeutral, Scenario.LooseHot, Scenario.ServiceNeutral, Scenario.SharedNeutral, Scenario.OpenGround, Scenario.TrippedGfci, Scenario.Backstab };
-        public static readonly Scenario[] DeviceScenarios = { Scenario.ReceptacleSwap, Scenario.GfciSwap, Scenario.DimmerSwap, Scenario.WhDisconnect, Scenario.AcDisconnect, Scenario.OutdoorReceptacle, Scenario.Doorbell, Scenario.Generator };
+        public static readonly Scenario[] DeviceScenarios = { Scenario.ReceptacleSwap, Scenario.GfciSwap, Scenario.DimmerSwap, Scenario.WhDisconnect, Scenario.AcDisconnect, Scenario.OutdoorReceptacle, Scenario.Doorbell, Scenario.Generator, Scenario.Service };
         public static readonly Scenario[] RoughScenarios = { Scenario.RoughReceptacles, Scenario.RoughFan, Scenario.RoughRoom };
         public static readonly Scenario[] InstallScenarios = AllScenarios.Where(x => !RepairScenarios.Contains(x) && !DeviceScenarios.Contains(x) && !RoughScenarios.Contains(x)).ToArray();
         public static bool IsRepair(Scenario s) => RepairScenarios.Contains(s);
@@ -762,6 +764,21 @@ namespace PanelGame.Core
                     job.Device = "standby generator";
                     job.WorkOrder = $"The customer's new {kw:0} kW standby generator is set on its pad by the garage's big door, and its {awg}/3 feeder is pulled to a weatherproof junction box on the garage wall and capped off. That box also splices the essential-loads panel (furnace, fridge, well pump, some lights and receptacles) straight through to its {amps} A 2-pole breaker in the main panel. Replace the junction box with a listed outdoor automatic transfer switch: the main panel's feed on UTILITY (N1, N2), the generator on GENERATOR (E1, E2), the essential-loads panel on LOAD (T1, T2), the three neutrals on its neutral bar and the grounds on its ground bar. The generator's own output breaker is {amps} A. Then test it: turn the transfer switch's breaker in the main panel OFF and make sure the generator starts and picks up the loads.";
                     job.Fee = 650;
+                    return;
+                }
+                case Scenario.Service:
+                {
+                    OutdoorSetups.ServiceSocket(job, rng);
+                    job.Title = "Replace the meter socket";
+                    job.Room = "Outside";
+                    job.Device = "meter socket";
+                    string feeds = edition == CodeEdition.NEC2026 ? "the outdoor service disconnect below it" : "the panel in the garage";
+                    job.WorkOrder = "The customer's lights flicker and dim whenever the A/C kicks on. The power company pulled the meter, found a burned jaw in the old 100 A meter socket on the garage's driveway wall, and wants it replaced before they'll set the meter for good. " +
+                        "Put up a new 200 A ringless meter socket. Kill it first: set your ladder against the wall under the weatherhead, climb up and cut the service drop loose from the SEU (both legs, then the neutral). " +
+                        "Then take the cover off and pull the meter, take the old socket down, and put up the new one: the SEU from the weatherhead on the LINE lugs at the top, the SEU to " + feeds + " on the LOAD lugs at the bottom, both bare neutrals and the #4 grounding electrode conductor on the neutral block. " +
+                        "Set the meter, close it up, and tap the drop back on with insulated multi-tap connectors (neutral first). " +
+                        "(In real life the utility usually cuts and re-taps the drop, or pulls the meter for you: always call them first.)";
+                    job.Fee = 900;
                     return;
                 }
                 case Scenario.Doorbell:

@@ -114,6 +114,7 @@ namespace PanelGame
             if (keys.Contains(KeyCode.S) || keys.Contains(KeyCode.DownArrow)) move.z -= 1;
             if (keys.Contains(KeyCode.D) || keys.Contains(KeyCode.RightArrow)) move.x += 1;
             if (keys.Contains(KeyCode.A) || keys.Contains(KeyCode.LeftArrow)) move.x -= 1;
+            if (onLadder) move = Vector3.zero;   // on the ladder: look around, click; climb down to walk
             if (move.sqrMagnitude > 0)
             {
                 float speed = (shiftHeld ? 3.0f : 1.5f) * (level == Level.Crawl ? 0.45f : level == Level.Attic ? 0.6f : 1f);

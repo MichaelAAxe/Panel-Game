@@ -515,6 +515,7 @@ namespace PanelGame
         void GoTo(Level lv, Vector3 at, float yaw, string say)
         {
             level = lv;
+            onLadder = false;
             player.position = at;
             fpYaw = yaw; fpPitch = 8f;
             if (flashlight != null) flashlight.enabled = lv != Level.Main;
@@ -536,7 +537,7 @@ namespace PanelGame
             {
                 case Level.Attic: return AtticFloorY + Mathf.Clamp(AtticHeadroom(z) - 0.18f, 0.45f, 1.3f);
                 case Level.Crawl: return CrawlFloorY + 0.36f;
-                default: return EyeY;
+                default: return onLadder ? LadderEyeY : EyeY;
             }
         }
 
@@ -549,6 +550,7 @@ namespace PanelGame
         {
             if (level == Level.Attic) return "Attic";
             if (level == Level.Crawl) return "Crawl space";
+            if (onLadder) return "On the ladder, at the weatherhead";
             if (InAddition) return "Bonus room (rough-in)";
             if (InGarage) return "Garage";
             var p = player.position;

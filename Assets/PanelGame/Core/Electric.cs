@@ -180,14 +180,15 @@ namespace PanelGame.Core
         /// behind its contacts; a plain receptacle's face is its screws' brass and silver strips.</summary>
         public static (string h, string n, string g) FaceNodes(BoxDevice d)
         {
-            string g = NodeOf(d.T(d.Def.HasLugs ? "GB" : "G"));
+            string g = NodeOf(d.T(d.Def.HasLugs ? "GB" : "G") ?? d.T("NB"));
             switch (d.Def.Kind)
             {
                 case DeviceKind.Gfci:
                 case DeviceKind.AfciReceptacle: return ("fc:" + d.Tag + ":H", "fc:" + d.Tag + ":N", g);
                 case DeviceKind.Receptacle: return (NodeOf(d.T("B1")), NodeOf(d.T("S1")), g);
                 case DeviceKind.Disconnect:
-                case DeviceKind.TransferSwitch: return (NodeOf(d.T("T1")), NodeOf(d.T("T2")), g);
+                case DeviceKind.TransferSwitch:
+                case DeviceKind.MeterSocket: return (NodeOf(d.T("T1")), NodeOf(d.T("T2")), g);
                 default: return (NodeOf(d.T("T1")), NodeOf(d.T("T2")), g);
             }
         }
@@ -273,9 +274,22 @@ namespace PanelGame.Core
             n.Source("X1", "XN", 120, 0.015, "xfmr:L1");
             n.Source("XN", "X2", 120, 0.015, "xfmr:L2");
             n.R("XN", Network.Earth, 5, "utility ground");
-            n.R("X1", "S1", 0.02, "drop:L1");
-            n.R("X2", "S2", 0.02, "drop:L2");
-            n.R("XN", "SN", 0.02, "drop:N");
+            var svc = Job.Box != null && Job.Box.Place == BoxPlace.Service ? Job.Box : null;
+            if (svc == null)
+            {
+                n.R("X1", "S1", 0.02, "drop:L1");
+                n.R("X2", "S2", 0.02, "drop:L2");
+                n.R("XN", "SN", 0.02, "drop:N");
+            }
+            else
+            {
+                // the drop's conductors end at the weatherhead, tapped (or not) to the SEU that runs down to the meter socket
+                n.R("X1", "drop:H", 0.02, "drop:L1");
+                n.R("X2", "drop:H2", 0.02, "drop:L2");
+                n.R("XN", "drop:N", 0.02, "drop:N");
+                foreach (var w in svc.DropTapped) n.R("drop:" + w, "wh:" + w, 0.0004, "tap:" + w);
+                WireBox(-1, svc);
+            }
             // service or feeder conductors to the indoor panel's main lugs and neutral lug
             n.R("S1", LineL1, 0.012, "feeder:L1");
             n.R("S2", LineL2, 0.012, "feeder:L2");
@@ -318,7 +332,7 @@ namespace PanelGame.Core
             var n = Net;
             double rw = c.Meters * OhmsPerMeter(c.Awg), rg = c.Meters * OhmsPerMeter(GroundAwg(c.Awg));
             // the device box you're working in sits on this circuit
-            var box = Job.Box != null && Job.Box.Circuit == k ? Job.Box : null;
+            var box = Job.Box != null && Job.Box.Circuit == k && Job.Box.Place != BoxPlace.Service ? Job.Box : null;
             // a tripped GFCI receptacle at the head of the circuit opens its hot and neutral: everything past it is dead
             // (unless that GFCI is the one in your box: then the box decides)
             bool gfciOpen = c.GfciTripped && !(box != null && box.Place == BoxPlace.GfciHead);
@@ -353,6 +367,14 @@ namespace PanelGame.Core
                 {
                     string which = DeviceBox.Which(w), node = BoxNode(w);
                     double ohms = which == "G" ? rg : rw;
+                    if (box.Place == BoxPlace.Service)
+                    {
+                        // up to the weatherhead, down to the service disconnect (S1, S2, SN), or out to the ground rods
+                        if (cable.Role == CableRole.Line) n.R(node, "wh:" + which, ohms * 0.6, "wire:" + node);
+                        else if (cable.Role == CableRole.Load) n.R(node, which == "H" ? "S1" : which == "H2" ? "S2" : "SN", ohms * 0.6, "wire:" + node);
+                        else { n.R(node, "rods:meter", ohms, "wire:" + node); n.R("rods:meter", Network.Earth, 25, "meter rods"); }
+                        continue;
+                    }
                     switch (cable.Role)
                     {
                         case CableRole.Line:
@@ -419,6 +441,15 @@ namespace PanelGame.Core
                     case DeviceKind.Switch:
                     case DeviceKind.Dimmer:
                         if (d.On) n.R(N("T1"), N("T2"), d.Def.Kind == DeviceKind.Dimmer ? 0.01 : 0.001, "switch");
+                        break;
+                    case DeviceKind.MeterSocket:
+                        // the meter's blades bridge the line jaws to the load jaws (a burned jaw is a bad contact)
+                        if (box.MeterIn)
+                        {
+                            double jaw = d.WornOut ? 0.05 : 0.0006;
+                            n.R(N("L1"), N("T1"), jaw, "meter jaw");
+                            n.R(N("L2"), N("T2"), 0.0006, "meter jaw");
+                        }
                         break;
                     case DeviceKind.TransferSwitch:
                         // utility to load, or generator to load once the utility side has gone dead

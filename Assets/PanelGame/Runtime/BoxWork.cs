@@ -152,6 +152,7 @@ namespace PanelGame
             if (b == null) return;
             MakeBoxMats();
             if (acSolid.HasValue) { solids[Level.Main].Remove(acSolid.Value); acSolid = null; }
+            if (b.Place == BoxPlace.Service) { SetUpServiceSite(); return; }
             if (b.Site == "ac" || b.Site == "gen")
             {
                 // outside, on the garage's driveway wall past the big door, the condenser on its pad below it
@@ -225,6 +226,7 @@ namespace PanelGame
             : b.Site == "outdoor" ? "outside on the garage wall, beside the big door"
             : b.Site == "gen" ? "outside on the garage wall, by the generator"
             : b.Site == "bell" ? "on the garage's back wall, right of the panel"
+            : b.Place == BoxPlace.Service ? "outside on the garage's driveway wall, under the service drop"
             : b.Place == BoxPlace.Disconnect ? "above the water heater"
             : "in the " + RoomName(b.Room);
 
@@ -305,7 +307,8 @@ namespace PanelGame
             b.SplicesMadeLever = mySplices.Count(s => s.Lever && b.Splices.Contains(s));
             b.SplicesMadeNut = mySplices.Count(s => !s.Lever && b.Splices.Contains(s));
 
-            if (b.Place == BoxPlace.Disconnect) BuildDisconnectSite(b);
+            if (b.Place == BoxPlace.Service) BuildServiceSite(b);
+            else if (b.Place == BoxPlace.Disconnect) BuildDisconnectSite(b);
             else if (b.Place == BoxPlace.Doorbell) BuildDoorbellSite(b);
             else BuildWallBox(b);
             foreach (var d in b.Devices)
@@ -539,6 +542,7 @@ namespace PanelGame
 
         static DiscBox DiscGeom(DeviceDef d)
         {
+            if (d.Kind == DeviceKind.MeterSocket) return SocketGeom(d);
             if (d.Kind == DeviceKind.TransferSwitch)
                 return new DiscBox { W = 0.13f, Top = 0.17f, Bot = -0.25f, Deep = 0.11f, LineY = 0.12f, BladeY = 0.03f, LoadY = -0.17f, LugX = 0.032f };
             bool big = d.Amps > 30;
@@ -1041,14 +1045,14 @@ namespace PanelGame
             "white" => bm.InsWhite,
             "red" => bm.InsRed,
             "green" => bm.InsGreen,
-            _ => bm.Copper,
+            _ => ServiceJob && job.Box.CableOf(w)?.Role != CableRole.Gec ? bm.Tin : bm.Copper,   // SEU's bare neutral is aluminum
         };
 
         float WireRadiusBox(Conductor w)
         {
             int awg = job.Box.AwgOf(w);
             bool bare = w.Color == "bare";
-            float r = awg <= 10 ? 0.0019f : awg == 12 ? 0.0016f : awg >= 18 ? 0.0009f : 0.00135f;
+            float r = awg <= 4 ? 0.0042f : awg <= 8 ? 0.0028f : awg <= 10 ? 0.0019f : awg == 12 ? 0.0016f : awg >= 18 ? 0.0009f : 0.00135f;
             return bare ? r * 0.62f : r;
         }
 
@@ -1229,7 +1233,8 @@ namespace PanelGame
         void DrawBoxLabels()
         {
             if (boxRig == null || cam == null) return;
-            if ((cam.transform.position - boxPos).sqrMagnitude > 1.4f * 1.4f) return;
+            float far = ServiceJob ? 2.2f : 1.4f;
+            if ((cam.transform.position - boxPos).sqrMagnitude > far * far) return;
             foreach (var (local, text) in boxLabels) WorldLabel(boxRig.TransformPoint(local), text, worldLabel, 90);
         }
 
@@ -1332,6 +1337,12 @@ namespace PanelGame
             {
                 var at = Next();
                 if (id == "wirenut") { BuildWireNutBox(at); continue; }
+                if (id == "tapline")
+                {
+                    var tp = At("Multi-tap connectors", at);
+                    for (int i = 0; i < 3; i++) Cube("Tapline connector", tp, new Vector3(-0.035f + i * 0.035f, 0.025f, 0), new Vector3(0.03f, 0.05f, 0.03f), bm.InsBlack);
+                    continue;
+                }
                 if (id != "lever") continue;
                 var go = At("Lever connectors", at);
                 Cube("Box", go, new Vector3(0, 0.02f, 0), new Vector3(0.07f, 0.04f, 0.09f), PanelArt.Mat(new Color(0.85f, 0.88f, 0.9f), 0f, 0.9f));
@@ -1406,7 +1417,8 @@ namespace PanelGame
             if (boxRig == null) return;
             var inward = boxRot * Vector3.back;
             var stand = boxPos + inward * 0.75f;
-            if (job.Box.Site == "ac" || job.Box.Site == "gen") stand += new Vector3(0, 0, -0.22f);   // beside the condenser, not in it
+            if (job.Box.Site == "ac" || job.Box.Site == "gen") stand += new Vector3(0, 0, -0.22f);
+            if (job.Box.Place == BoxPlace.Service) stand += new Vector3(0, 0, -0.3f);   // beside the ladder   // beside the condenser, not in it
             if (!walkMode) { walkMode = true; boxView = false; cam.fieldOfView = fpFov; }
             GoTo(Level.Main, new Vector3(stand.x, EyeY, stand.z), 0f, null);
             FacePoint(boxPos);
@@ -1436,8 +1448,10 @@ namespace PanelGame
             // a click on a landed wire's end works its screw when you hold a screwdriver or another wire
             if (target is Conductor lw && lw.LandedOn != null && !lw.LandedOn.IsSplice && (held != null || kind == HeldKind.Driver)) target = lw.LandedOn;
             if (target is Conductor sw && sw != held && sw.LandedOn != null && sw.LandedOn.IsSplice && held != null) target = sw.LandedOn;
+            if (target is BoxPart sp && ServiceJob && held == null && (kind == HeldKind.None || kind == HeldKind.Driver) && ServiceClick(sp, kind)) kind = (HeldKind)(-1);
             switch (kind)
             {
+                case (HeldKind)(-1): break;
                 case HeldKind.None: if (held != null) BoxLandHeld(target); else BoxHand(target); break;
                 case HeldKind.Driver: BoxDriver(target); break;
                 case HeldKind.Device: BoxPlaceDevice(); break;
@@ -1648,7 +1662,7 @@ namespace PanelGame
         {
             var b = job.Box;
             if (d == null) return;
-            if (d.Def.HasLugs) { Say($"The {BoxDevice.Noun(d.Def)} stays on the wall."); return; }
+            if (d.Def.HasLugs && !(d.Def.Kind == DeviceKind.MeterSocket && d == b.Old)) { Say($"The {BoxDevice.Noun(d.Def)} stays on the wall."); return; }
             if (d.InBox && !d.Def.WallMounted) { Say($"The {d.Name} is screwed into the box. A screwdriver on its mounting screws pulls it out."); return; }
             if (d == b.Old)
             {
@@ -1657,7 +1671,8 @@ namespace PanelGame
                 b.Old = null;
                 removedOld = Devices.Get(d.Def.Id).Short;
                 bucketDirty = true;
-                Say(d.Def.Kind == DeviceKind.Transformer ? "You spun the locknut off and pulled the old transformer out of the knockout. It goes in the trash on your way out."
+                Say(d.Def.Kind == DeviceKind.MeterSocket ? "You backed out the old socket's screws and took it off the wall. It goes in the scrap bin on your way out (the burned jaw goes to show the customer)."
+                    : d.Def.Kind == DeviceKind.Transformer ? "You spun the locknut off and pulled the old transformer out of the knockout. It goes in the trash on your way out."
                     : $"You set the old {d.Def.Short} aside. It goes in the trash on your way out.");
             }
             else
@@ -1685,6 +1700,11 @@ namespace PanelGame
             {
                 d.InBox = true;
                 Say($"You pushed the {def.Short}'s nipple through the box's knockout and spun its locknut on. Its black, white and green leads hang in the box: wire-nut them to the circuit's black, white and bare. The red and white bell wire goes on its two low-voltage screws (either way: it's AC)." + (b.PlateOn ? "" : ""));
+            }
+            else if (def.Kind == DeviceKind.MeterSocket)
+            {
+                d.InBox = true;
+                Say($"You knocked out the hubs and screwed the {def.Short} to the wall, level, where the old one was. The SEU from the weatherhead comes in the top hub: its two blacks on LINE (L1, L2). The SEU going down leaves through the bottom: its blacks on LOAD (T1, T2). Both bare neutrals and the bare copper ground wire go on the neutral block. Torque every lug to the label.");
             }
             else if (def.Kind == DeviceKind.TransferSwitch)
             {
@@ -1971,7 +1991,7 @@ namespace PanelGame
         // ================= the job's flow =================
 
         BreakerSlot BoxSlot => job.Box != null ? job.Panel.Circuits[job.Box.Circuit].Slot : null;
-        bool BoxCircuitOn => powered && BoxSlot != null && StateOf(BoxSlot) == LeverState.On;
+        bool BoxCircuitOn => powered && (ServiceJob || BoxSlot != null && StateOf(BoxSlot) == LeverState.On);
 
         int boxNwVersion = -1;
         List<string> boxNwCache;
@@ -2004,6 +2024,11 @@ namespace PanelGame
                 _ => d.Kind == b.Want,
             };
             bool onHand = tableDevices.Select(Devices.Get).Any(d => d != null && Fits(d));
+            if (b.Place == BoxPlace.Service)
+            {
+                var sb = ServiceBlocker(onHand);
+                if (sb != null) return sb;
+            }
             if (b.New == null && b.Place == BoxPlace.Doorbell)
             {
                 var o = b.Old;
@@ -2063,7 +2088,7 @@ namespace PanelGame
                 if (!b.PlateOn && b.Outdoor) return "Put a weatherproof cover on. Out in the rain it has to be an in-use (bubble) cover: bring one from the van.";
                 if (!b.PlateOn) return b.WhyCantPlate(null) == null ? "Put the plate back on: the old one by your bucket fits." : $"Put a plate on: the {d.Def.PlateStyle} kind, from your bucket (bring one in from the van).";
             }
-            if (!BoxCircuitOn) return powered ? $"Turn the \"{BoxSlot.ExistingLabel}\" breaker (space {BoxSlot.Index}) back ON." : "Turn the main breaker back ON.";
+            if (!BoxCircuitOn) return powered && !ServiceJob ? $"Turn the \"{BoxSlot.ExistingLabel}\" breaker (space {BoxSlot.Index}) back ON." : "Turn the main breaker back ON.";
             var nw = BoxNotWorking();
             if (nw.Count > 0) return nw[0];
             if (d.Def.Kind == DeviceKind.Transformer && !bellTested) return "Press the doorbell (the button on the left panel) and listen for the chime.";
@@ -2162,6 +2187,12 @@ namespace PanelGame
                 b.GenAuto = !b.GenAuto;
                 MarkPowerDirty();
                 Say(b.GenAuto ? "Generator in AUTO: it starts on its own when the transfer switch loses the utility." : "Generator OFF: it won't start.");
+            }
+            if (b.Place == BoxPlace.Service)
+            {
+                GUILayout.Label($"Service drop: {(b.DropTapped.Count == 3 ? "tapped on" : b.DropTapped.Count == 0 ? "cut loose" : string.Join(", ", b.DropTapped.Select(x => x == "N" ? "neutral" : x == "H" ? "leg A" : "leg B")) + " tapped")}. Meter {(b.MeterIn ? "in" : "out")}.", small);
+                if (GUILayout.Button(onLadder ? "Climb down the ladder" : "Climb the ladder to the weatherhead")) ClimbLadder(!onLadder);
+                return;
             }
             if (b.Place == BoxPlace.Doorbell && GUILayout.Button(b.VideoDoorbell ? "Press the video doorbell at the front door" : "Press the doorbell button at the front door")) PressDoorbell();
             if (b.WhyCantReach() == null)
