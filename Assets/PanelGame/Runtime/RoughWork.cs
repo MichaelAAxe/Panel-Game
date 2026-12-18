@@ -20,7 +20,6 @@ namespace PanelGame
         const int AdditionLayer = 21;
         const int AdditionMask = 1 << AdditionLayer;
         const float AddZ0 = 0.066f;            // the back of the garage wall's studs (the garage drywall is just behind)
-        public const int TableBoxRoom = 8, RoughCoilRoom = 6, RoughCartonRoom = 6;   // how many of each fit on the floor of the bonus room
 
         /// <summary>You can carry in more than one coil, stack or carton of the same thing. Each trip brings one unit; the van's
         /// stock is the limit.</summary>
@@ -742,22 +741,24 @@ namespace PanelGame
         {
             var s = Site;
             int used = s != null && s.CableFeet().TryGetValue(c.Id, out int f) ? f : 0;
-            return Carried(c.Id) - used;
+            return System.Math.Max(0, Carried(c.Id) - used);
         }
 
-        int BoxesLeft(BoxDef d) => Carried(d.Id) - (Site?.Boxes.Count(b => b.Def == d) ?? 0);
+        int BoxesLeft(BoxDef d) => System.Math.Max(0, Carried(d.Id) - (Site?.Boxes.Count(b => b.Def == d) ?? 0));
 
         /// <summary>Rough-in jobs: what you carried in sits on the subfloor a step inside the doorway.</summary>
         void BuildRoughMaterials()
         {
             roughBagLabels.Clear();
             // a pile in the middle of the floor, a step inside the doorway, clear of the walls and their marks
-            float x = -1.3f;
+            // everything goes in one grid on the floor: rows across the room, a row further in each time a row fills
+            int slot = 0;
+            Vector3 Spot() { int k = slot++; return new Vector3(-2.3f + (k % 13) * 0.37f, FloorY, 0.95f + (k / 13) * 0.42f); }
             foreach (var def in tableCables.Select(Catalog.Cable))
             {
                 var go = new GameObject($"Coil {def.Name}");
                 go.transform.SetParent(tableItems, false);
-                go.transform.localPosition = new Vector3(x, FloorY, 1.55f);
+                go.transform.localPosition = Spot();
                 var coil = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
                 coil.transform.SetParent(go.transform, false);
                 coil.transform.localPosition = new Vector3(0, 0.045f, 0);
@@ -775,14 +776,12 @@ namespace PanelGame
                 col.center = new Vector3(0, 0.045f, 0); col.size = new Vector3(0.3f, 0.1f, 0.3f);
                 AddPickup(go, new Pickup { Kind = HeldKind.Cable, Cable = def, Name = def.Name, StockId = def.Id, Label = CoilLabel(def), LabelOffset = new Vector3(0, 0.14f, 0) },
                     $"{def.Name}: grab the end and pull it from box to box (${def.PerFoot:0.00}/ft)");
-                x += 0.36f;
             }
-            float bx = -1.5f;
             foreach (var def in tableBoxes.Select(RoughBoxes.Get).Where(d => d != null))
             {
                 var go = new GameObject($"Boxes {def.Name}");
                 go.transform.SetParent(tableItems, false);
-                go.transform.localPosition = new Vector3(bx, FloorY, 1.1f);
+                go.transform.localPosition = Spot();
                 var mat = def.FanRated ? RM.Steel : RM.BoxBlue;
                 for (int i = 0; i < 3; i++)
                 {
@@ -801,21 +800,18 @@ namespace PanelGame
                 col.center = new Vector3(0, 0.13f, 0); col.size = new Vector3(0.12f, 0.26f, 0.12f);
                 AddPickup(go, new Pickup { Kind = HeldKind.NewBox, RoughBox = def, StockId = def.Id, Name = def.Name, Label = $"{def.Short} ({BoxesLeft(def)}{(Units(def.Id) > 1 ? " in all" : "")})", LabelOffset = new Vector3(0, 0.33f, 0) },
                     $"{def.Name}: take one and click a box mark to nail it up");
-                bx += 0.24f;
             }
-            float gx = 0.6f;
             foreach (var id in tableBags)
             {
                 var go = new GameObject("Carton " + id);
                 go.transform.SetParent(tableItems, false);
-                go.transform.localPosition = new Vector3(gx, FloorY, 1.1f);
+                go.transform.localPosition = Spot();
                 var col = id == "wirenut" ? new Color(0.85f, 0.75f, 0.2f) : id == "nailplate" ? new Color(0.55f, 0.57f, 0.6f) : new Color(0.66f, 0.53f, 0.36f);
                 NoCollider(Box("Carton", new Vector3(0, 0.04f, 0), new Vector3(0.14f, 0.08f, 0.1f), PanelArt.Mat(col, 0f, 0.3f), go.transform));
                 var bc = go.AddComponent<BoxCollider>();
                 bc.center = new Vector3(0, 0.04f, 0); bc.size = new Vector3(0.15f, 0.09f, 0.11f);
                 MakeClickable(go, new RoughBag { Id = id }, BagName(id));
                 roughBagLabels.Add((go.transform.position + new Vector3(0, 0.14f, 0), BagLabel(id)));
-                gx += 0.22f;
             }
             SetLayer(tableItems, AdditionLayer);
         }
@@ -833,7 +829,7 @@ namespace PanelGame
             var s = Site;
             int used = s == null ? 0 : id == "staples" ? s.StaplesUsed : id == "nailplate" ? s.PlatesUsed : id == "wirenut" ? s.WireNutsUsed : 0;
             string what = id == "staples" ? "Staples" : id == "nailplate" ? "Nail plates" : id == "wirenut" ? "Wire nuts" : id;
-            return $"{what} ({Carried(id) - used})";
+            return $"{what} ({System.Math.Max(0, Carried(id) - used)})";
         }
 
         string CoilLabel(CableDef def) => $"{def.Short} ({CoilLeft(def)} ft{(Units(def.Id) > 1 ? " in all" : "")})";

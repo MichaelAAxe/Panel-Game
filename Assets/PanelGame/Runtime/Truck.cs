@@ -143,25 +143,26 @@ namespace PanelGame
             if (job.IsRoughJob)
             {
                 var s = job.Rough;
-                GUILayout.Label($"<b>In the bonus room</b>     {tableCables.Count}/{RoughCoilRoom} coils, {tableBoxes.Count}/{TableBoxRoom} stacks of boxes, {tableBags.Count}/{RoughCartonRoom} cartons. Carry in as many as the job needs: each trip is one more coil (250 ft), stack of 10 boxes, or carton.", wrap);
+                GUILayout.Label($"<b>In the bonus room</b>     {tableCables.Count} coil(s), {tableBoxes.Count} stack(s) of boxes, {tableBags.Count} carton(s). Carry in as many as the job needs (each trip is one more 250 ft coil, stack of 10 boxes, or carton), and send any of it back to the truck whenever you like.", wrap);
+                if (tableCables.Count + tableBoxes.Count + tableBags.Count > 0 && GUILayout.Button("Send it all back to the truck", GUILayout.Width(260)))
+                    Later(() => { tableCables.Clear(); tableBoxes.Clear(); tableBags.Clear(); pullFrom = null; pullVia.Clear(); BuildTableItems(); RebuildRough(); Say("Everything in the bonus room went back on the truck. What's already in the walls stays there."); });
                 if (tableCables.Count + tableBoxes.Count + tableBags.Count == 0) GUILayout.Label("Nothing yet.", small);
                 foreach (var id in tableCables.ToList())
                 {
                     string cid = id;
                     var def = Catalog.Cable(id);
-                    TableRow($"{def.Name}  ({CoilLeft(def)} ft left in the room, {Units(id)} coil(s))", s.Pulls.Any(p => p.Cable.Id == id) ? "Pulled in the walls" : null, () => ReturnToTruck(tableCables, cid, def.Short));
+                    TableRow($"{def.Name}  ({CoilLeft(def)} ft left in the room, {Units(id)} coil(s))", null, () => ReturnToTruck(tableCables, cid, def.Short));
                 }
                 foreach (var id in tableBoxes.ToList())
                 {
                     string bid = id;
                     var def = RoughBoxes.Get(id);
-                    TableRow($"Stack of {def.Name}  ({BoxesLeft(def)} left in the room, {Units(id)} stack(s))", s.Boxes.Any(b => b.Def == def) ? "Nailed up" : null, () => ReturnToTruck(tableBoxes, bid, def.Short));
+                    TableRow($"Stack of {def.Name}  ({BoxesLeft(def)} left in the room, {Units(id)} stack(s))", null, () => ReturnToTruck(tableBoxes, bid, def.Short));
                 }
                 foreach (var id in tableBags.ToList())
                 {
                     string gid = id;
-                    bool used = id == "staples" ? s.StaplesUsed > 0 : id == "nailplate" ? s.PlatesUsed > 0 : id == "wirenut" && s.WireNutsUsed > 0;
-                    TableRow(BagName(id), used ? "In use" : null, () => ReturnToTruck(tableBags, gid, BagName(gid)));
+                    TableRow(BagName(id), null, () => ReturnToTruck(tableBags, gid, BagName(gid)));
                 }
             }
             else if (job.IsDeviceJob)
@@ -274,7 +275,6 @@ namespace PanelGame
                     if (rough)
                     {
                         if (Carried(d.Id) >= t.Count(d.Id)) return "All of it's in the room";
-                        if (tableCables.Count >= RoughCoilRoom) return "No room for another coil";
                         break;
                     }
                     if (tableCables.Contains(d.Id)) return here;
@@ -291,13 +291,11 @@ namespace PanelGame
                 case StockKind.Box:
                     if (!rough) return "For rough-in work";
                     if (Carried(d.Id) >= t.Count(d.Id)) return "All of them are in the room";
-                    if (tableBoxes.Count >= TableBoxRoom) return "No room for another stack";
                     break;
                 case StockKind.Staples:
                 case StockKind.NailPlate:
                     if (!rough) return "For rough-in work";
                     if (Carried(d.Id) >= t.Count(d.Id)) return "All of them are in the room";
-                    if (tableBags.Count >= RoughCartonRoom) return "No room for another carton";
                     break;
                 case StockKind.Connector:
                     if (boxJob || rough) return "Not for this job";
@@ -313,7 +311,6 @@ namespace PanelGame
                     if (rough)
                     {
                         if (Carried(d.Id) >= t.Count(d.Id)) return "All of them are in the room";
-                        if (tableBags.Count >= RoughCartonRoom) return "No room for another carton";
                         break;
                     }
                     if (tableBags.Contains(d.Id)) return here;
@@ -345,6 +342,7 @@ namespace PanelGame
         void ReturnToTruck(List<string> list, string id, string name)
         {
             if (!list.Remove(id)) return;
+            if (job.IsRoughJob && list == tableCables) { pullFrom = null; pullVia.Clear(); }
             BuildTableItems();
             RebuildRough();
             Say($"The {name} went back on the truck.");
