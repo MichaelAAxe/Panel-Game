@@ -513,10 +513,11 @@ namespace PanelGame
 
         // ================= the van =================
 
-        GameObject Vb(string name, Vector3 pos, Vector3 size, Material mat)
+        GameObject Vb(string name, Vector3 pos, Vector3 size, Material mat, float round = -1f)
         {
             var go = Box(name, pos, size, mat, vanRoot);
             NoCollider(go);
+            Rounded.Soften(go, round);   // v1.5: soft edges
             return go;
         }
 
@@ -583,7 +584,7 @@ namespace PanelGame
             Vb("Roof", new Vector3(cargoMid, roofY - 0.02f, zc), new Vector3(cargoLen, 0.04f, wid), paint);
             Vb("Bulkhead", new Vector3(VanCargoFront + 0.02f, (VanFloorY + roofY) / 2f, zc), new Vector3(0.04f, roofY - VanFloorY, wid - 0.04f), lining);
             Vb("Rear header", new Vector3(VanRear - 0.04f, roofY - 0.06f, zc), new Vector3(0.08f, 0.12f, wid), paint);
-            Vb("Rear bumper", new Vector3(VanRear + 0.05f, FloorY + 0.42f, zc), new Vector3(0.12f, 0.14f, wid + 0.04f), black);
+            Vb("Rear bumper", new Vector3(VanRear + 0.05f, FloorY + 0.42f, zc), new Vector3(0.12f, 0.14f, wid + 0.04f), black, 0.04f);
             Vb("Rear step", new Vector3(VanRear + 0.15f, FloorY + 0.36f, zc), new Vector3(0.12f, 0.03f, 0.7f), black);
             if (high) Vb("High roof front", new Vector3(VanCargoFront - 0.12f, (cabTop + roofY) / 2f, zc), new Vector3(0.24f, roofY - cabTop, wid - 0.04f), paint);
             foreach (float s in new[] { -1f, 1f })
@@ -618,8 +619,8 @@ namespace PanelGame
                 Vb("Mirror arm", new Vector3(hoodX + 0.44f, beltY + 0.2f, zc + s * (wid / 2f + 0.05f)), new Vector3(0.03f, 0.03f, 0.12f), black);
                 Vb("Headlight", new Vector3(VanFront - 0.004f, FloorY + 1.0f, zc + s * 0.72f), new Vector3(0.02f, 0.12f, 0.32f), head);
             }
-            Vb("Cab", new Vector3((hoodX + VanCargoFront) / 2f, (bodyY0 + beltY) / 2f, zc), new Vector3(VanCargoFront - hoodX, beltY - bodyY0, wid), paint);
-            Vb("Cab top", new Vector3((hoodX + 0.45f + VanCargoFront) / 2f, (beltY + cabTop) / 2f, zc), new Vector3(VanCargoFront - hoodX - 0.45f, cabTop - beltY, wid - 0.06f), paint);
+            Vb("Cab", new Vector3((hoodX + VanCargoFront) / 2f, (bodyY0 + beltY) / 2f, zc), new Vector3(VanCargoFront - hoodX, beltY - bodyY0, wid), paint, 0.09f);
+            Vb("Cab top", new Vector3((hoodX + 0.45f + VanCargoFront) / 2f, (beltY + cabTop) / 2f, zc), new Vector3(VanCargoFront - hoodX - 0.45f, cabTop - beltY, wid - 0.06f), paint, 0.1f);
             var ws = Vb("Windshield", new Vector3(hoodX + 0.225f, (beltY + cabTop) / 2f, zc), new Vector3(0.03f, Mathf.Sqrt(0.45f * 0.45f + (cabTop - beltY) * (cabTop - beltY)), wid - 0.12f), glass);
             ws.transform.localRotation = Quaternion.Euler(0, 0, -Mathf.Atan2(0.45f, cabTop - beltY) * Mathf.Rad2Deg);
             foreach (float s in new[] { -1f, 1f })   // the side glass under the slope of the windshield
@@ -627,9 +628,9 @@ namespace PanelGame
                 float z = zc + s * (wid / 2f - 0.03f);
                 Tri("Side glass", new Vector3(hoodX + 0.01f, beltY, z), new Vector3(hoodX + 0.45f, beltY, z), new Vector3(hoodX + 0.45f, cabTop, z), glass, vanRoot);
             }
-            Vb("Hood", new Vector3((VanFront + hoodX) / 2f, (bodyY0 + beltY - 0.04f) / 2f, zc), new Vector3(hoodX - VanFront, beltY - 0.04f - bodyY0, wid - 0.06f), paint);
+            Vb("Hood", new Vector3((VanFront + hoodX) / 2f, (bodyY0 + beltY - 0.04f) / 2f, zc), new Vector3(hoodX - VanFront, beltY - 0.04f - bodyY0, wid - 0.06f), paint, 0.07f);
             Vb("Grille", new Vector3(VanFront - 0.006f, FloorY + 0.82f, zc), new Vector3(0.02f, 0.28f, 1.0f), black);
-            Vb("Front bumper", new Vector3(VanFront - 0.03f, FloorY + 0.5f, zc), new Vector3(0.1f, 0.18f, wid + 0.04f), black);
+            Vb("Front bumper", new Vector3(VanFront - 0.03f, FloorY + 0.5f, zc), new Vector3(0.1f, 0.18f, wid + 0.04f), black, 0.05f);
             // sliding side door seams on the passenger side (+z)
             foreach (float x in new[] { VanCargoFront + 0.05f, VanCargoFront + 1.25f })
                 Vb("Door seam", new Vector3(x, (bodyY0 + roofY) / 2f - 0.05f, VanZ1 + 0.001f), new Vector3(0.006f, roofY - bodyY0 - 0.25f, 0.004f), black);

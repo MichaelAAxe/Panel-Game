@@ -607,13 +607,18 @@ namespace PanelGame
         GameObject F(Room r, string name, float x, float z, float w, float d, float y0, float h, Material mat, bool solid = false)
         {
             var go = HB(r, name, new Vector3(x, FloorY + y0 + h / 2f, z), new Vector3(w, h, d), mat);
+            Rounded.Soften(go);   // v1.5: furniture has soft edges
             if (solid) solids[Level.Main].Add(Rect.MinMaxRect(x - w / 2f, z - d / 2f, x + w / 2f, z + d / 2f));
             return go;
         }
 
         /// <summary>A box on the wall face of side s (pictures, mirrors, cabinets): y is the center height above the floor.</summary>
-        GameObject OnWall(Room r, Side s, string name, float along, float y, float w, float h, float depth, Material mat) =>
-            HB(r, name, WP(r, s, along, FloorY + y, WallT + depth / 2f), WS(s, w, h, depth), mat);
+        GameObject OnWall(Room r, Side s, string name, float along, float y, float w, float h, float depth, Material mat)
+        {
+            var go = HB(r, name, WP(r, s, along, FloorY + y, WallT + depth / 2f), WS(s, w, h, depth), mat);
+            Rounded.Soften(go);
+            return go;
+        }
 
         Material HMat(string key, Color c, float metallic = 0f, float smoothness = 0.3f, Texture2D tex = null, float tiling = 1f)
         {

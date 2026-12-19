@@ -2,6 +2,15 @@
 
 Each tested build gets a version number. It shows in the game (bottom right while walking, and at the top of "How to play"), and the commit on GitHub starts with it.
 
+## v1.5: rounded, softer shapes (Dec 18, 2026)
+
+Asked for by the person: fewer hard edges, like the car, for a more realistic look.
+- New: rounded boxes (Runtime/Rounded.cs). Boxes get rounded edges and corners with smooth shading, so light rolls over an edge instead of stopping at a hard line. Same size and place as before; textures keep their scale.
+- The car: a rounded body, cabin, hood, trunk, bumpers, lights and windows. The van: rounded cab, cab top, hood and bumpers, and softened panels.
+- Rounded too: the condenser, air handlers, tankless heaters and disconnects; all the house's furniture and appliances, and wall-hung things (cabinets, pictures, mirrors); the garage's workbench, shelves, totes and water heater parts; every part of the device, service, generator and subpanel jobs that's thick enough to show it; breakers and the main breaker have molded-looking edges.
+- Walls, floors and ceilings stay square so they still meet cleanly.
+- Not yet seen in Unity.
+
 ## v1.4: detailed assets, logos and labels; renamed Michaels Electrical Simulator (Dec 18, 2026)
 
 Asked for by the person: remodel the assets with logos, writing and labels, more detail, closer to real life, and rename the game from "Panel Game" to "Michaels Electrical Simulator".

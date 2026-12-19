@@ -351,8 +351,12 @@ namespace PanelGame
             return go;
         }
 
-        GameObject Cube(string name, Transform parent, Vector3 pos, Vector3 size, Material mat, Quaternion? rot = null) =>
-            Prim(PrimitiveType.Cube, name, parent, pos, size, mat, rot);
+        GameObject Cube(string name, Transform parent, Vector3 pos, Vector3 size, Material mat, Quaternion? rot = null)
+        {
+            var go = Prim(PrimitiveType.Cube, name, parent, pos, size, mat, rot);
+            if (Mathf.Min(size.x, Mathf.Min(size.y, size.z)) >= 0.006f) Rounded.Soften(go);   // v1.5: soft edges
+            return go;
+        }
 
         /// <summary>A cylinder centered at pos whose axis points along axis.</summary>
         GameObject Rod(string name, Transform parent, Vector3 pos, Vector3 axis, float dia, float len, Material mat) =>

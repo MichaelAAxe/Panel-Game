@@ -14,10 +14,12 @@ namespace PanelGame
         const float RoomHalfW = 3f, FrontZ = -4f;
         Transform garage;
 
-        GameObject G(string name, Vector3 pos, Vector3 size, Material mat, bool shell = false)
+        GameObject G(string name, Vector3 pos, Vector3 size, Material mat, bool shell = false, float round = -1f)
         {
             var go = Box(name, pos, size, mat, garage);
             NoCollider(go);
+            // v1.5: soft edges on everything but the room's shell (walls, floor and ceiling meet square)
+            if (!shell && (round > 0f || Mathf.Max(size.x, Mathf.Max(size.y, size.z)) < 2.5f)) Rounded.Soften(go, round);
             // the room shell must not block the shop light's shadows from reaching the panel
             if (shell) go.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
             return go;
@@ -287,27 +289,27 @@ namespace PanelGame
             var tail = PanelArt.Mat(new Color(0.6f, 0.05f, 0.05f), 0f, 0.8f);
             const float cx = -0.6f, cz = -3.05f, len = 4.5f, wid = 1.8f;
             float y0 = FloorY + 0.2f;
-            G("Body", new Vector3(cx, y0 + 0.33f, cz), new Vector3(len, 0.5f, wid), paint);
-            G("Hood", new Vector3(cx + 1.45f, y0 + 0.6f, cz), new Vector3(1.4f, 0.08f, wid - 0.06f), paint).transform.localRotation = Quaternion.Euler(0, 0, -4f);
-            G("Trunk", new Vector3(cx - 1.75f, y0 + 0.6f, cz), new Vector3(0.95f, 0.08f, wid - 0.06f), paint);
-            G("Cabin", new Vector3(cx - 0.25f, y0 + 0.86f, cz), new Vector3(2.1f, 0.46f, wid - 0.16f), paint);
-            G("Roof", new Vector3(cx - 0.3f, y0 + 1.1f, cz), new Vector3(1.6f, 0.04f, wid - 0.22f), paint);
+            G("Body", new Vector3(cx, y0 + 0.33f, cz), new Vector3(len, 0.5f, wid), paint, false, 0.12f);
+            G("Hood", new Vector3(cx + 1.45f, y0 + 0.6f, cz), new Vector3(1.4f, 0.08f, wid - 0.06f), paint, false, 0.035f).transform.localRotation = Quaternion.Euler(0, 0, -4f);
+            G("Trunk", new Vector3(cx - 1.75f, y0 + 0.6f, cz), new Vector3(0.95f, 0.08f, wid - 0.06f), paint, false, 0.035f);
+            G("Cabin", new Vector3(cx - 0.25f, y0 + 0.86f, cz), new Vector3(2.1f, 0.46f, wid - 0.16f), paint, false, 0.14f);
+            G("Roof", new Vector3(cx - 0.3f, y0 + 1.1f, cz), new Vector3(1.6f, 0.04f, wid - 0.22f), paint, false, 0.015f);
             G("Windshield", new Vector3(cx + 0.82f, y0 + 0.86f, cz), new Vector3(0.05f, 0.42f, wid - 0.24f), glass).transform.localRotation = Quaternion.Euler(0, 0, 32f);
             G("Rear glass", new Vector3(cx - 1.32f, y0 + 0.86f, cz), new Vector3(0.05f, 0.42f, wid - 0.24f), glass).transform.localRotation = Quaternion.Euler(0, 0, -30f);
             foreach (float s in new[] { -1f, 1f })
             {
-                G("Side windows", new Vector3(cx - 0.25f, y0 + 0.88f, cz + s * (wid / 2f - 0.075f)), new Vector3(1.9f, 0.32f, 0.02f), glass);
-                G("Headlight", new Vector3(cx + len / 2f + 0.005f, y0 + 0.45f, cz + s * 0.6f), new Vector3(0.02f, 0.1f, 0.35f), light);
-                G("Tail light", new Vector3(cx - len / 2f - 0.005f, y0 + 0.45f, cz + s * 0.6f), new Vector3(0.02f, 0.1f, 0.4f), tail);
+                G("Side windows", new Vector3(cx - 0.25f, y0 + 0.88f, cz + s * (wid / 2f - 0.075f)), new Vector3(1.9f, 0.32f, 0.02f), glass, false, 0.008f);
+                G("Headlight", new Vector3(cx + len / 2f + 0.005f, y0 + 0.45f, cz + s * 0.6f), new Vector3(0.02f, 0.1f, 0.35f), light, false, 0.008f);
+                G("Tail light", new Vector3(cx - len / 2f - 0.005f, y0 + 0.45f, cz + s * 0.6f), new Vector3(0.02f, 0.1f, 0.4f), tail, false, 0.008f);
                 foreach (float wx in new[] { -1.45f, 1.4f })
                 {
                     Cyl("Tire", new Vector3(cx + wx, FloorY + 0.33f, cz + s * (wid / 2f - 0.12f)), 0.66f, 0.23f, tire, new Vector3(90, 0, 0));
                     Cyl("Rim", new Vector3(cx + wx, FloorY + 0.33f, cz + s * (wid / 2f - 0.005f)), 0.42f, 0.02f, rim, new Vector3(90, 0, 0));
                 }
             }
-            G("Grille", new Vector3(cx + len / 2f + 0.004f, y0 + 0.28f, cz), new Vector3(0.02f, 0.15f, 0.8f), glass);
-            G("Bumper", new Vector3(cx + len / 2f - 0.02f, y0 + 0.12f, cz), new Vector3(0.1f, 0.12f, wid), PanelArt.Mat(new Color(0.07f, 0.07f, 0.08f), 0f, 0.4f));
-            G("Rear bumper", new Vector3(cx - len / 2f + 0.02f, y0 + 0.12f, cz), new Vector3(0.1f, 0.12f, wid), PanelArt.Mat(new Color(0.07f, 0.07f, 0.08f), 0f, 0.4f));
+            G("Grille", new Vector3(cx + len / 2f + 0.004f, y0 + 0.28f, cz), new Vector3(0.02f, 0.15f, 0.8f), glass, false, 0.008f);
+            G("Bumper", new Vector3(cx + len / 2f - 0.02f, y0 + 0.12f, cz), new Vector3(0.1f, 0.12f, wid), PanelArt.Mat(new Color(0.07f, 0.07f, 0.08f), 0f, 0.4f), false, 0.05f);
+            G("Rear bumper", new Vector3(cx - len / 2f + 0.02f, y0 + 0.12f, cz), new Vector3(0.1f, 0.12f, wid), PanelArt.Mat(new Color(0.07f, 0.07f, 0.08f), 0f, 0.4f), false, 0.05f);
             // license plates front and back (made-up state)
             foreach (float e in new[] { -1f, 1f })
             {

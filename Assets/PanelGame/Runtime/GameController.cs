@@ -427,7 +427,8 @@ namespace PanelGame
             NoCollider(Box("Ground lug", new Vector3(GroundBarX, 0.35f, -0.004f), new Vector3(0.022f, 0.02f, 0.024f), alu));
 
             // main breaker: two-pole, across the top of the bus, handle out to the left
-            NoCollider(Box("Main breaker", new Vector3(0, 0.282f, -0.012f), new Vector3(0.13f, 0.075f, 0.07f), M.BreakerBody));
+            var mainBody = Box("Main breaker", new Vector3(0, 0.282f, -0.012f), new Vector3(0.13f, 0.075f, 0.07f), M.BreakerBody);
+            NoCollider(mainBody); Rounded.Soften(mainBody, 0.005f);
             NoCollider(Box("Main face", new Vector3(-0.015f, 0.282f, -0.048f), new Vector3(0.07f, 0.05f, 0.004f), M.BreakerFace));
             // the main's handle sits in a slot in the middle of its face and moves up (on) and down (off)
             var mh = Box("Main handle", new Vector3(-0.015f, MainHandleY, -0.059f), new Vector3(0.034f, 0.012f, 0.018f), M.Handle);
@@ -541,6 +542,7 @@ namespace PanelGame
             breakerGroups[slot] = g;
             float h = SlotStep * 0.96f;
             var body = Box("Body", new Vector3(sx, y, -0.006f), new Vector3(0.086f, h, 0.052f), M.BreakerBody, g.transform);
+            Rounded.Soften(body, 0.003f);   // molded case: soft edges
             breakerClicks[slot] = body.AddComponent<Clickable>();
             breakerClicks[slot].Target = slot;
             float faceX = sx + (left ? 0.012f : -0.012f);

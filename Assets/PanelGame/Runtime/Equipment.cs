@@ -86,6 +86,7 @@ namespace PanelGame
             go.transform.position = P(local);
             go.transform.rotation = eqR * (tilt ?? Quaternion.identity);
             NoCollider(go);
+            Rounded.Soften(go);   // v1.5: soft edges
             return go;
         }
 
