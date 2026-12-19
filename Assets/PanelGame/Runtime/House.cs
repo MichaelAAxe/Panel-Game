@@ -521,6 +521,7 @@ namespace PanelGame
             if (flashlight != null) flashlight.enabled = lv != Level.Main;
             // daylight outside the garage door; the attic and crawl space are dark
             if (cam != null) cam.backgroundColor = lv == Level.Main ? SkyColor : new Color(0.02f, 0.02f, 0.025f);
+            SkyFor(lv);
             if (lv == Level.Main) { RenderSettings.ambientSkyColor = ambSky; RenderSettings.ambientEquatorColor = ambEquator; RenderSettings.ambientGroundColor = ambGround; }
             else
             {
@@ -658,76 +659,10 @@ namespace PanelGame
 
         static Texture2D planks, tile, carpet;
 
-        static Texture2D Planks
-        {
-            get
-            {
-                if (planks != null) return planks;
-                const int n = 256, rows = 8;   // 8 boards across 1.2 m: 15 cm (6 in) oak
-                planks = new Texture2D(n, n, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Repeat, name = "Planks" };
-                var rnd = new System.Random(11);
-                var px = new Color32[n * n];
-                var tint = new float[rows]; var joint = new int[rows];
-                for (int i = 0; i < rows; i++) { tint[i] = 0.82f + (float)rnd.NextDouble() * 0.18f; joint[i] = rnd.Next(n); }
-                for (int y = 0; y < n; y++)
-                {
-                    int row = y * rows / n, inRow = y % (n / rows);
-                    for (int x = 0; x < n; x++)
-                    {
-                        float grain = Mathf.PerlinNoise(x * 0.02f + row * 13f, y * 0.45f) * 0.22f + Mathf.PerlinNoise(x * 0.12f, y * 0.9f + row) * 0.08f;
-                        float v = tint[row] * (0.85f + grain);
-                        if (inRow == 0 || Mathf.Abs(x - joint[row]) < 1) v *= 0.55f;   // the seams between boards
-                        byte b = (byte)(255 * Mathf.Clamp01(v));
-                        px[y * n + x] = new Color32(b, b, b, 255);
-                    }
-                }
-                planks.SetPixels32(px); planks.Apply(true);
-                return planks;
-            }
-        }
+        static Texture2D Planks => planks ??= DetailTextures.Planks();   // v1.6: higher-res detail (DetailTextures.cs)
 
-        static Texture2D Tile
-        {
-            get
-            {
-                if (tile != null) return tile;
-                const int n = 256, tiles = 4;   // 30 cm (12 in) tiles
-                tile = new Texture2D(n, n, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Repeat, name = "Tile" };
-                var rnd = new System.Random(5);
-                var shade = new float[tiles * tiles];
-                for (int i = 0; i < shade.Length; i++) shade[i] = 0.9f + (float)rnd.NextDouble() * 0.1f;
-                var px = new Color32[n * n];
-                int size = n / tiles;
-                for (int y = 0; y < n; y++)
-                for (int x = 0; x < n; x++)
-                {
-                    bool grout = x % size < 2 || y % size < 2;
-                    float v = grout ? 0.62f : shade[(y / size) * tiles + x / size] * (0.95f + Mathf.PerlinNoise(x * 0.07f, y * 0.07f) * 0.05f);
-                    byte b = (byte)(255 * Mathf.Clamp01(v));
-                    px[y * n + x] = new Color32(b, b, b, 255);
-                }
-                tile.SetPixels32(px); tile.Apply(true);
-                return tile;
-            }
-        }
+        static Texture2D Tile => tile ??= DetailTextures.Tile();   // v1.6: higher-res detail (DetailTextures.cs)
 
-        static Texture2D Carpet
-        {
-            get
-            {
-                if (carpet != null) return carpet;
-                const int n = 128;
-                carpet = new Texture2D(n, n, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Repeat, name = "Carpet" };
-                var rnd = new System.Random(3);
-                var px = new Color32[n * n];
-                for (int i = 0; i < px.Length; i++)
-                {
-                    byte b = (byte)(255 * (0.8f + (float)rnd.NextDouble() * 0.2f));
-                    px[i] = new Color32(b, b, b, 255);
-                }
-                carpet.SetPixels32(px); carpet.Apply(true);
-                return carpet;
-            }
-        }
+        static Texture2D Carpet => carpet ??= DetailTextures.Carpet();   // v1.6: higher-res detail (DetailTextures.cs)
     }
 }

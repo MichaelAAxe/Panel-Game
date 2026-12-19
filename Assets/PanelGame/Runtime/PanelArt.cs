@@ -42,6 +42,23 @@ namespace PanelGame
             return m;
         }
 
+        /// <summary>v1.6: see-through glass that still reflects (Standard shader, "Transparent" mode: the reflection stays
+        /// strong while the pane itself is nearly clear). alpha = how much of the glass's own tint you see.</summary>
+        public static Material Glass(Color tint, float alpha = 0.18f, float smoothness = 0.97f)
+        {
+            var m = Mat(new Color(tint.r, tint.g, tint.b, alpha), 0f, smoothness);
+            m.SetFloat("_Mode", 3f);
+            m.SetOverrideTag("RenderType", "Transparent");
+            m.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.One);
+            m.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            m.SetInt("_ZWrite", 0);
+            m.DisableKeyword("_ALPHATEST_ON");
+            m.DisableKeyword("_ALPHABLEND_ON");
+            m.EnableKeyword("_ALPHAPREMULTIPLY_ON");
+            m.renderQueue = 3000;
+            return m;
+        }
+
         public static void SetEmission(Material m, Color c)
         {
             if (c.maxColorComponent > 0f) m.EnableKeyword("_EMISSION"); else m.DisableKeyword("_EMISSION");

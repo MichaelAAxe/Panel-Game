@@ -6,7 +6,7 @@ namespace PanelGame.Core
     {
         /// <summary>The game's name (renamed from "Panel Game" at v1.4; the code's namespace is still PanelGame).</summary>
         public const string GameName = "Michaels Electrical Simulator";
-        public const string Number = "1.5.1";
-        public const string Title = "v" + Number + ": real sprint";
+        public const string Number = "1.6";
+        public const string Title = "v" + Number + ": photoreal pass";
     }
 }

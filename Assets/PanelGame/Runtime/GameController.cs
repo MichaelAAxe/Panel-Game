@@ -141,6 +141,8 @@ namespace PanelGame
             fill.color = new Color(0.85f, 0.9f, 1f);
             fill.transform.position = new Vector3(-0.4f, -0.2f, -0.8f);
             fill.cullingMask = ~(HouseLayers | AdditionMask);
+            SetupSky(key);   // v1.6 (Sky.cs)
+            if (cam.GetComponent<PostFX>() == null) cam.gameObject.AddComponent<PostFX>();   // v1.6 camera effects (PostFX.cs)
 
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
             RenderSettings.ambientSkyColor = new Color(0.55f, 0.55f, 0.58f);
@@ -233,7 +235,7 @@ namespace PanelGame
                 p.hdr = true;
                 p.nearClipPlane = 0.05f;
                 p.farClipPlane = 15f;
-                p.clearFlags = UnityEngine.Rendering.ReflectionProbeClearFlags.SolidColor;
+                p.clearFlags = skyMat != null ? UnityEngine.Rendering.ReflectionProbeClearFlags.Skybox : UnityEngine.Rendering.ReflectionProbeClearFlags.SolidColor;
                 p.backgroundColor = SkyColor;
                 p.RenderProbe();
             }

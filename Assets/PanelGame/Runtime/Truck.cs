@@ -892,7 +892,7 @@ namespace PanelGame
             // a little haze far out, so the lawn fades into the sky instead of ending at an edge (rooms are too small to notice it)
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
-            RenderSettings.fogColor = SkyColor;
+            RenderSettings.fogColor = HorizonColor;
             RenderSettings.fogStartDistance = 24f;
             RenderSettings.fogEndDistance = 40f;
             var trim = VanMat("trim", new Color(0.95f, 0.95f, 0.93f), 0f, 0.5f);
@@ -911,7 +911,7 @@ namespace PanelGame
             float lawnY = FloorY - 0.06f;   // lawn top 4 cm below the floors, the driveway 2 cm
             void Lawn(float x0, float z0, float x1, float z1) =>
                 Yd("Lawn", new Vector3((x0 + x1) / 2f, lawnY, (z0 + z1) / 2f), new Vector3(x1 - x0, 0.04f, z1 - z0),
-                   TiledMat(new Color(0.3f, 0.46f, 0.2f), Carpet, (x1 - x0) / 0.7f, (z1 - z0) / 0.7f, 0.1f));
+                   TiledMat(new Color(0.95f, 0.95f, 0.95f), DetailTextures.Grass(), (x1 - x0) / 0.7f, (z1 - z0) / 0.7f, 0.08f));
             Lawn(-40f, -40f, HX0, 40f);
             Lawn(HX1, -40f, 40f, 40f);
             Lawn(HX0, -40f, HX1, HZ0);
@@ -947,18 +947,18 @@ namespace PanelGame
             g.Add(Rect.MinMaxRect(-3.3f, 0.3f, -3.0f, 2.9f));
 
             // ---- a hedge along the side of the house, shrubs under the bedroom window, a maple in the corner ----
-            Yd("Hedge", new Vector3(-10f, FloorY + 0.6f, -4.5f), new Vector3(6f, 1.25f, 0.8f), leaf, true);
-            for (int i = 0; i < 8; i++)
-                YdShape(PrimitiveType.Sphere, "Hedge top", new Vector3(-12.6f + i * 0.8f, FloorY + 1.2f, -4.5f), new Vector3(0.95f, 0.45f, 0.85f), leaf);
+            // v1.6: real leaves (Foliage.cs): a clipped boxwood hedge in three overlapping sections, so its top isn't ruler-straight
+            for (int i = 0; i < 3; i++)
+                Foliage.Plant(yard, "Hedge", new Vector3(-12f + i * 2f, FloorY + 0.66f + (i == 1 ? 0.04f : 0f), -4.5f), new Vector3(2.25f, 1.32f, 0.9f), LeafKind.Boxwood, 900 + i + (housePlan?.Seed ?? 0), round: false);
             g.Add(Rect.MinMaxRect(-13f, -6f, HX0, HZ1));
             foreach (float x in new[] { -6.4f, -3.85f })
             {
-                YdShape(PrimitiveType.Sphere, "Shrub", new Vector3(x, FloorY + 0.32f, -3.68f), new Vector3(0.75f, 0.68f, 0.6f), leaf);
+                Foliage.Plant(yard, "Shrub", new Vector3(x, FloorY + 0.34f, -3.68f), new Vector3(0.8f, 0.72f, 0.64f), LeafKind.Boxwood, (int)(x * 100) + (housePlan?.Seed ?? 0));
                 g.Add(Rect.MinMaxRect(x - 0.33f, HZ1, x + 0.33f, -3.4f));
             }
             YdShape(PrimitiveType.Cylinder, "Tree trunk", new Vector3(-11.4f, FloorY + 1.3f, 1.4f), new Vector3(0.3f, 1.3f, 0.3f), bark);
             foreach (var (o, sz) in new[] { (new Vector3(0f, 3.3f, 0f), 2.6f), (new Vector3(0.6f, 2.8f, -0.4f), 1.8f), (new Vector3(-0.5f, 3.0f, 0.5f), 1.9f), (new Vector3(0.1f, 4.1f, 0.1f), 1.7f) })
-                YdShape(PrimitiveType.Sphere, "Tree crown", new Vector3(-11.4f, FloorY, 1.4f) + o, Vector3.one * sz, leaf);
+                Foliage.Plant(yard, "Tree crown", new Vector3(-11.4f, FloorY, 1.4f) + o, new Vector3(sz, sz * 0.85f, sz), LeafKind.Broadleaf, (int)(sz * 1000) + (housePlan?.Seed ?? 0));
             g.Add(Rect.MinMaxRect(-11.6f, 1.2f, -11.2f, 1.6f));
             g.Add(VanRect);   // the van never moves, so its footprint is part of the yard
 
@@ -987,7 +987,12 @@ namespace PanelGame
             var drivewayWindows = openings.Where(o => o.ZWall && Mathf.Abs(o.Line - HZ1) < 0.01f && o.Kind == OKind.Window && o.Center + o.Width / 2f < -3.3f - t)
                                           .OrderBy(o => o.Center).ToList();
             float sx = HX0 - t;
-            var darkGlass = VanMat("window outside", new Color(0.08f, 0.1f, 0.12f), 0.3f, 0.95f);
+            // v1.6: clear glass that reflects the sky, with the room behind it: a dim interior and curtains drawn to the sides
+            Material darkGlass;
+            if (!vanMats.TryGetValue("window glass clear", out darkGlass) || darkGlass == null)
+                vanMats["window glass clear"] = darkGlass = PanelArt.Glass(new Color(0.55f, 0.62f, 0.66f), 0.14f);
+            var interior = VanMat("window interior", new Color(0.16f, 0.15f, 0.14f), 0f, 0.1f, PanelArt.Noise, 1f);
+            var curtain = VanMat("window curtain", new Color(0.86f, 0.83f, 0.76f), 0f, 0.15f, Surfaces.Albedo(Surface.Felt), 2f);
             foreach (var w in drivewayWindows)
             {
                 float winX0 = w.Center - w.Width / 2f, winX1 = w.Center + w.Width / 2f;
@@ -1000,7 +1005,15 @@ namespace PanelGame
                 Yd("Window trim", new Vector3((winX0 + winX1) / 2f, FloorY + winY1 + 0.04f, wz1 + 0.01f), new Vector3(winX1 - winX0 + 0.16f, 0.08f, 0.02f), trim);
                 Yd("Window sill", new Vector3((winX0 + winX1) / 2f, FloorY + winY0 - 0.03f, wz1 + 0.03f), new Vector3(winX1 - winX0 + 0.2f, 0.04f, 0.07f), trim);
                 // from outside the glass reads dark, with a white grille (the room's own pane shows daylight from inside)
-                Yd("Window glass", new Vector3((winX0 + winX1) / 2f, FloorY + (winY0 + winY1) / 2f, HZ1 + 0.022f), new Vector3(winX1 - winX0, winY1 - winY0, 0.004f), darkGlass);
+                float wcx = (winX0 + winX1) / 2f, wcy = FloorY + (winY0 + winY1) / 2f, ww = winX1 - winX0, wh = winY1 - winY0;
+                Yd("Window interior", new Vector3(wcx, wcy, HZ1 + 0.004f), new Vector3(ww, wh, 0.004f), interior);
+                foreach (float e in new[] { -1f, 1f })
+                {
+                    // gathered curtain panels: a few slim folds each, lighter where the light hits a fold
+                    for (int f = 0; f < 4; f++)
+                        Yd("Curtain", new Vector3(wcx + e * (ww / 2f - 0.035f - f * 0.055f), wcy, HZ1 + 0.009f + (f % 2) * 0.003f), new Vector3(0.06f, wh, 0.004f), curtain);
+                }
+                Yd("Window glass", new Vector3(wcx, wcy, HZ1 + 0.022f), new Vector3(ww, wh, 0.004f), darkGlass);
                 Yd("Window rail", new Vector3((winX0 + winX1) / 2f, FloorY + (winY0 + winY1) / 2f, HZ1 + 0.026f), new Vector3(winX1 - winX0, 0.035f, 0.006f), trim);
                 Yd("Window stile", new Vector3((winX0 + winX1) / 2f, FloorY + (winY0 + winY1) / 2f, HZ1 + 0.026f), new Vector3(0.03f, winY1 - winY0, 0.006f), trim);
                 foreach (float x in new[] { winX0 - 0.32f, winX1 + 0.32f })
@@ -1043,6 +1056,26 @@ namespace PanelGame
                 var gable = Tri("Garage gable", new Vector3(-3.3f, gy, z), new Vector3(3.3f, gy, z), new Vector3(0f, gRidge - 0.02f, z), sidingTri);
                 if (z > 0f) garageBackGable = gable;
             }
+
+            // v1.6: a reflection probe for the whole yard, so window glass, the van's paint and chrome reflect the sky,
+            // the house and the trees instead of a flat color
+            var pgo = new GameObject("Yard reflections");
+            pgo.transform.SetParent(yard, false);
+            pgo.transform.position = new Vector3(-8f, FloorY + 1.6f, -1.5f);
+            var probe = pgo.AddComponent<ReflectionProbe>();
+            probe.mode = UnityEngine.Rendering.ReflectionProbeMode.Realtime;
+            probe.refreshMode = UnityEngine.Rendering.ReflectionProbeRefreshMode.ViaScripting;
+            probe.timeSlicingMode = UnityEngine.Rendering.ReflectionProbeTimeSlicingMode.AllFacesAtOnce;
+            probe.size = new Vector3(26f, 10f, 22f);
+            probe.boxProjection = false;
+            probe.resolution = 128;
+            probe.hdr = true;
+            probe.nearClipPlane = 0.1f;
+            probe.farClipPlane = 60f;
+            probe.importance = 0;   // the garage's and the bonus room's own probes win inside them
+            probe.clearFlags = skyMat != null ? UnityEngine.Rendering.ReflectionProbeClearFlags.Skybox : UnityEngine.Rendering.ReflectionProbeClearFlags.SolidColor;
+            probe.backgroundColor = SkyColor;
+            probe.RenderProbe();
         }
 
         List<GameObject> GarageRoof(float gz1, float gEave, float gRidge, Color shingleColor, Material ridgeMat, Material fascia)
@@ -1062,61 +1095,8 @@ namespace PanelGame
 
         static Texture2D siding, shingles;
 
-        static Texture2D Siding
-        {
-            get
-            {
-                if (siding != null) return siding;
-                const int w = 64, h = 128, laps = 8, lapPx = h / laps;
-                siding = new Texture2D(w, h, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Repeat, name = "Siding" };
-                var px = new Color32[w * h];
-                for (int y = 0; y < h; y++)
-                {
-                    int inLap = y % lapPx;   // 0 is the bottom edge of a lap, in the shadow of the lap below it
-                    float v = inLap < 2 ? 0.55f : 0.84f + 0.16f * inLap / lapPx;
-                    for (int x = 0; x < w; x++)
-                    {
-                        float n = Mathf.PerlinNoise(x * 0.3f, y * 0.05f) * 0.04f;
-                        byte b = (byte)(255 * Mathf.Clamp01(v - n));
-                        px[y * w + x] = new Color32(b, b, b, 255);
-                    }
-                }
-                siding.SetPixels32(px);
-                siding.Apply(true);
-                return siding;
-            }
-        }
+        static Texture2D Siding => siding ??= DetailTextures.Siding();   // v1.6: higher-res detail (DetailTextures.cs)
 
-        static Texture2D Shingles
-        {
-            get
-            {
-                if (shingles != null) return shingles;
-                const int n = 128, rows = 6;
-                shingles = new Texture2D(n, n, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Repeat, name = "Shingles" };
-                var rnd = new System.Random(17);
-                var px = new Color32[n * n];
-                int rowPx = n / rows + 1;
-                var tint = new float[rows * 4];
-                for (int i = 0; i < tint.Length; i++) tint[i] = 0.82f + (float)rnd.NextDouble() * 0.18f;
-                for (int y = 0; y < n; y++)
-                {
-                    int row = Mathf.Min(rows - 1, y / rowPx), inRow = y - row * rowPx;
-                    int shift = row % 2 == 0 ? 0 : n / 8;
-                    for (int x = 0; x < n; x++)
-                    {
-                        int tab = ((x + shift) % n) / (n / 4);
-                        float v = tint[row * 4 + tab] * (0.9f + (float)rnd.NextDouble() * 0.1f);
-                        if (inRow < 2) v *= 0.5f;                                   // the shadow line under each course
-                        if (((x + shift) % (n / 4)) < 1 && inRow < rowPx * 0.7f) v *= 0.6f;   // the cutouts between tabs
-                        byte b = (byte)(255 * Mathf.Clamp01(v));
-                        px[y * n + x] = new Color32(b, b, b, 255);
-                    }
-                }
-                shingles.SetPixels32(px);
-                shingles.Apply(true);
-                return shingles;
-            }
-        }
+        static Texture2D Shingles => shingles ??= DetailTextures.Shingles();   // v1.6: higher-res detail (DetailTextures.cs)
     }
 }

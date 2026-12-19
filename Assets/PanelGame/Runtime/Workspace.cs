@@ -67,10 +67,17 @@ namespace PanelGame
 
         void BuildTable()
         {
-            var top = PanelArt.Mat(new Color(0.88f, 0.88f, 0.86f), 0f, 0.35f);
-            var steel = PanelArt.Mat(new Color(0.2f, 0.2f, 0.22f), 0.6f, 0.4f);
+            // v1.6: a scuffed plywood job table on a black steel frame, not a white slab
+            var top = Surfaces.Dress(PanelArt.Mat(new Color(0.74f, 0.58f, 0.4f), 0f, 0.25f), Surface.Plywood, 1.2f);
+            var edge = PanelArt.Mat(new Color(0.12f, 0.12f, 0.13f), 0.3f, 0.35f);
+            var steel = PanelArt.Mat(new Color(0.14f, 0.14f, 0.15f), 0.6f, 0.4f, true, 3f);
             var c = TableCenter;
             NoCollider(Box("Table top", c - new Vector3(0, 0.015f, 0), new Vector3(0.9f, 0.03f, 0.5f), top));
+            foreach (var dz in new[] { -0.252f, 0.252f })
+                NoCollider(Box("Table edge", c + new Vector3(0, -0.02f, dz), new Vector3(0.92f, 0.04f, 0.006f), edge));
+            foreach (var dx in new[] { -0.457f, 0.457f })
+                NoCollider(Box("Table edge", c + new Vector3(dx, -0.02f, 0), new Vector3(0.006f, 0.04f, 0.5f), edge));
+            NoCollider(Box("Table stretcher", new Vector3(c.x, FloorY + 0.18f, c.z), new Vector3(0.84f, 0.025f, 0.025f), steel));
             foreach (var dx in new[] { -0.42f, 0.42f })
             foreach (var dz in new[] { -0.22f, 0.22f })
             {

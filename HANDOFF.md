@@ -3,11 +3,12 @@
 A note for whoever picks this project up next (a new collaborator, or a new Claude project). Read this, then
 [README.md](README.md) for how to play and [CHANGELOG.md](CHANGELOG.md) for what each build added.
 
-Last updated with v1.5.1 (Dec 18, 2026).
+Last updated with v1.6 (Dec 19, 2026).
 
 ## Status
 
-- Latest build: **v1.5.1**: sprint reads Shift every frame (keys set + legacy Input + Input System), 4.2 m/s, sub-stepped collision.
+- Latest build: **v1.6**: photoreal pass. Runtime/PostFX.cs (OnRenderImage on the main camera: AO from depth, bloom chain, ACES, grade, vignette, grain, sharpen; F5 toggles, PlayerPrefs mes.postfx) + Resources/PostFX.shader; Resources/Sky.shader + Runtime/Sky.cs (SetupSky, SkyFor(level)); Runtime/Foliage.cs (leaf-card plants, Foliage.Plant); Runtime/DetailTextures.cs (siding, shingles, planks, tile, carpet, grass); Runtime/CarModel.cs (lofted car); PanelArt.Glass (Standard transparent mode); yard reflection probe in BuildYard; Editor/ProductName.cs forces Linear color space.
+- Previous build: **v1.5.1**: sprint reads Shift every frame (keys set + legacy Input + Input System), 4.2 m/s, sub-stepped collision.
 - Previous build: **v1.5**: Runtime/Rounded.cs (Rounded.Box mesh cache, Rounded.Soften(go, r) swaps a scaled cube for a real-size rounded mesh and sets localScale to 1; never soften the same object twice or scale it afterward). Used in Garage.G, Truck.Vb, Equipment.EB, House.F/OnWall, BoxWork.Cube, breakers.
 - Previous build: **v1.4**: printed text (Runtime/Decals.cs Print/LabelPlate/DangerLabel, Resources/LitText.shader with an unlit fallback), labels on panel, breakers (breakerPrint), HVAC, disconnects, meter, ATS, generator, subpanel, van lettering. Game renamed "Michaels Electrical Simulator" (GameVersion.GameName; Editor/ProductName.cs sets PlayerSettings.productName).
 - Previous build: **v1.3.1**: every tankless job requires GFCI (person's rule): gas 15 A GFCI, electric 2-pole GFCI.

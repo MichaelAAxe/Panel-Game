@@ -2,6 +2,19 @@
 
 Each tested build gets a version number. It shows in the game (bottom right while walking, and at the top of "How to play"), and the commit on GitHub starts with it.
 
+## v1.6: photoreal pass (Dec 19, 2026)
+
+Asked for by the person: much more realistic, "almost real life" assets and photorealism instead of a cartoony look. Built from a short look at the game in Unity on the person's PC, then in code.
+- Camera effects (new Runtime/PostFX.cs, Resources/PostFX.shader, no packages needed): ambient occlusion (contact shadows in corners, behind breakers, under the car and furniture), bloom on lamps and daylight, a filmic ACES tone curve with exposure, a gentle color grade (a little less saturation, slightly warm), vignette, fine film grain and a light sharpen. **F5** turns them on and off (saved).
+- Linear color space: an editor script switches the project to Linear (realistic light falloff and blending). Unity reimports once.
+- A real sky (Resources/Sky.shader, Runtime/Sky.cs): blue overhead, a hazy horizon matching the distance fog, the sun where the daylight comes from, slow high clouds. Reflection probes now reflect the sky, and a new yard probe makes glass, paint and chrome outside reflect the house, trees and sky.
+- Plants (new Runtime/Foliage.cs): shrubs, the hedge, the maple's crown and house plants are now hundreds of leaf-cluster cards with drawn leaves (veins, midribs, color variation) around a dark core, lit as soft clumps, with real cut-out shadows. No more green balls.
+- Sharper textures (new Runtime/DetailTextures.cs), 2 to 4 times the resolution: vinyl siding with embossed grain and lap shadows, architectural shingles with granules and tab shadows, oak strip flooring with growth rings and knots, porcelain tile with veining and recessed grout, loop-pile carpet, and a colored lawn with individual blades, dry blades and clover (was green carpet).
+- Outside windows: clear glass that reflects the sky, with a dim room and gathered curtains behind it (were flat black).
+- The owner's car (new Runtime/CarModel.cs): a curved lofted body with a sloped hood and rounded nose and tail, a cabin with raked windshield and painted roof and pillars, tires with shoulders and sidewalls, five-spoke alloy rims with center caps and brake rotors, wheel wells, mirrors, door seams and handles, wrap-around lamps, grille, wipers. Clear-coat metallic paint.
+- Garage: the job table is a scuffed plywood top on a black steel frame (was a white slab); faded tote lids; cardboard boxes have a cardboard texture.
+- Not yet seen in Unity. If anything looks wrong (too dark or bright, a dark band at the screen edge), press F5 to compare, and tell me.
+
 ## v1.5.1: real sprint (Dec 18, 2026)
 
 Reported by the person: holding Shift only gave a fast step every 2 or 3 seconds.

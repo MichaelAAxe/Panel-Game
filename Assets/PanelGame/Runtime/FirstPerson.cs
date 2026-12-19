@@ -204,6 +204,7 @@ namespace PanelGame
                 case KeyCode.E: if (!WindowOpen) HandleSceneClick(0); break;
                 case KeyCode.Q: if (!WindowOpen) HandleSceneClick(1); break;
                 case KeyCode.V: ToggleWalk(); break;
+                case KeyCode.F5: PostFX.Toggle(); Say(PostFX.Enabled ? "Camera effects on (ambient occlusion, bloom, film look). F5 turns them off." : "Camera effects off. F5 turns them back on."); break;
                 case KeyCode.B: PopPouch(); break;
                 case KeyCode.C: careerOpen = !careerOpen; break;
                 case KeyCode.I: if (!WindowOpen) CallInspector(); break;
@@ -311,7 +312,7 @@ namespace PanelGame
             string belt = string.Join("  ", tools.Select((p, i) => $"{i + 1} {p.Label}"));
             GUI.Label(new Rect(12, 900 - 58, vw - 24, 22), "Belt: " + belt, small);
             GUI.Label(new Rect(12, 900 - 34, vw - 24, 22),
-                "WASD move  Shift sprint  Mouse look  LMB/E use  RMB/Q put back  Tab menus  " + (Site != null ? "R bit/depth gauge  " : "") + (NearBox ? "V UP CLOSE AT THE BOX" : "V inspect view") + "  M meter volts/ohms  I inspector  T truck  B Buzz  C career  " + (CanFinish ? "F FINISH JOB" : "F finish job"), small);
+                "WASD move  Shift sprint  Mouse look  LMB/E use  RMB/Q put back  Tab menus  " + (Site != null ? "R bit/depth gauge  " : "") + (NearBox ? "V UP CLOSE AT THE BOX" : "V inspect view") + "  M meter volts/ohms  I inspector  T truck  B Buzz  C career  " + (CanFinish ? "F FINISH JOB" : "F finish job") + "  F5 camera effects", small);
             var ver = new GUIStyle(small) { alignment = TextAnchor.LowerRight };
             ver.normal.textColor = new Color(1f, 1f, 1f, 0.45f);
             GUI.Label(new Rect(vw - 612, 900 - 20, 600, 18), GameVersion.GameName + "   " + GameVersion.Title, ver);

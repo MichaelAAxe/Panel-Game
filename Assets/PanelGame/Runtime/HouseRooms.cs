@@ -177,13 +177,12 @@ namespace PanelGame
         void Plant(Room r, float x, float z, float h = 1.1f)
         {
             HC(r, "Pot", new Vector3(x, FloorY + 0.17f, z), 0.32f, 0.34f, HMat("terracotta", new Color(0.66f, 0.36f, 0.24f), 0f, 0.3f));
-            var leaves = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            leaves.name = "Leaves"; leaves.layer = r.Layer;
-            leaves.transform.SetParent(r.T, false);
-            leaves.transform.position = new Vector3(x, FloorY + 0.34f + h / 2f, z);
-            leaves.transform.localScale = new Vector3(0.6f, h, 0.6f);
-            leaves.GetComponent<Renderer>().sharedMaterial = HMat("leaves", new Color(0.2f, 0.42f, 0.18f), 0f, 0.35f, PanelArt.Noise, 4f);
-            NoCollider(leaves);
+            // v1.6: a leafy house plant (Foliage.cs) on a few stems, instead of a green ball
+            var stem = HMat("plant stem", new Color(0.3f, 0.26f, 0.16f), 0f, 0.2f);
+            HC(r, "Soil", new Vector3(x, FloorY + 0.335f, z), 0.29f, 0.01f, HMat("potting soil", new Color(0.16f, 0.11f, 0.08f), 0f, 0.05f, PanelArt.Noise, 2f));
+            var plant = Foliage.Plant(r.T, "Leaves", Vector3.zero, new Vector3(0.62f, h * 0.8f, 0.62f), LeafKind.Houseplant, (int)(x * 37 + z * 91), layer: r.Layer);
+            plant.transform.position = new Vector3(x, FloorY + 0.34f + h * 0.55f, z);
+            HC(r, "Stem", new Vector3(x, FloorY + 0.34f + h * 0.2f, z), 0.025f, h * 0.4f, stem);
         }
 
         void Picture(Room r, Side s, float along, float y, float w, float h, Color art)
