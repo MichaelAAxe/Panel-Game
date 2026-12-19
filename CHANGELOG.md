@@ -2,6 +2,10 @@
 
 Each tested build gets a version number. It shows in the game (bottom right while walking, and at the top of "How to play"), and the commit on GitHub starts with it.
 
+## v1.11.1: the old car is back (Dec 19, 2026)
+
+Asked for by the person: the car in the garage still looked wrong after the v1.8 fix, so it's back to the simple sedan from v1.5 (box body, cabin, roof, dark windshield, rear glass and side windows, round tires and rims, lights, bumpers, plates). The curved v1.6 car (Runtime/CarModel.cs) is still in the code but no longer used.
+
 ## v1.11: ceiling fan swaps (Dec 19, 2026)
 
 The last of the four new jobs the person asked for.

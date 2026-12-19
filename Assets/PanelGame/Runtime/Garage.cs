@@ -280,25 +280,43 @@ namespace PanelGame
 
         void BuildCar()
         {
-            // the owner's sedan, parked nose toward the right wall, simple shapes in dark blue metallic
-            var paint = PanelArt.Mat(new Color(0.1f, 0.2f, 0.4f), 0.55f, 0.88f);   // metallic paint under clear coat (lighter in v1.8.1, so the glass reads)
-            var glass = PanelArt.Glass(new Color(0.05f, 0.07f, 0.08f), 0.5f, 0.98f);   // tinted see-through glass: the seats show behind it
+            // the owner's sedan, parked nose toward the right wall, simple shapes in dark blue metallic (v1.12: back to the v1.5 car,
+            // per the person; the lofted CarModel.cs from v1.6 is no longer used)
+            var paint = PanelArt.Mat(new Color(0.08f, 0.14f, 0.28f), 0.7f, 0.75f);
+            var glass = PanelArt.Mat(new Color(0.05f, 0.06f, 0.07f), 0.3f, 0.9f);
             var tire = PanelArt.Mat(new Color(0.05f, 0.05f, 0.05f), 0f, 0.25f);
-            var rim = PanelArt.Mat(new Color(0.72f, 0.73f, 0.75f), 0.95f, 0.7f);
+            var rim = PanelArt.Mat(new Color(0.7f, 0.7f, 0.72f), 0.9f, 0.6f);
             var light = PanelArt.Mat(new Color(0.95f, 0.95f, 0.9f), 0f, 0.9f);
             var tail = PanelArt.Mat(new Color(0.6f, 0.05f, 0.05f), 0f, 0.8f);
             const float cx = -0.6f, cz = -3.05f, len = 4.5f, wid = 1.8f;
-            // v1.6: real curved body, cabin, tires and alloy rims (CarModel.cs)
-            var black = PanelArt.Mat(new Color(0.03f, 0.03f, 0.035f), 0f, 0.35f);
-            var chrome = PanelArt.Mat(new Color(0.85f, 0.86f, 0.88f), 1f, 0.92f);
-            Surfaces.Dress(tire, Surface.Felt, 0f, 0.6f);
-            CarModel.Build(garage, new Vector3(cx, FloorY, cz), len, wid, paint, glass, tire, rim, black, chrome, light, tail);
+            float y0 = FloorY + 0.2f;
+            G("Body", new Vector3(cx, y0 + 0.33f, cz), new Vector3(len, 0.5f, wid), paint, false, 0.12f);
+            G("Hood", new Vector3(cx + 1.45f, y0 + 0.6f, cz), new Vector3(1.4f, 0.08f, wid - 0.06f), paint, false, 0.035f).transform.localRotation = Quaternion.Euler(0, 0, -4f);
+            G("Trunk", new Vector3(cx - 1.75f, y0 + 0.6f, cz), new Vector3(0.95f, 0.08f, wid - 0.06f), paint, false, 0.035f);
+            G("Cabin", new Vector3(cx - 0.25f, y0 + 0.86f, cz), new Vector3(2.1f, 0.46f, wid - 0.16f), paint, false, 0.14f);
+            G("Roof", new Vector3(cx - 0.3f, y0 + 1.1f, cz), new Vector3(1.6f, 0.04f, wid - 0.22f), paint, false, 0.015f);
+            G("Windshield", new Vector3(cx + 0.82f, y0 + 0.86f, cz), new Vector3(0.05f, 0.42f, wid - 0.24f), glass).transform.localRotation = Quaternion.Euler(0, 0, 32f);
+            G("Rear glass", new Vector3(cx - 1.32f, y0 + 0.86f, cz), new Vector3(0.05f, 0.42f, wid - 0.24f), glass).transform.localRotation = Quaternion.Euler(0, 0, -30f);
+            foreach (float s in new[] { -1f, 1f })
+            {
+                G("Side windows", new Vector3(cx - 0.25f, y0 + 0.88f, cz + s * (wid / 2f - 0.075f)), new Vector3(1.9f, 0.32f, 0.02f), glass, false, 0.008f);
+                G("Headlight", new Vector3(cx + len / 2f + 0.005f, y0 + 0.45f, cz + s * 0.6f), new Vector3(0.02f, 0.1f, 0.35f), light, false, 0.008f);
+                G("Tail light", new Vector3(cx - len / 2f - 0.005f, y0 + 0.45f, cz + s * 0.6f), new Vector3(0.02f, 0.1f, 0.4f), tail, false, 0.008f);
+                foreach (float wx in new[] { -1.45f, 1.4f })
+                {
+                    Cyl("Tire", new Vector3(cx + wx, FloorY + 0.33f, cz + s * (wid / 2f - 0.12f)), 0.66f, 0.23f, tire, new Vector3(90, 0, 0));
+                    Cyl("Rim", new Vector3(cx + wx, FloorY + 0.33f, cz + s * (wid / 2f - 0.005f)), 0.42f, 0.02f, rim, new Vector3(90, 0, 0));
+                }
+            }
+            G("Grille", new Vector3(cx + len / 2f + 0.004f, y0 + 0.28f, cz), new Vector3(0.02f, 0.15f, 0.8f), glass, false, 0.008f);
+            G("Bumper", new Vector3(cx + len / 2f - 0.02f, y0 + 0.12f, cz), new Vector3(0.1f, 0.12f, wid), PanelArt.Mat(new Color(0.07f, 0.07f, 0.08f), 0f, 0.4f), false, 0.05f);
+            G("Rear bumper", new Vector3(cx - len / 2f + 0.02f, y0 + 0.12f, cz), new Vector3(0.1f, 0.12f, wid), PanelArt.Mat(new Color(0.07f, 0.07f, 0.08f), 0f, 0.4f), false, 0.05f);
             // license plates front and back (made-up state)
             foreach (float e in new[] { -1f, 1f })
             {
                 var plate = new GameObject("License plate").transform;
                 plate.SetParent(root, false);
-                plate.position = new Vector3(cx + e * (len / 2f + 0.03f), FloorY + (e < 0 ? 0.56f : 0.44f), cz);
+                plate.position = new Vector3(cx + e * (len / 2f + 0.035f), y0 + (e < 0 ? 0.3f : 0.14f), cz);
                 plate.rotation = Quaternion.Euler(0, e < 0 ? 90f : -90f, 0);
                 LabelPlate(plate, Vector3.zero, new Vector2(0.3f, 0.15f), new Color(0.95f, 0.95f, 0.92f), new Color(0.1f, 0.15f, 0.45f), "OLD COLONY", "MSE 2026", "");
             }
