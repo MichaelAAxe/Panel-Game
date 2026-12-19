@@ -2,6 +2,18 @@
 
 Each tested build gets a version number. It shows in the game (bottom right while walking, and at the top of "How to play"), and the commit on GitHub starts with it.
 
+## v1.4: detailed assets, logos and labels; renamed Michaels Electrical Simulator (Dec 18, 2026)
+
+Asked for by the person: remodel the assets with logos, writing and labels, more detail, closer to real life, and rename the game from "Panel Game" to "Michaels Electrical Simulator".
+- Printed text: a new system prints real text on things (Runtime/Decals.cs with Resources/LitText.shader). The ink takes light and shadow like paint, so labels go dark in a dark attic instead of glowing. Displays (the tankless heater's temperature) glow.
+- Main panel: SPARKZ brand under the main, "200 MAIN" on the main's label, ON/OFF by its handle, a load center rating label (200 A, 120/240 V, 30 spaces, service equipment, 22,000 A rating) and a DANGER sticker on the back of the can. Every breaker has its rating printed on its face and its type under it (AFCI, GFCI, DF, 2-POLE, or ARCWELL for the other brand).
+- HVAC: the condenser has a COOLRIDGE badge (tons, SEER2), a full nameplate (model, serial, volts, RLA/LRA, fan FLA, MCA, MAX FUSE, R-454B charge) and a WARNING sticker; air handlers get a badge, nameplate, warning sticker and a printed filter (20 x 25 x 1, MERV 8, air flow arrow). Disconnects get rating labels (amps, fused or not, fuse class, NEMA 3R) and ON/OFF; Ampguard fuses are printed with their size.
+- Water heaters: the garage tank says HEARTHLINE 50 GAL with a yellow Energy Guide label and an element rating label; the FLOWMARK tankless units have a badge, a rating line, a side rating label (GFCI required) and a glowing 120 F display.
+- Device and service work: disconnect covers have rating labels and DANGER stickers; fuses inside are printed; the transfer switch cover has an IRONSIDE label and a two-sources DANGER sticker; the generator has an IRONSIDE badge with its kW; the doorbell transformer has a Class 2 rating label; GFCIs say TEST and RESET; the utility meter has a face with its LCD reading, kWh, UTILITY PROPERTY and its ratings; the meter socket and service disconnect are labeled; the subpanel cover has its brand (SPARKZ or the old ARCWELL) and a circuit directory card that fills in when you do it.
+- Your van has your shop's lettering on both sides: MICHAEL'S ELECTRICAL, services, a made-up 555 phone number. The owner's car has license plates.
+- Renamed: "Michaels Electrical Simulator" shows bottom right and in How to play, and the Unity project's product name (window title) is set to it by an editor script. The repository and code namespace keep "PanelGame" so nothing breaks.
+- Not yet seen in Unity: every label is placed blind; tell us any that float, clip or read backwards.
+
 ## v1.3.1: GFCI on every tankless (Dec 18, 2026)
 
 The person's rule: tankless water heaters get GFCI protection wherever they are.

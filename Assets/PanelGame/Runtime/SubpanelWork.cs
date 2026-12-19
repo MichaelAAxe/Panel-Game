@@ -155,7 +155,13 @@ namespace PanelGame
                 var cov = Cube("Panel cover", t, new Vector3(0, (g.Top + g.Bot) / 2f, -g.Deep - 0.002f), new Vector3(g.W * 2f + 0.03f, g.Top - g.Bot + 0.03f, 0.003f), d.Old ? bm.SteelDark : bm.Steel);
                 cov.AddComponent<BoxCollider>();
                 MakeClickable(cov, new BoxPart { What = "pcover" }, "The panel's cover (a screwdriver takes its four screws out)");
-                Cube("Directory", t, new Vector3(0.1f, (g.Top + g.Bot) / 2f, -g.Deep - 0.0045f), new Vector3(0.08f, 0.12f, 0.001f), bm.Label);
+                // the circuit directory card (filled out once you've done it) and the brand on the cover
+                var dir = new System.Collections.Generic.List<string> { "CIRCUIT DIRECTORY" };
+                int n = 1;
+                foreach (var c in b.Branches) dir.Add(b.DirectoryDone && !d.Old ? $"{n++}  {c.Label}" : d.Old ? $"{n++}  ????" : $"{n++}  ________");
+                LabelPlate(t, new Vector3(0.1f, (g.Top + g.Bot) / 2f, -g.Deep - 0.0045f), new Vector2(0.08f, 0.12f), d.Old ? new Color(0.85f, 0.8f, 0.65f) : new Color(0.97f, 0.97f, 0.95f), new Color(0.1f, 0.12f, 0.3f), dir.ToArray());
+                Print(t, d.Old ? "ARCWELL" : "SPARKZ", new Vector3(0, g.Top - 0.03f, -g.Deep - 0.0045f), 0.02f, d.Old ? new Color(0.25f, 0.25f, 0.25f) : new Color(0.85f, 0.22f, 0.1f), TextAnchor.MiddleCenter, 0.15f, FontStyle.BoldAndItalic);
+                Print(t, d.Old ? "LOAD CENTER" : $"{d.Def.Amps} A MAIN LUG LOAD CENTER  120/240 V", new Vector3(0, g.Top - 0.05f, -g.Deep - 0.0045f), 0.008f, new Color(0.15f, 0.15f, 0.15f), TextAnchor.MiddleCenter, 0.2f);
                 if (b.DirectoryDone) boxLabels.Add((new Vector3(0.1f, (g.Top + g.Bot) / 2f + 0.08f, -g.Deep - 0.01f), "Directory filled out"));
                 return;
             }

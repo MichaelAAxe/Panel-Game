@@ -264,6 +264,13 @@ namespace PanelGame
             foreach (float dx in new[] { -0.1f, 0.1f })
                 Cyl("Water line", new Vector3(p.x + dx, FloorY + 1.6f + 0.55f, p.z), 0.025f, 1.1f, copper);
             G("Elements cover", new Vector3(p.x + 0.15f, FloorY + 0.6f, p.z - 0.24f), new Vector3(0.1f, 0.12f, 0.02f), white);
+            // the tank's brand, its rating label and the yellow energy label
+            Print(root, "HEARTHLINE", new Vector3(p.x, FloorY + 1.35f, p.z - 0.2815f), 0.04f, new Color(0.1f, 0.2f, 0.45f), TextAnchor.MiddleCenter, 0.15f, FontStyle.BoldAndItalic);
+            Print(root, "50 GAL  ELECTRIC", new Vector3(p.x, FloorY + 1.3f, p.z - 0.2815f), 0.018f, new Color(0.3f, 0.3f, 0.32f), TextAnchor.MiddleCenter, 0.15f);
+            LabelPlate(root, new Vector3(p.x - 0.03f, FloorY + 1.05f, p.z - 0.281f), new Vector2(0.1f, 0.13f), new Color(0.98f, 0.85f, 0.15f), new Color(0.08f, 0.08f, 0.08f),
+                "ENERGY GUIDE", "Estimated yearly", "energy cost", "$582", "4,500 W  240 V", "UNIFORM ENERGY", "FACTOR 0.93");
+            LabelPlate(root, new Vector3(p.x + 0.15f, FloorY + 0.68f, p.z - 0.2515f), new Vector2(0.08f, 0.035f), new Color(0.95f, 0.95f, 0.92f), new Color(0.08f, 0.08f, 0.08f),
+                "4500 W  240 V  1 PH", "ELEMENTS: UPPER + LOWER", "NON-SIMULTANEOUS");
             // its own 240 V disconnect on the wall (on the disconnect job it's a junction box for now: BoxWork.cs draws it)
             if (job?.Box?.Place != PanelGame.Core.BoxPlace.Disconnect)
                 G("Disconnect", new Vector3(p.x + 0.45f, FloorY + 1.4f, 0.03f), new Vector3(0.12f, 0.18f, 0.06f), PanelArt.Mat(new Color(0.55f, 0.56f, 0.55f), 0.2f, 0.4f));
@@ -301,6 +308,15 @@ namespace PanelGame
             G("Grille", new Vector3(cx + len / 2f + 0.004f, y0 + 0.28f, cz), new Vector3(0.02f, 0.15f, 0.8f), glass);
             G("Bumper", new Vector3(cx + len / 2f - 0.02f, y0 + 0.12f, cz), new Vector3(0.1f, 0.12f, wid), PanelArt.Mat(new Color(0.07f, 0.07f, 0.08f), 0f, 0.4f));
             G("Rear bumper", new Vector3(cx - len / 2f + 0.02f, y0 + 0.12f, cz), new Vector3(0.1f, 0.12f, wid), PanelArt.Mat(new Color(0.07f, 0.07f, 0.08f), 0f, 0.4f));
+            // license plates front and back (made-up state)
+            foreach (float e in new[] { -1f, 1f })
+            {
+                var plate = new GameObject("License plate").transform;
+                plate.SetParent(root, false);
+                plate.position = new Vector3(cx + e * (len / 2f + 0.035f), y0 + (e < 0 ? 0.3f : 0.14f), cz);
+                plate.rotation = Quaternion.Euler(0, e < 0 ? 90f : -90f, 0);
+                LabelPlate(plate, Vector3.zero, new Vector2(0.3f, 0.15f), new Color(0.95f, 0.95f, 0.92f), new Color(0.1f, 0.15f, 0.45f), "OLD COLONY", "MSE 2026", "");
+            }
         }
 
         /// <summary>Keeps the camera inside the garage and out of the car.</summary>

@@ -109,7 +109,9 @@ namespace PanelGame
             {
                 var sd = new Vector3(0.0f, -0.62f, -0.06f);
                 Cube("Service disconnect", t, sd, new Vector3(0.22f, 0.3f, 0.11f), bm.WpGray);
-                Cube("Service disconnect label", t, sd + new Vector3(0, 0.08f, -0.056f), new Vector3(0.1f, 0.04f, 0.002f), bm.Label);
+                LabelPlate(t, sd + new Vector3(0, 0.08f, -0.0558f), new Vector2(0.12f, 0.05f), new Color(0.95f, 0.95f, 0.92f), new Color(0.06f, 0.06f, 0.06f),
+                    "SERVICE DISCONNECT", "SPARKZ  200 A  120/240 V", "SUITABLE FOR USE AS SERVICE EQUIPMENT");
+                DangerLabel(t, sd + new Vector3(0, -0.06f, -0.0558f), 0.09f);
                 boxLabels.Add((sd + new Vector3(0, 0.2f, -0.06f), "SERVICE DISCONNECT"));
                 StaticBoxTube("SEU to the service disconnect", new[] { new Vector3(-0.03f, bot - 0.01f, -0.03f), new Vector3(-0.03f, sd.y + 0.15f, -0.03f) }, seuR, bm.InsBlack);
             }
@@ -192,6 +194,17 @@ namespace PanelGame
             Rod("Meter base", t, at - axis * 0.035f, axis, 0.17f, 0.02f, bm.Steel);
             Rod("Meter glass", t, at, axis, 0.15f, 0.1f, bm.Bubble);
             Rod("Meter dial", t, at - axis * 0.01f, axis, 0.11f, 0.06f, bm.Label);
+            if (b.MeterIn)
+            {
+                // the face plate behind the glass: the utility's name, the LCD reading and the meter's ratings
+                var ink = new Color(0.06f, 0.06f, 0.06f);
+                var f = at + new Vector3(0, 0, -0.0215f);
+                NoCollider(Box("LCD", f + new Vector3(0, 0.012f, 0.0004f), new Vector3(0.05f, 0.016f, 0.0008f), PanelArt.Mat(new Color(0.55f, 0.6f, 0.5f), 0f, 0.7f), t));
+                Print(t, "048213", f + new Vector3(0, 0.012f, -0.0004f), 0.012f, new Color(0.08f, 0.1f, 0.08f), TextAnchor.MiddleCenter, 0.046f);
+                Print(t, "kWh", f + new Vector3(0.033f, 0.006f, 0), 0.006f, ink);
+                Print(t, "UTILITY PROPERTY", f + new Vector3(0, 0.035f, 0), 0.006f, new Color(0.6f, 0.1f, 0.08f), TextAnchor.MiddleCenter, 0.07f, FontStyle.Bold);
+                Print(t, "CL200  240 V  3W  FORM 2S\nKh 7.2  TA 30", f + new Vector3(0, -0.018f, 0), 0.0055f, ink, TextAnchor.MiddleCenter, 0.08f);
+            }
             var go = new GameObject("Click meter");
             go.transform.SetParent(t, false);
             go.transform.localPosition = at;
@@ -215,6 +228,8 @@ namespace PanelGame
                 Cube("Cover", t, new Vector3(-(g.W + hole) / 2f, g.BladeY, front.z), new Vector3(g.W - hole, hole * 2f, 0.002f), d.Old ? bm.SteelDark : bm.WpGray);
                 Cube("Cover", t, new Vector3((g.W + hole) / 2f, g.BladeY, front.z), new Vector3(g.W - hole, hole * 2f, 0.002f), d.Old ? bm.SteelDark : bm.WpGray);
                 Cube("Sealing latch", t, new Vector3(0, g.Bot + 0.03f, front.z - 0.004f), new Vector3(0.02f, 0.03f, 0.006f), bm.Steel);
+                Print(t, d.Old ? "ARCWELL  100 A" : "SPARKZ  200 A  RINGLESS", new Vector3(0, g.Top - 0.03f, front.z - 0.0013f), 0.012f, new Color(0.12f, 0.12f, 0.12f), TextAnchor.MiddleCenter, g.W * 1.7f, FontStyle.Bold);
+                Print(t, "METER SOCKET  NEMA 3R", new Vector3(0, g.Top - 0.046f, front.z - 0.0013f), 0.008f, new Color(0.12f, 0.12f, 0.12f), TextAnchor.MiddleCenter, g.W * 1.7f);
                 Hit(t, new Vector3(0, g.Bot + 0.05f, front.z - 0.004f), new Vector3(g.W * 2f, 0.07f, 0.01f), new BoxPart { What = "scover" }, "Meter socket cover (empty hand: lift the latch and take it off)");
                 Hit(t, new Vector3(0, g.Top - 0.04f, front.z - 0.004f), new Vector3(g.W * 2f, 0.07f, 0.01f), new BoxPart { What = "scover" }, "Meter socket cover (empty hand: lift the latch and take it off)");
                 return;

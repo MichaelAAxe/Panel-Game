@@ -64,6 +64,7 @@ namespace PanelGame
         readonly Dictionary<Conductor, Mesh> wireMeshes = new Dictionary<Conductor, Mesh>();
         readonly Dictionary<Conductor, Material> wireMats = new Dictionary<Conductor, Material>();
         readonly List<(Vector3 pos, string text)> worldLabels = new List<(Vector3, string)>();
+        readonly Dictionary<BreakerSlot, (TextMesh amps, TextMesh kind)> breakerPrint = new Dictionary<BreakerSlot, (TextMesh, TextMesh)>();
 
         // ---- layout (meters; the panel faces the camera along -z) ----
         static readonly Vector3 CableExit = new Vector3(0.155f, 0.372f, -0.03f); // where the conductors leave the stripped jacket
@@ -163,7 +164,7 @@ namespace PanelGame
             truckOpen = false; restockFree = false; cart.Clear();
             if (root != null) Destroy(root.gameObject);
             terminalRenderers.Clear(); torqueMarks.Clear(); terminalPos.Clear(); wireEntry.Clear(); screwColor.Clear();
-            breakerGroups.Clear(); breakerClicks.Clear(); breakerHandles.Clear(); breakerButtons.Clear(); leverClicks.Clear();
+            breakerGroups.Clear(); breakerPrint.Clear(); breakerClicks.Clear(); breakerHandles.Clear(); breakerButtons.Clear(); leverClicks.Clear();
             twoPoleHandles.Clear(); twoPoleClicks.Clear(); tapeMeshes.Clear(); jacketFor = null;
             ends.Clear(); wireMeshes.Clear(); wireMats.Clear(); worldLabels.Clear();
             job = Levels.Scrambled(edition, jobSeed, null, jobAvoid);   // a different work order and panel each time
@@ -436,6 +437,19 @@ namespace PanelGame
             NoCollider(Box("Main handle slot", new Vector3(-0.015f, MainHandleY, -0.0505f), new Vector3(0.042f, 0.032f, 0.001f), M.SlotDark));
             NoCollider(Box("Main label", new Vector3(0.035f, 0.282f, -0.0475f), new Vector3(0.03f, 0.03f, 0.002f), M.White));
             worldLabels.Add((new Vector3(0.035f, 0.282f, -0.05f), "200A"));
+            // v1.4 printing: the main's rating and brand, ON/OFF by its handle, the load center's rating label and the
+            // hazard sticker on the back of the can (all made-up brand text)
+            var ink = new Color(0.06f, 0.06f, 0.06f);
+            Print(root, "200", new Vector3(0.035f, 0.287f, -0.0487f), 0.011f, ink, TextAnchor.MiddleCenter, 0.026f, FontStyle.Bold);
+            Print(root, "MAIN", new Vector3(0.035f, 0.275f, -0.0487f), 0.006f, ink, TextAnchor.MiddleCenter, 0.026f);
+            Print(root, "ON", new Vector3(-0.015f, 0.3015f, -0.0505f), 0.0055f, new Color(0.9f, 0.9f, 0.88f), TextAnchor.MiddleCenter, 0.03f, FontStyle.Bold);
+            Print(root, "OFF", new Vector3(-0.015f, 0.2625f, -0.0505f), 0.0055f, new Color(0.9f, 0.9f, 0.88f), TextAnchor.MiddleCenter, 0.03f, FontStyle.Bold);
+            Print(root, "SPARKZ", new Vector3(0.0f, 0.2495f, -0.0475f), 0.0075f, new Color(0.85f, 0.22f, 0.1f), TextAnchor.MiddleCenter, 0.06f, FontStyle.BoldAndItalic);
+            var rating = LabelPlate(root, new Vector3(-0.03f, -0.3f, 0.0462f), new Vector2(0.13f, 0.075f), new Color(0.97f, 0.97f, 0.95f), ink,
+                "SPARKZ  LOAD CENTER", "200 A MAIN BREAKER  120/240 V AC", "1 PHASE  3 WIRE  30 SPACES  60 CIRCUITS",
+                "Suitable for use as service equipment", "Use Cu or Al wire, 60/75 C. Torque per breaker label.", "Short-circuit rating 22,000 A rms sym.");
+            Print(rating, "SPARKZ", new Vector3(0, 0.0375f + 0.008f, -0.0006f), 0.012f, new Color(0.85f, 0.22f, 0.1f), TextAnchor.MiddleCenter, 0.1f, FontStyle.BoldAndItalic);
+            DangerLabel(root, new Vector3(0.093f, -0.36f, 0.0462f), 0.062f);
 
             // black insulated interior: side rails, bus plate with alternating stab housings
             float busTop = SlotTop + SlotStep * 0.6f, busLen = SlotStep * (Levels.SlotCount / 2 + 0.4f);
@@ -542,6 +556,10 @@ namespace PanelGame
             }
             // wire window under the load screw
             NoCollider(Box("Wire window", new Vector3(left ? -0.0985f : 0.0985f, y, -0.026f), new Vector3(0.002f, h * 0.45f, 0.012f), M.SlotDark, g.transform));
+            // printed rating on the face between the handle and the bus side, and its type under it (set in RefreshVisuals)
+            var amps = Print(g.transform, "", new Vector3(faceX + (left ? 0.0165f : -0.0165f), y + 0.004f, -0.0386f), 0.008f, new Color(0.05f, 0.05f, 0.05f), TextAnchor.MiddleCenter, 0.012f, FontStyle.Bold);
+            var kind = Print(g.transform, "", new Vector3(faceX + (left ? 0.0165f : -0.0165f), y - 0.0055f, -0.0386f), 0.0042f, new Color(0.05f, 0.05f, 0.05f), TextAnchor.MiddleCenter, 0.013f);
+            breakerPrint[slot] = (amps, kind);
             var btn = Box("Test button", new Vector3(sx + (left ? -0.024f : 0.024f), y, -0.033f), new Vector3(0.008f, h * 0.45f, 0.006f), M.AfciButton, g.transform);
             NoCollider(btn);
             breakerButtons[slot] = btn;
@@ -1109,6 +1127,13 @@ namespace PanelGame
                     ? $"Space {slot.Index}: {slot.Breaker.Name}, existing circuit \"{slot.ExistingLabel}\""
                     : $"Space {slot.Index}: {slot.Breaker.Name} (your new breaker). Click with the hand to remove it.";
                 breakerButtons[slot].SetActive(slot.Breaker.Protection != Protection.Standard);
+                if (breakerPrint.TryGetValue(slot, out var pr))
+                {
+                    var bd = slot.Breaker;
+                    pr.amps.text = bd.Amps.ToString();
+                    pr.kind.text = bd.BrandFamily != Catalog.PanelBrand ? "ARCWELL" : bd.Protection switch
+                    { Protection.AFCI => "AFCI", Protection.GFCI => "GFCI", Protection.DualFunction => "DF", _ => bd.TwoPole ? "2-POLE" : "SPARKZ" };
+                }
             }
             RefreshLevers();
             foreach (var kv in terminalRenderers)
@@ -1787,9 +1812,9 @@ namespace PanelGame
             GUILayout.EndScrollView();
 
             GUILayout.FlexibleSpace();
-            if (job.IsRoughJob) { GUILayout.Label($"<b>How to play</b>   ({GameVersion.Title})\n" + RoughHowTo, small); GUILayout.EndArea(); return; }
-            if (job.Box != null && (job.IsDeviceJob || !job.Box.PlateOn)) { GUILayout.Label($"<b>How to play</b>   ({GameVersion.Title})\n" + BoxHowTo, small); GUILayout.EndArea(); return; }
-            GUILayout.Label($"<b>How to play</b>   ({GameVersion.Title})\n" +
+            if (job.IsRoughJob) { GUILayout.Label($"<b>{GameVersion.GameName}: how to play</b>   ({GameVersion.Title})\n" + RoughHowTo, small); GUILayout.EndArea(); return; }
+            if (job.Box != null && (job.IsDeviceJob || !job.Box.PlateOn)) { GUILayout.Label($"<b>{GameVersion.GameName}: how to play</b>   ({GameVersion.Title})\n" + BoxHowTo, small); GUILayout.EndArea(); return; }
+            GUILayout.Label($"<b>{GameVersion.GameName}: how to play</b>   ({GameVersion.Title})\n" +
                 "The panel starts live. You can work hot, but slips and live terminals zap you (energy and pay). Click the main breaker's lever to turn it off, and back on when you're done. Click your breaker's lever to turn it on; a tripped lever resets by clicking it to OFF, then ON.\n" +
                 "Your van is in the driveway, out the open garage door. Click it (or press T beside it) to put this job's materials on the table, buy stock at the supply house, and upgrade the van. Each job's breaker, cable and connector come off the truck when you finish.\n" +
                 "Your tools are on your belt. Click something to pick it up; right-click puts it back.\n" +

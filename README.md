@@ -1,4 +1,6 @@
-# Panel wiring game: prototype (v0.5)
+# Michaels Electrical Simulator
+
+(Formerly "Panel Game". The repository and the code namespace keep the old name, PanelGame, so nothing breaks.)
 
 An electrician game built on the US NEC and real US materials. Add new circuits to a lived-in house's 200 A panel and pass the inspector, swap receptacles, GFCIs and switches out in the house, rough in a new addition's open walls (bore studs, nail up boxes, pull and staple Romex), or take service calls where something in the house is really wrong and track it down with your meter. Electricity is simulated for real: current goes out on the hot and comes back on the neutral (or, when something's wrong, the ground), so every meter reading is the real one.
 

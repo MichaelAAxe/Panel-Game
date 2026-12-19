@@ -301,7 +301,7 @@ namespace PanelGame
                 "WASD move  Shift run  Mouse look  LMB/E use  RMB/Q put back  Tab menus  " + (Site != null ? "R bit/depth gauge  " : "") + (NearBox ? "V UP CLOSE AT THE BOX" : "V inspect view") + "  M meter volts/ohms  I inspector  T truck  B Buzz  C career  " + (CanFinish ? "F FINISH JOB" : "F finish job"), small);
             var ver = new GUIStyle(small) { alignment = TextAnchor.LowerRight };
             ver.normal.textColor = new Color(1f, 1f, 1f, 0.45f);
-            GUI.Label(new Rect(vw - 312, 900 - 20, 300, 18), GameVersion.Title, ver);
+            GUI.Label(new Rect(vw - 612, 900 - 20, 600, 18), GameVersion.GameName + "   " + GameVersion.Title, ver);
         }
     }
 }

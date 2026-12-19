@@ -3,11 +3,12 @@
 A note for whoever picks this project up next (a new collaborator, or a new Claude project). Read this, then
 [README.md](README.md) for how to play and [CHANGELOG.md](CHANGELOG.md) for what each build added.
 
-Last updated with v1.3.1 (Dec 18, 2026).
+Last updated with v1.4 (Dec 18, 2026).
 
 ## Status
 
-- Latest build: **v1.3.1**: every tankless job requires GFCI (person's rule): gas 15 A GFCI, electric 2-pole GFCI.
+- Latest build: **v1.4**: printed text (Runtime/Decals.cs Print/LabelPlate/DangerLabel, Resources/LitText.shader with an unlit fallback), labels on panel, breakers (breakerPrint), HVAC, disconnects, meter, ATS, generator, subpanel, van lettering. Game renamed "Michaels Electrical Simulator" (GameVersion.GameName; Editor/ProductName.cs sets PlayerSettings.productName).
+- Previous build: **v1.3.1**: every tankless job requires GFCI (person's rule): gas 15 A GFCI, electric 2-pole GFCI.
 - Previous build: **v1.3**: HVAC feeds and lighting. CircuitKind.AirHandler, Job.Nameplate/Location/AcFused/AcDiscAmps/AcFuses, Scenario.AirHandler, 7 condenser sizes, rule ac-fuses, nm8-2 and 2-pole GFCI 20/25/35/45/60. Runtime/Equipment.cs builds the condenser outside (fusible disconnect door and fuse clips), the air handler in the attic/crawl/utility room, tankless in the garage or utility room; Runtime/Lighting.cs gives the nearest lamps, the flashlight and the attic/crawl lights soft shadows.
 - Previous build: **v1.2**: tankless water heaters. Levels.Scenario.GasTankless (dedicated 15 A GFCI receptacle, ApplianceMaxBreaker 15) and ElectricTankless (Kind WaterHeater, ContinuousLoad false, 50/60 A on 6 AWG); Simulator.Energize240 only applies the 80% steady-load rule when ContinuousLoad or not a water heater. Runtime: BuildGasTankless, BuildTanklessUnit.
 - Previous build: **v1.1**: panel swaps. DeviceKind.LoadCenter (lc100, lc125, lcold NotSold; terminals L1 L2 NL NB GB B1..Bn; BoxDevice.Brk, Bonded), BoxPlace.Subpanel (Site "sub"), CableRole.Branch (BoxCable.Label, Loads, Aluminum), Core/Subpanel.cs (Sub: feeders/SER stock, ampacity, breaker spaces, PullFeeder, OldSubpanel setup), StockKind.Feeder, rules sub-feeder, sub-isolated, sub-breakers, Grid.SubNode. Runtime/SubpanelWork.cs: right-wall site, breakers in the bucket, bonding screw, directory and feeder buttons.

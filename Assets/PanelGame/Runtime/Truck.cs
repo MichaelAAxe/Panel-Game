@@ -591,6 +591,15 @@ namespace PanelGame
                 float wz = zc + s * (wid / 2f - 0.02f);
                 Vb("Side", new Vector3(cargoMid, (bodyY0 + roofY) / 2f, wz), new Vector3(cargoLen, roofY - bodyY0, 0.04f), paint);
                 Vb("Side lining", new Vector3(cargoMid, (VanFloorY + roofY) / 2f, wz - s * 0.025f), new Vector3(cargoLen - 0.04f, roofY - VanFloorY - 0.05f, 0.01f), lining);
+                // your shop's lettering on both sides of the cargo box, ahead of the swung-open back doors
+                var sign = new GameObject("Van lettering").transform;
+                sign.SetParent(vanRoot, false);
+                sign.position = new Vector3(VanCargoFront + 1.0f, FloorY + 1.45f, zc + s * (wid / 2f + 0.003f));
+                sign.rotation = s > 0 ? Quaternion.Euler(0, 180f, 0) : Quaternion.identity;
+                Print(sign, "MICHAEL'S", new Vector3(0, 0.2f, 0), 0.2f, new Color(0.08f, 0.2f, 0.5f), TextAnchor.MiddleCenter, 1.5f, FontStyle.BoldAndItalic, null, 0.6f);
+                Print(sign, "ELECTRICAL", new Vector3(0, 0.0f, 0), 0.17f, new Color(0.9f, 0.55f, 0.05f), TextAnchor.MiddleCenter, 1.5f, FontStyle.Bold, null, 0.6f);
+                Print(sign, "Service  \u2022  Panels  \u2022  Generators  \u2022  EV Chargers", new Vector3(0, -0.16f, 0), 0.06f, new Color(0.15f, 0.15f, 0.18f), TextAnchor.MiddleCenter, 1.6f, FontStyle.Normal, null, 0.6f);
+                Print(sign, "(555) 010-2026   Licensed & Insured", new Vector3(0, -0.26f, 0), 0.065f, new Color(0.08f, 0.2f, 0.5f), TextAnchor.MiddleCenter, 1.6f, FontStyle.Bold, null, 0.6f);
                 Vb("Rear post", new Vector3(VanRear - 0.04f, (bodyY0 + roofY) / 2f, zc + s * (wid / 2f - 0.05f)), new Vector3(0.08f, roofY - bodyY0, 0.1f), paint);
                 Vb("Tail light", new Vector3(VanRear + 0.002f, FloorY + 1.05f, zc + s * (wid / 2f - 0.05f)), new Vector3(0.01f, 0.4f, 0.08f), tail);
                 // the back doors are swung all the way around, flat against the sides

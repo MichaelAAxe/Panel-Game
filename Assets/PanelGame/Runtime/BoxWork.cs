@@ -520,7 +520,8 @@ namespace PanelGame
             MakeClickable(body, new BoxPart { What = "body", Device = dev },
                 $"{Cap(dev.Name)} ({dev.Def.SecVolts:0} V, {dev.Def.VA:0} VA). Empty hand takes it off the box once its wires are off.");
             body.AddComponent<BoxCollider>();
-            Cube("Label", t, xp + new Vector3(0, 0.012f, -0.0255f), new Vector3(0.036f, 0.02f, 0.001f), bm.Label);
+            LabelPlate(t, xp + new Vector3(0, 0.012f, -0.0256f), new Vector2(0.036f, 0.02f), new Color(0.95f, 0.95f, 0.92f), new Color(0.06f, 0.06f, 0.06f),
+                "CLASS 2 TRANSFORMER", $"PRI 120 V  SEC {dev.Def.SecVolts:0} V", $"{dev.Def.VA:0} VA");
             boxLabels.Add((xp + new Vector3(0, 0.04f, -0.03f), $"{dev.Def.SecVolts:0} V {dev.Def.VA:0} VA"));
             Rod("Nipple", t, new Vector3(h + 0.004f, xp.y, xp.z), Vector3.right, 0.014f, 0.01f, bm.Steel);
             // the two low-voltage screws on its face, wires coming in from above
@@ -665,6 +666,7 @@ namespace PanelGame
                         foreach (float y in new[] { g.FuseTop - 0.005f, g.FuseBot + 0.005f })
                             Rod("Fuse ferrule", t, new Vector3(x, y, -0.036f), Vector3.up, g.FuseDia + 0.001f, 0.01f, bm.Tin);
                         boxLabels.Add((new Vector3(x, fy, -0.06f), a + "A"));
+                        Print(t, $"AMPGUARD {a} A  TIME DELAY", new Vector3(x, fy, -0.036f - g.FuseDia / 2f - 0.0012f), 0.0045f, new Color(0.06f, 0.06f, 0.06f), TextAnchor.MiddleCenter, (flen - 0.03f), FontStyle.Bold, Quaternion.Euler(0, 0, 90f));
                     }
                     Hit(t, new Vector3(x, fy, -0.036f), new Vector3(g.FuseDia + 0.008f, flen, 0.03f), new BoxPart { What = "fuse" + k, Device = dv },
                         a > 0 ? $"{a} A fuse, {(k == 0 ? "L1" : "L2")} side (empty hand pulls it)" : $"Empty fuse clips, {(k == 0 ? "L1" : "L2")} side (a fuse from your bucket snaps in)");
@@ -693,7 +695,9 @@ namespace PanelGame
             hinge.localPosition = new Vector3(-w, cy, -deep - 0.001f);
             hinge.localRotation = Quaternion.Euler(0, b.PlateOn ? 0f : -105f, 0);
             var cov = Cube("Cover", hinge, new Vector3(w, 0, 0), new Vector3(w * 2f + 0.004f, hgt + 0.004f, 0.002f), b.Outdoor ? bm.WpGray : bm.Steel);
-            Cube("Cover label", hinge, new Vector3(w, hgt / 2f - 0.045f, -0.0015f), new Vector3(0.09f, 0.05f, 0.001f), bm.Label);
+            LabelPlate(hinge, new Vector3(w, hgt / 2f - 0.045f, -0.0016f), new Vector2(0.09f, 0.05f), new Color(0.95f, 0.95f, 0.92f), new Color(0.06f, 0.06f, 0.06f),
+                dv.Def.Kind == DeviceKind.Disconnect ? "SPARKZ" : "DISCONNECT", $"{dv.Def.Amps} A  240 V AC", dv.Def.Fusible ? $"FUSIBLE  {(dv.Def.Amps <= 30 ? "30" : "60")} A CLASS FUSES" : "NON-FUSED", b.Outdoor ? "NEMA 3R  RAINPROOF" : "GENERAL DUTY  NEMA 1");
+            DangerLabel(hinge, new Vector3(w, -hgt / 2f + 0.045f, -0.0016f), Mathf.Min(0.085f, w * 1.6f));
             MakeClickable(cov, new BoxPart { What = "cover", Device = dv }, b.PlateOn ? "Disconnect cover (empty hand opens it, with the handle OFF)" : "Disconnect cover (click to close it)");
             cov.AddComponent<BoxCollider>();
             LineFromBack(b, new Vector3(0, g.LineY + 0.03f, 0f));
@@ -746,7 +750,9 @@ namespace PanelGame
             hinge.localPosition = new Vector3(-w, cy, -deep - 0.001f);
             hinge.localRotation = Quaternion.Euler(0, b.PlateOn ? 0f : -105f, 0);
             var cov = Cube("Cover", hinge, new Vector3(w, 0, 0), new Vector3(w * 2f + 0.004f, hgt + 0.004f, 0.002f), bm.WpGray);
-            Cube("Cover label", hinge, new Vector3(w, hgt / 2f - 0.06f, -0.0015f), new Vector3(0.12f, 0.07f, 0.001f), bm.Label);
+            LabelPlate(hinge, new Vector3(w, hgt / 2f - 0.06f, -0.0016f), new Vector2(0.12f, 0.07f), new Color(0.95f, 0.95f, 0.92f), new Color(0.06f, 0.06f, 0.06f),
+                "IRONSIDE", "AUTOMATIC TRANSFER SWITCH", $"{dv.Def.Amps} A  120/240 V  1 PH", "NEMA 3R  LOAD SIDE", "Generator and utility both feed this switch");
+            DangerLabel(hinge, new Vector3(w, -hgt / 2f + 0.05f, -0.0016f), 0.09f, "DANGER", "TWO SOURCES OF POWER\nUtility and generator.\nOpen both before servicing.");
             MakeClickable(cov, new BoxPart { What = "cover", Device = dv }, b.PlateOn ? "Transfer switch cover (empty hand opens it)" : "Transfer switch cover (click to close it)");
             cov.AddComponent<BoxCollider>();
             LineFromBack(b, new Vector3(0.04f, g.LineY + 0.03f, 0f));
@@ -768,7 +774,11 @@ namespace PanelGame
                 foreach (float x in new[] { -sx / 2f - 0.003f, sx / 2f + 0.003f })
                     Cube("Louver", u, new Vector3(x, py + 0.2f + i * 0.06f, -sz / 2f + 0.2f), new Vector3(0.006f, 0.014f, 0.26f), bm.CondenserDark);
             Cube("Exhaust grille", u, new Vector3(0, py + h * 0.55f, sz / 2f + 0.003f), new Vector3(0.4f, 0.3f, 0.006f), bm.CondenserDark);
-            Cube("Badge", u, new Vector3(-sx / 2f - 0.004f, py + h - 0.12f, 0.1f), new Vector3(0.004f, 0.06f, 0.24f), bm.Label);
+            Cube("Badge", u, new Vector3(-sx / 2f - 0.004f, py + h - 0.12f, 0.1f), new Vector3(0.004f, 0.06f, 0.24f), bm.CondenserDark);
+            var gb0 = new GameObject("Badge print").transform; gb0.SetParent(u, false);
+            gb0.localPosition = new Vector3(-sx / 2f - 0.0065f, py + h - 0.12f, 0.1f); gb0.localRotation = Quaternion.Euler(0, 90f, 0);
+            Print(gb0, "IRONSIDE", new Vector3(0, 0.01f, 0), 0.026f, new Color(0.9f, 0.9f, 0.88f), TextAnchor.MiddleCenter, 0.22f, FontStyle.Bold);
+            Print(gb0, $"{b.GenKw:0} kW  STANDBY GENERATOR", new Vector3(0, -0.016f, 0), 0.01f, new Color(0.95f, 0.6f, 0.15f), TextAnchor.MiddleCenter, 0.22f);
             boxLabels.Add((boxRig.InverseTransformPoint(u.TransformPoint(new Vector3(-sx / 2f - 0.02f, py + h + 0.08f, 0))),
                 $"{b.GenKw:0} kW standby generator: {(b.GenAuto ? "AUTO" : "OFF")}{(b.New?.OnGen == true ? ", RUNNING" : "")}"));
             var hitGo = new GameObject("Click generator");
@@ -814,7 +824,11 @@ namespace PanelGame
             // the electrical access panel on the corner facing the disconnect, its nameplate beside it
             var panelAt = new Vector3(s / 2f - 0.1f, y0 + h - 0.22f, -s / 2f - 0.006f);
             Cube("Access panel", u, panelAt, new Vector3(0.16f, 0.26f, 0.008f), bm.Condenser);
-            Cube("Nameplate", u, panelAt + new Vector3(-0.16f, 0.06f, 0), new Vector3(0.1f, 0.06f, 0.009f), bm.Label);
+            var npa = new GameObject("Nameplate").transform; npa.SetParent(u, false); npa.localPosition = panelAt + new Vector3(-0.16f, 0.06f, -0.0045f);
+            LabelPlate(npa, Vector3.zero, new Vector2(0.11f, 0.08f), new Color(0.82f, 0.83f, 0.84f), new Color(0.06f, 0.06f, 0.06f),
+                "COOLRIDGE", "208/230 V  1 PH  60 Hz", $"MIN CIRCUIT AMPACITY {b.UnitMca:0.0}", $"MAX FUSE/BREAKER {b.UnitMocp} A", "R-454B  FACTORY CHARGED");
+            var cbd = new GameObject("Badge").transform; cbd.SetParent(u, false); cbd.localPosition = new Vector3(-s / 4f, y0 + h - 0.08f, -s / 2f - 0.01f);
+            Print(cbd, "COOLRIDGE", Vector3.zero, 0.024f, new Color(0.85f, 0.87f, 0.9f), TextAnchor.MiddleCenter, 0.16f, FontStyle.Bold, null, 0.8f);
             var np = boxRig.InverseTransformPoint(u.TransformPoint(panelAt + new Vector3(-0.16f, 0.06f, -0.02f)));
             boxLabels.Add((np, $"MCA {b.UnitMca:0.#} A  MAX FUSE {b.UnitMocp} A"));
             var hitGo = new GameObject("Click condenser");
@@ -948,6 +962,8 @@ namespace PanelGame
                     Outlet(0.022f); Outlet(-0.024f);
                     Cube("TEST", t, new Vector3(0, 0.0045f, -0.0066f), new Vector3(0.013f, 0.0055f, 0.0012f), bm.InsBlack);
                     Cube("RESET", t, new Vector3(0, -0.0045f, -0.0066f), new Vector3(0.013f, 0.0065f, d.Tripped ? 0.0028f : 0.0012f), face);
+                    Print(t, "TEST", new Vector3(0, 0.0045f, -0.0074f), 0.0034f, new Color(0.92f, 0.92f, 0.9f), TextAnchor.MiddleCenter, 0.011f, FontStyle.Bold);
+                    Print(t, "RESET", new Vector3(0, -0.0045f, d.Tripped ? -0.0082f : -0.0074f), 0.0034f, new Color(0.06f, 0.06f, 0.06f), TextAnchor.MiddleCenter, 0.011f, FontStyle.Bold);
                     bool lit = job.Box != null && System.Math.Abs(Power.V(Grid.NodeOf(d.T("LH")))) > 90;
                     if (lit) Cube("Light", t, new Vector3(0.012f, 0, -0.0063f), new Vector3(0.0025f, 0.0025f, 0.0008f), d.Tripped ? bm.LedRed : bm.LedGreen);
                     if (!d.Old && d.T("OH").Landed.Count == 0 && d.T("ON").Landed.Count == 0)

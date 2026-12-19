@@ -30,6 +30,7 @@ namespace PanelGame
         Collider acHousingHit;
         bool acDoorOpen;
         readonly GameObject[] acFuseGo = new GameObject[2];
+        readonly TextMesh[] acFusePrint = new TextMesh[2];
         static Texture2D finTex, grilleTex;
 
         /// <summary>Undoes the last job's equipment: its walls, the furniture it hid and its labels.</summary>
@@ -134,6 +135,24 @@ namespace PanelGame
             eqSolids.Add((lv, r));
         }
 
+        /// <summary>An unscaled anchor at a local spot of the group, facing the group's front (for printed labels).</summary>
+        Transform EA(Vector3 local, Quaternion? tilt = null)
+        {
+            var a = new GameObject("Anchor").transform;
+            a.SetParent(eq, false);
+            a.position = P(local); a.rotation = eqR * (tilt ?? Quaternion.identity);
+            return a;
+        }
+
+        /// <summary>Glowing text, for displays (unlit, so it shows in the dark).</summary>
+        TextMesh PrintGlow(Transform parent, string text, Vector3 localPos, float height, Color c)
+        {
+            var tm = Print(parent, text, localPos, height, c);
+            var m = new Material(LabelFont.material) { color = c };
+            tm.GetComponent<MeshRenderer>().sharedMaterial = m;
+            return tm;
+        }
+
         void ScrewHead(Vector3 local) => EC("Screw", local, 0.008f, 0.003f, M.Screw, 'z');
 
         static Texture2D Stripes(ref Texture2D cache, int w, int h, System.Func<int, int, float> f, string name)
@@ -236,8 +255,16 @@ namespace PanelGame
             var ap = new Vector3(s / 2f - 0.14f, y0 + h - 0.24f, -s / 2f - 0.012f);
             EB("Access panel", ap, new Vector3(0.2f, 0.3f, 0.01f), sheet);
             foreach (var (sx, sy) in new[] { (-1, -1), (-1, 1), (1, -1), (1, 1) }) ScrewHead(ap + new Vector3(sx * 0.085f, sy * 0.13f, -0.006f));
-            EB("Nameplate", ap + new Vector3(-0.2f, 0.07f, 0.002f), new Vector3(0.12f, 0.08f, 0.004f), label);
-            EB("Warning label", ap + new Vector3(0, 0.09f, -0.006f), new Vector3(0.12f, 0.03f, 0.002f), PanelArt.Mat(new Color(0.95f, 0.75f, 0.1f), 0f, 0.4f));
+            var rla = System.Math.Round(job.Mca / 1.25 - 1.0, 1);
+            LabelPlate(EA(ap + new Vector3(-0.2f, 0.07f, -0.0005f)), Vector3.zero, new Vector2(0.13f, 0.09f), new Color(0.82f, 0.83f, 0.84f), new Color(0.06f, 0.06f, 0.06f),
+                "COOLRIDGE", $"MODEL CR{(int)(tons * 12):00}-A2   SER 2604{(int)(job.Mca * 37) % 10000:0000}", "208/230 V  1 PH  60 Hz",
+                $"COMPR RLA {rla:0.0}  LRA {(int)(rla * 4.8)}", $"FAN MOTOR FLA 1.{(int)tons} A", $"MIN CIRCUIT AMPACITY {job.Mca:0.0}", $"MAX FUSE/BREAKER {job.Mocp} A", $"R-454B  {3 + (int)tons} lb {(int)(tons * 3) % 16} oz");
+            // the brand badge on the front corner, over the coil guard
+            var badge = EA(new Vector3(-s / 4f, y0 + h - 0.09f, -s / 2f - 0.012f));
+            NoCollider(Box("Badge", Vector3.zero, new Vector3(0.16f, 0.045f, 0.004f), PanelArt.Mat(new Color(0.12f, 0.13f, 0.15f), 0.6f, 0.7f), badge));
+            Print(badge, "COOLRIDGE", new Vector3(0, 0.005f, -0.0025f), 0.024f, new Color(0.88f, 0.9f, 0.92f), TextAnchor.MiddleCenter, 0.14f, FontStyle.Bold, null, 0.8f);
+            Print(badge, $"{tons:0.#} TON  16 SEER2", new Vector3(0, -0.014f, -0.0025f), 0.009f, new Color(0.55f, 0.75f, 0.95f), TextAnchor.MiddleCenter, 0.14f);
+            DangerLabel(EA(ap + new Vector3(0, 0.02f, -0.006f)), Vector3.zero, 0.12f, "WARNING", "HAZARDOUS VOLTAGE\nDisconnect all power\nbefore servicing.");
             ELabel(ap + new Vector3(-0.2f, 0.15f, -0.03f), $"MCA {job.Mca:0.0} A  MAX FUSE {job.Mocp} A");
             var hit = new GameObject("Click condenser");
             hit.transform.SetParent(eq, false); hit.transform.position = P(0, ym, 0); hit.transform.rotation = eqR;
@@ -271,7 +298,11 @@ namespace PanelGame
             EB("Handle", new Vector3(size.x / 2f + 0.012f, 0.02f, fz + 0.04f), new Vector3(0.018f, 0.08f, 0.025f), M.Black);
             EB("Hasp", new Vector3(size.x / 2f + 0.012f, -0.04f, fz + 0.04f), new Vector3(0.006f, 0.025f, 0.02f), M.Screw);
             foreach (float y in new[] { -size.y / 3f, size.y / 3f }) EC("Hinge", new Vector3(-size.x / 2f - 0.004f, y, fz + 0.005f), 0.01f, 0.03f, M.Screw);
-            EB("Label", new Vector3(0, size.y / 2f - 0.05f, fz - 0.002f), new Vector3(size.x * 0.7f, 0.035f, 0.002f), label);
+            LabelPlate(EA(new Vector3(0, size.y / 2f - 0.045f, fz - (fused ? 0.008f : 0.0012f))), Vector3.zero, new Vector2(size.x * 0.75f, 0.05f), new Color(0.95f, 0.95f, 0.92f), new Color(0.06f, 0.06f, 0.06f),
+                "SPARKZ", fused ? $"{job.AcDiscAmps} A 240 V AC FUSIBLE" : "60 A 240 V AC NON-FUSED", "NEMA 3R  RAINPROOF", fused ? $"USE CLASS {(job.AcDiscAmps <= 30 ? "H/K/R 30 A" : "H/K/R 60 A")} FUSES" : "HVAC DISCONNECT");
+            var hp = EA(new Vector3(size.x / 2f + 0.022f, 0.02f, fz + 0.04f), Quaternion.Euler(0, -90f, 0));
+            Print(hp, "ON", new Vector3(0, 0.055f, 0), 0.012f, new Color(0.06f, 0.06f, 0.06f), TextAnchor.MiddleCenter, 0f, FontStyle.Bold);
+            Print(hp, "OFF", new Vector3(0, -0.055f, 0), 0.012f, new Color(0.06f, 0.06f, 0.06f), TextAnchor.MiddleCenter, 0f, FontStyle.Bold);
             // liquidtight whip down and over to the condenser, and the circuit coming out of the wall above the hood
             var cond = condO + new Vector3(s / 2f - 0.14f, 0.08f + h - 0.34f, -s / 2f - 0.02f);
             var condLocal = Quaternion.Inverse(eqR) * (cond - eqO);
@@ -301,6 +332,7 @@ namespace PanelGame
                         cap.GetComponent<Renderer>().sharedMaterial = PanelArt.Mat(new Color(0.8f, 0.7f, 0.45f), 0.9f, 0.6f); NoCollider(cap);
                     }
                     acFuseGo[k] = fuse.gameObject;
+                    acFusePrint[k] = Print(fuse, "", new Vector3(0, 0, -dia / 2f - 0.0012f), 0.005f, new Color(0.08f, 0.08f, 0.08f), TextAnchor.MiddleCenter, len * 0.7f, FontStyle.Bold, Quaternion.Euler(0, 0, 90f));
                     var clipHit = new GameObject("Clip " + (k + 1));
                     clipHit.transform.SetParent(eq, false); clipHit.transform.position = P(x, 0, 0.05f - 0.04f); clipHit.transform.rotation = eqR;
                     clipHit.AddComponent<BoxCollider>().size = new Vector3(0.05f, size.y * 0.6f, 0.04f);
@@ -323,6 +355,7 @@ namespace PanelGame
         void ShowAcFuses()
         {
             for (int k = 0; k < 2; k++) if (acFuseGo[k] != null) acFuseGo[k].SetActive(job.AcFuses[k] > 0);
+            for (int k = 0; k < 2; k++) if (acFusePrint[k] != null) acFusePrint[k].text = $"AMPGUARD  {job.AcFuses[k]} A  TIME DELAY  250 V";
             if (acDoor != null) acDoor.rotation = acDoorBase * Quaternion.Euler(0, acDoorOpen ? 105f : 0f, 0);
             // with the door open, clicks go to the fuse clips instead of the box (your meter reads it with the door shut)
             if (acHousingHit != null) acHousingHit.enabled = !acDoorOpen;
@@ -410,6 +443,7 @@ namespace PanelGame
                 AirHandlerFront(new Vector3(0, 0.12f, -d / 2f), w, hgt, label, true);
                 EB("Filter rack", new Vector3(0, 0.17f, -d / 2f - 0.02f), new Vector3(w, 0.06f, 0.04f), galv);
                 EB("Filter", new Vector3(0, 0.17f, -d / 2f - 0.042f), new Vector3(w - 0.04f, 0.05f, 0.004f), PanelArt.Mat(new Color(0.92f, 0.92f, 0.88f), 0f, 0.2f, true, 4f));
+                Print(EA(new Vector3(0, 0.17f, -d / 2f - 0.045f)), "20 x 25 x 1   MERV 8   AIR FLOW >>", Vector3.zero, 0.014f, new Color(0.15f, 0.3f, 0.6f), TextAnchor.MiddleCenter, w - 0.08f);
                 EB("Supply plenum", new Vector3(0, 0.12f + hgt + 0.5f, 0), new Vector3(w - 0.04f, 1.0f, d - 0.04f), galv);
                 foreach (float y in new[] { 0.25f, 0.5f, 0.75f }) EB("Plenum seam", new Vector3(0, 0.12f + hgt + y, -d / 2f + 0.018f), new Vector3(w - 0.03f, 0.008f, 0.004f), galv);
                 // refrigerant lines in the side, condensate drain out the front with its trap
@@ -465,7 +499,12 @@ namespace PanelGame
             foreach (float yy in new[] { hgt * 0.22f, hgt * 0.72f })
                 foreach (float xx in new[] { -w / 2f + 0.03f, w / 2f - 0.03f }) ScrewHead(baseFront + new Vector3(xx, yy, -0.004f));
             for (int i = 0; i < 5; i++) EB("Louver", baseFront + new Vector3(0, hgt * 0.08f + i * 0.025f, -0.003f), new Vector3(w * 0.5f, 0.008f, 0.004f), seam);
-            EB("Nameplate", baseFront + new Vector3(w * 0.22f, hgt * 0.82f, -0.003f), new Vector3(0.12f, 0.08f, 0.003f), label);
+            LabelPlate(EA(baseFront + new Vector3(w * 0.22f, hgt * 0.8f, -0.0025f)), Vector3.zero, new Vector2(0.13f, 0.09f), new Color(0.82f, 0.83f, 0.84f), new Color(0.06f, 0.06f, 0.06f),
+                "COOLRIDGE", $"MODEL AH36-H{AhKw()}   HEAT KIT {AhKw()} kW", "208/240 V  1 PH  60 Hz", "BLOWER MOTOR FLA 3.5 A", $"MIN CIRCUIT AMPACITY {job.Mca:0.0}", $"MAX FUSE/BREAKER {job.Mocp} A", "USE COPPER CONDUCTORS ONLY");
+            var bdg = EA(baseFront + new Vector3(-w * 0.22f, hgt * 0.86f, -0.003f));
+            NoCollider(Box("Badge", Vector3.zero, new Vector3(0.13f, 0.035f, 0.003f), PanelArt.Mat(new Color(0.12f, 0.13f, 0.15f), 0.6f, 0.7f), bdg));
+            Print(bdg, "COOLRIDGE", new Vector3(0, 0, -0.002f), 0.02f, new Color(0.88f, 0.9f, 0.92f), TextAnchor.MiddleCenter, 0.115f, FontStyle.Bold, null, 0.8f);
+            DangerLabel(EA(baseFront + new Vector3(-w * 0.22f, hgt * 0.62f, -0.003f)), Vector3.zero, 0.09f, "WARNING", "Disconnect power before\nremoving this panel.\nMore than one disconnect\nmay be required.");
             ELabel(baseFront + new Vector3(w * 0.22f, hgt * 0.82f + 0.08f, -0.05f), $"MCA {job.Mca:0.0} A  MAX FUSE/BKR {job.Mocp} A");
             var hit = new GameObject("Click air handler");
             hit.transform.SetParent(eq, false); hit.transform.position = P(baseFront + new Vector3(0, hgt / 2f, 0.1f)); hit.transform.rotation = eqR;
@@ -507,7 +546,8 @@ namespace PanelGame
             var box = EquipBox("Air handler disconnect", at, size, new Color(0.6f, 0.61f, 0.6f), "Air handler disconnect (240 V)",
                 $"Air handler disconnect: your circuit ends here. Nameplate MCA {job.Mca:0.0} A, MAX {job.Mocp} A (put your meter on it)");
             EB("Pull-out", at + new Vector3(0, -0.02f, -size.z / 2f - 0.006f), new Vector3(0.09f, 0.11f, 0.01f), M.Black);
-            EB("Label", at + new Vector3(0, size.y / 2f - 0.035f, -size.z / 2f - 0.004f), new Vector3(0.1f, 0.03f, 0.002f), PanelArt.Mat(new Color(0.94f, 0.94f, 0.9f), 0f, 0.4f));
+            LabelPlate(EA(at + new Vector3(0, size.y / 2f - 0.035f, -size.z / 2f - 0.0015f)), Vector3.zero, new Vector2(0.11f, 0.04f), new Color(0.95f, 0.95f, 0.92f), new Color(0.06f, 0.06f, 0.06f),
+                "SPARKZ", "60 A 240 V AC NON-FUSED", "HVAC DISCONNECT");
             ET(new[] { at + new Vector3(0.02f, -size.y / 2f, 0), at + new Vector3(0.02f, -size.y / 2f - 0.12f, 0), unitEntry + new Vector3(-0.15f, 0, -0.05f), unitEntry }, 0.011f, flex, 0.1f);
             EC("Whip connector", at + new Vector3(0.02f, -size.y / 2f - 0.01f, 0), 0.028f, 0.02f, M.Screw);
             // the new cable coming to it from above
@@ -550,9 +590,13 @@ namespace PanelGame
             EB("Front bevel", new Vector3(0, cy, -cd - 0.003f), new Vector3(cw - 0.03f, ch - 0.03f, 0.006f), white);
             EB("Display", new Vector3(0, cy + ch * 0.15f, -cd - 0.007f), new Vector3(0.08f, 0.045f, 0.003f), PanelArt.Mat(new Color(0.06f, 0.08f, 0.1f), 0.2f, 0.92f));
             var digits = PanelArt.Mat(new Color(0.2f, 0.6f, 1f), 0f, 0.6f); PanelArt.SetEmission(digits, new Color(0.2f, 0.55f, 1f) * 1.3f);
-            EB("Temperature", new Vector3(0, cy + ch * 0.15f, -cd - 0.009f), new Vector3(0.04f, 0.015f, 0.001f), digits);
+            PrintGlow(EA(new Vector3(0, cy + ch * 0.15f, -cd - 0.0095f)), "120\u00b0F", Vector3.zero, 0.018f, new Color(0.35f, 0.7f, 1f));
             foreach (float bx in new[] { -0.025f, 0f, 0.025f }) EC("Button", new Vector3(bx, cy + ch * 0.15f - 0.04f, -cd - 0.006f), 0.012f, 0.004f, PanelArt.Mat(new Color(0.75f, 0.75f, 0.75f), 0.3f, 0.6f), 'z');
-            EB("Badge", new Vector3(0, cy - ch * 0.32f, -cd - 0.006f), new Vector3(0.1f, 0.018f, 0.002f), PanelArt.Mat(new Color(0.55f, 0.57f, 0.6f), 0.9f, 0.7f));
+            EB("Badge", new Vector3(0, cy - ch * 0.32f, -cd - 0.006f), new Vector3(0.12f, 0.026f, 0.002f), PanelArt.Mat(new Color(0.55f, 0.57f, 0.6f), 0.9f, 0.7f));
+            Print(EA(new Vector3(0, cy - ch * 0.32f, -cd - 0.0075f)), "FLOWMARK", Vector3.zero, 0.02f, new Color(0.1f, 0.2f, 0.45f), TextAnchor.MiddleCenter, 0.11f, FontStyle.BoldAndItalic, null, 0.8f);
+            Print(EA(new Vector3(0, cy - ch * 0.42f, -cd - 0.0035f)), gas ? "CONDENSING  199,000 BTU/h  NATURAL GAS" : $"{(job.MinBreakerAmps >= 60 ? 13 : 11)} kW  240 V  ELECTRIC TANKLESS", Vector3.zero, 0.008f, new Color(0.35f, 0.36f, 0.38f), TextAnchor.MiddleCenter, cw - 0.04f);
+            LabelPlate(EA(new Vector3(cw / 2f + 0.0006f, cy - 0.05f, -cd / 2f), Quaternion.Euler(0, -90f, 0)), Vector3.zero, new Vector2(Mathf.Min(0.12f, cd - 0.02f), 0.08f), new Color(0.95f, 0.95f, 0.93f), new Color(0.06f, 0.06f, 0.06f),
+                "FLOWMARK", gas ? "120 V  60 Hz  2.5 A" : $"240 V  60 Hz  {(job.MinBreakerAmps >= 60 ? 54.2 : 45.8):0.0} A", gas ? "NATURAL GAS 3.5 IN W.C." : $"BREAKER {job.MinBreakerAmps} A 2-POLE GFCI", "GFCI PROTECTION REQUIRED");
             // water connections underneath: isolation valves (blue cold, red hot) with service ports
             foreach (var (x, col) in new[] { (-0.08f, new Color(0.15f, 0.35f, 0.85f)), (0.08f, new Color(0.85f, 0.15f, 0.12f)) })
             {
