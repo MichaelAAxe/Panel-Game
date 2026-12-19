@@ -828,6 +828,7 @@ namespace PanelGame
         Material SidingMat(float len, float h, float y0)
         {
             var m = PanelArt.Mat(SidingColor, 0f, 0.35f);
+            houseMats["siding " + houseMats.Count] = m;   // v1.7.2 fix: freed with the house (was leaked every job)
             m.mainTexture = Siding;
             m.mainTextureScale = new Vector2(Mathf.Max(0.05f, len / SidingTile), Mathf.Max(0.05f, h / SidingTile));
             m.mainTextureOffset = new Vector2(0f, (y0 - FloorY) / SidingTile);
@@ -837,6 +838,7 @@ namespace PanelGame
         Material TiledMat(Color c, Texture2D tex, float u, float v, float smooth = 0.2f)
         {
             var m = PanelArt.Mat(c, 0f, smooth);
+            houseMats["tiled " + houseMats.Count] = m;    // v1.7.2 fix: freed with the house
             m.mainTexture = tex;
             m.mainTextureScale = new Vector2(Mathf.Max(0.05f, u), Mathf.Max(0.05f, v));
             Surfaces.BumpFromAlbedo(m, 0.8f);   // siding laps, shingle courses and fence boards catch the light

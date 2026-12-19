@@ -228,6 +228,7 @@ namespace PanelGame
                 float w = r.X1 - r.X0, d = r.Z1 - r.Z0;
                 // floors and ceilings get their own material so the planks and tiles are the right size in every room
                 var fm = new Material(p.Generated ? FloorFor(r.Floor) : floors[r.Index]) { mainTextureScale = new Vector2(w / 1.2f, d / 1.2f) };
+                houseMats["floor of " + r.Name + " " + r.Index] = fm;   // v1.7.2 fix: freed with the house like the rest (was leaked every job)
                 HB(r, "Floor", new Vector3(r.CX, FloorY - 0.01f, r.CZ), new Vector3(w, 0.02f, d), fm);
                 HB(r, "Ceiling", new Vector3(r.CX, HouseCeilY + 0.006f, r.CZ), new Vector3(w, 0.012f, d), ceiling);
                 foreach (Side s in Enum.GetValues(typeof(Side))) BuildSide(r, s);

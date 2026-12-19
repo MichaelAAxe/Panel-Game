@@ -2,6 +2,12 @@
 
 Each tested build gets a version number. It shows in the game (bottom right while walking, and at the top of "How to play"), and the commit on GitHub starts with it.
 
+## v1.7.2: memory leak fixes (Dec 19, 2026)
+
+From the code bug hunt: every new job builds a new customer's house, and some of its materials were never freed, so a long session slowly used more memory and got slower.
+- Fixed: each room's floor material, the crawl space's foundation and pier materials, and every siding, lawn, fence and roof material outside are now freed with the house, like the rest of its materials.
+- Leaf meshes (v1.6) and the car's meshes are freed with their objects.
+
 ## v1.7.1: walking feel (Dec 19, 2026)
 
 Polish, asked for by the person ("polish as much as you can to make playing enjoyable").

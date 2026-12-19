@@ -242,6 +242,7 @@ namespace PanelGame
             })
             {
                 var m = new Material(block) { mainTexture = Tile, mainTextureScale = uv };
+                houseMats["foundation " + houseMats.Count] = m;   // freed with the house
                 Cr("Foundation wall", pos, size, m);
             }
             // floor joists (2x10 at 16 in) on a beam of three 2x10s, on block piers
@@ -249,6 +250,7 @@ namespace PanelGame
                 Cr("Floor joist", new Vector3(x, FloorY - 0.038f - 0.1175f, cz), new Vector3(0.038f, 0.235f, d), lumber);
             Cr("Beam", new Vector3(cx, joistBottom - 0.1175f, RidgeZ), new Vector3(w, 0.235f, 0.114f), lumber);
             var pier = new Material(block) { mainTexture = Tile, mainTextureScale = new Vector2(0.25f, (beamBottom - CrawlFloorY) / 0.8f) };
+            houseMats["pier " + houseMats.Count] = pier;
             for (float x = HX0 + 0.6f; x < HX1 - 0.3f; x += 2.4f)
             {
                 Cr("Pier", new Vector3(x, (CrawlFloorY + beamBottom) / 2f, RidgeZ), new Vector3(0.4f, beamBottom - CrawlFloorY, 0.4f), pier);
