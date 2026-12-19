@@ -169,7 +169,8 @@ namespace PanelGame
             breakerGroups.Clear(); breakerPrint.Clear(); breakerClicks.Clear(); breakerHandles.Clear(); breakerButtons.Clear(); leverClicks.Clear();
             twoPoleHandles.Clear(); twoPoleClicks.Clear(); tapeMeshes.Clear(); jacketFor = null;
             ends.Clear(); wireMeshes.Clear(); wireMats.Clear(); worldLabels.Clear();
-            job = Levels.Scrambled(edition, jobSeed, null, jobAvoid);   // a different work order and panel each time
+            if (newOrder || job == null) { job = PickJob(); RememberScenario(job.Scenario); }   // a different work order and panel each time (JobBoard.cs)
+            else job = Levels.Scrambled(edition, jobSeed, null, jobAvoid);   // the same one over
             if (job.HouseId != builtHouseId) RebuildHouse(Houses.Get(job.HouseId));   // and a different customer's house
             held = null; lastReport = null; lastPower = null;
             powered = true;   // you walk up to a live panel: turn the main off before you work
@@ -203,6 +204,7 @@ namespace PanelGame
             profile.Fatigue.NewDay();
             root = new GameObject("Panel").transform;
             job.CableRun = false;   // the Romex is still on the table
+            if (job.Cable.Def.Leads) job.CableRun = true;   // v1.8: the surge protector's own leads are already in the can
             BuildRoom();
             BuildAddition();        // a rough-in job: the framed bonus room behind the garage (RoughWork.cs)
             ResetPlayer();
@@ -836,6 +838,7 @@ namespace PanelGame
             else if (job.Kind == CircuitKind.Heat240) BuildBaseboard();
             else if (job.Kind == CircuitKind.WaterHeater) BuildWaterHeaterDevice();
             else if (job.Kind == CircuitKind.AirConditioner) BuildAcDisconnect();
+            else if (job.Kind == CircuitKind.Surge) BuildSurgeProtector();
             else if (job.Split) BuildApplianceReceptacle();
             else if (job.Device == "dishwasher") BuildDishwasherBox();
             else if (job.Kind == CircuitKind.Motor240 || job.Device != "light") BuildDedicatedStandIn();   // v1.7 jobs
@@ -886,6 +889,19 @@ namespace PanelGame
             hit.size = size;
             MakeClickable(g.gameObject, "device", tooltip);
             return g;
+        }
+
+        /// <summary>v1.8: a gray Type 2 surge protector on the wall just above the panel's top right knockout, its leads
+        /// coming down a short nipple into the can, with two green PROTECTED lights that glow when it's powered.</summary>
+        void BuildSurgeProtector()
+        {
+            var size = new Vector3(0.11f, 0.13f, 0.06f);
+            var g = BuildBoxDevice("Surge protector", new Vector3(CableExit.x, 0.68f, 0.0f), size, new Color(0.6f, 0.61f, 0.62f),
+                "Whole-home surge protector (Type 2)", "Surge protector: its leads come into the panel through the knockout below it (put your meter on it)");
+            NoCollider(Disk("Second light", new Vector3(-size.x / 2f + 0.018f, size.y / 2f - 0.02f, -size.z / 2f - 0.002f), 0.012f, 0.004f, lampMat, g));
+            Print(g, "SURGE PROTECTIVE DEVICE", new Vector3(0, -0.01f, -size.z / 2f - 0.003f), 0.008f, new Color(0.1f, 0.1f, 0.12f), TextAnchor.MiddleCenter, size.x * 0.9f);
+            Print(g, "TYPE 2   120/240 V   L1  L2  N  G", new Vector3(0, -0.03f, -size.z / 2f - 0.003f), 0.006f, new Color(0.2f, 0.2f, 0.22f), TextAnchor.MiddleCenter, size.x * 0.9f);
+            Print(g, "PROTECTED", new Vector3(0, size.y / 2f - 0.038f, -size.z / 2f - 0.003f), 0.006f, new Color(0.1f, 0.35f, 0.15f), TextAnchor.MiddleCenter, size.x * 0.9f);
         }
 
         /// <summary>The water heater's own 240 V disconnect, on the wall beside the tank in the garage.</summary>
@@ -1329,6 +1345,7 @@ namespace PanelGame
                 case HeldKind.Cable:
                     if (target as string == "knockout")
                     {
+                        if (job.Cable.Def.Leads) { Say("The surge protector's own leads come in through that knockout. This job needs no cable."); break; }
                         if (job.CableRun && job.Cable.Def == heldItem.Cable) { Say("That cable is already pulled in."); break; }
                         int have = profile.Truck.Count(heldItem.Cable.Id);
                         if (have < job.CableFeet)
@@ -1535,7 +1552,7 @@ namespace PanelGame
             HandleKeys(e);
             if (!PanelsShown && GUIUtility.keyboardControl != 0) GUIUtility.keyboardControl = 0;   // the directory box is hidden: stop typing in it
 
-            bool windowOpen = careerOpen || lastPayout != null || truckOpen;
+            bool windowOpen = careerOpen || lastPayout != null || truckOpen || boardOpen;
             bool overScene = !windowOpen && cam != null && (LookLocked || cam.pixelRect.Contains(ScreenMouse()));
             // left click acts; right-drag looks around; a right click without dragging puts things down
             if (e.type == EventType.MouseDown && overScene)
@@ -1581,6 +1598,7 @@ namespace PanelGame
             else DrawWalkHud(vw);
             if (!windowOpen) DrawMeterReadout(vw);
             if (careerOpen) DrawCareerWindow(vw);
+            else if (boardOpen && lastPayout == null) DrawJobBoard(vw);
             else if (truckOpen) DrawTruckWindow(vw);
             else if (lastPayout != null) DrawPayday(vw);
 
@@ -1791,7 +1809,7 @@ namespace PanelGame
             }
             GUILayout.BeginHorizontal();
             if (GUILayout.Button("Start this job over")) NewJob(false);
-            if (GUILayout.Button("Different work order")) NewJob();
+            if (GUILayout.Button("Skip / pick work (N)")) boardOpen = true;
             GUILayout.EndHorizontal();
             GUILayout.EndScrollView();
             GUILayout.EndArea();
@@ -1828,7 +1846,7 @@ namespace PanelGame
             }
             if (lastPower != null)
             {
-                GUILayout.Label(job.Kind == CircuitKind.EvCharger ? "Power test: an overnight charge" : $"Power test: a day in the {job.Room.ToLowerInvariant()}", title);
+                GUILayout.Label(job.Kind == CircuitKind.EvCharger ? "Power test: an overnight charge" : job.Kind == CircuitKind.Surge ? "Power test: the protector's status lights" : $"Power test: a day in the {job.Room.ToLowerInvariant()}", title);
                 if (profile.Has("ohmline-clamp")) GUILayout.Label($"Clamp meter on your hot: peak {lastPower.PeakAmps:0.0} A", warn);
                 foreach (var ev in lastPower.Events)
                     GUILayout.Label(ev.Text, ev.Severity == EventSeverity.Good ? good : ev.Severity == EventSeverity.Danger ? danger : ev.Severity == EventSeverity.Warning ? warn : wrap);

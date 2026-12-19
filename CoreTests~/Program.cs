@@ -13,7 +13,7 @@ static class Program
     }
 
     static BreakerDef B(string id) => Catalog.Breakers.First(b => b.Id == id);
-    static CableDef C(string id) => Catalog.Cables.First(c => c.Id == id);
+    static CableDef C(string id) => Catalog.Cable(id);
 
     /// Wires Level 1 the correct way: 15 A AFCI, 14/2, every terminal right and torqued.
     static Job Correct(CodeEdition e = CodeEdition.NEC2026)
@@ -1490,6 +1490,25 @@ static class Program
         Check(Has(g, "gfci"), "AFCI-only breaker on the garage job fails 210.8(A)");
         g.InstallBreaker(gs, B("vl15gfci"));
         Check(!Has(g, "gfci"), "GFCI breaker on the garage job passes 210.8(A)");
+
+        // ---- v1.8: whole-home surge protector ----
+        {
+            var sp = Solve(Levels.Scenario.SurgeProtector, 3);
+            Check(sp.Cable.Def.Leads && sp.Cable.ConnectorInstalled && sp.TableCables.Count == 0, "surge protector: its leads come pre-pulled, no cable on the table");
+            Check((sp.NewBreakerSlot.Index - 1) / 2 == 0 && Passes(sp), "surge protector on a 2-pole 20 A in the top spaces passes");
+            Check(Simulator.Energize(sp).Events.Any(x => x.Text.Contains("PROTECTED")), "surge protector lights up PROTECTED");
+            var sg = Solve(Levels.Scenario.SurgeProtector, 3); SwapBreaker(sg, "vl20-2gfci");
+            Check(Has(sg, "spd-install"), "surge protector on a GFCI breaker gets a red tag");
+            var s30 = Solve(Levels.Scenario.SurgeProtector, 3); SwapBreaker(s30, "vl30-2");
+            Check(Has(s30, "appliance-rating") && Has(s30, "wire-size"), "surge protector on 30 A fails its instructions and 240.4(D)");
+            var spLow = Levels.Scrambled(CodeEdition.NEC2026, 3, Levels.Scenario.SurgeProtector);
+            spLow.ChangeCable(Catalog.SpdLeads); spLow.Cable.ConnectorInstalled = true;
+            var spLowSlot = spLow.Panel.Slots.Last(x => x.Breaker == null && spLow.Panel.SlotBelow(x) is BreakerSlot y && y.Breaker == null);
+            Check0(spLow.InstallBreaker(spLowSlot, B("vl20-2"))); WireUp(spLow); spLow.DirectoryLabel = "Surge protector";
+            Check(Has(spLow, "spd-install") && !Has(spLow, "terminations"), "surge protector spLow in the panel gets moved up");
+            var noN = Solve(Levels.Scenario.SurgeProtector, 4); noN.Unland(noN.Cable.Neutral);
+            Check(Simulator.Energize(noN).Events.Any(x => x.Text.Contains("dark")), "surge protector with no neutral stays dark");
+        }
 
         // ---- scrambled work orders ----
         bool allPass = true;

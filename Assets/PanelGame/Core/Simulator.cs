@@ -227,7 +227,7 @@ namespace PanelGame.Core
             var lugs = job.NewBreakerLugs;
             var b = slot.Breaker;
             string dev = job.Device;
-            bool dryer = job.Kind == CircuitKind.Dryer;
+            bool dryer = job.Kind == CircuitKind.Dryer, spd = job.Kind == CircuitKind.Surge;
             bool OnBreaker(Conductor c) => c != null && c.LandedOn != null && lugs.Contains(c.LandedOn);
             bool badSeat = b.BrandFamily != job.Panel.BrandFamily;
             if (badSeat)
@@ -266,6 +266,16 @@ namespace PanelGame.Core
                 {
                     r.Add(EventSeverity.Danger, $"{what}: the {dev}'s 120 V {(dryer ? "motor and timer" : "clock and controls")} get {v120:0} V. They smoke and burn out. Fire risk!");
                     r.FireHazard = true;
+                    return r;
+                }
+                if (spd && w120 > 0 && v120 < 60)
+                {
+                    r.Add(EventSeverity.Info, $"The surge protector's lights stay dark: it guards each hot against the neutral, and between the black lead and its white it sees {v120:0} V. Check the white lead on the neutral bar.");
+                    return r;
+                }
+                if (spd && w240 > 0 && v240 < 150)
+                {
+                    r.Add(EventSeverity.Info, $"Only one of the surge protector's two green lights comes on: it sees {v240:0} V across its hot leads. Black and red both go on the 2-pole breaker.");
                     return r;
                 }
                 if (w120 > 0 && v120 < 60)
@@ -320,6 +330,13 @@ namespace PanelGame.Core
                 r.LightOn = true;
                 string meter = measureState == null ? ""
                     : $" Meter at the {dev}'s receptacle: X-Y {v240:0} V, X-N {v120:0} V, Y-N {g.Volts(y, n):0} V, N-G {g.Volts(n, gr):0.0} V. Clamps: black {i1:0.0} A, red {i2:0.0} A, white {iN:0.0} A.";
+                if (spd)
+                {
+                    r.Add(EventSeverity.Good, $"Both green PROTECTED lights come on. The surge protector is watching L1, L2 and the neutral, " +
+                        $"and a strike on the lines now goes to ground at the panel instead of through the furnace board." + (measureState == null ? ""
+                        : $" Meter on the leads: black-red {v240:0} V, black-white {v120:0} V, red-white {g.Volts(y, n):0} V."));
+                    continue;
+                }
                 r.Add(EventSeverity.Good, $"{what}: {amps:0.0} A on a {b.Amps} A 2-pole breaker. " + (dryer
                     ? (w240 > 0 ? "The drum turns and the clothes come out warm." : "The drum turns.")
                     : (w240 > 0 ? "It heats up." : "The clock and oven light come on.")) + meter);

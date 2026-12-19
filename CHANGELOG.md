@@ -2,6 +2,14 @@
 
 Each tested build gets a version number. It shows in the game (bottom right while walking, and at the top of "How to play"), and the commit on GitHub starts with it.
 
+## v1.8: surge protectors, job skipping, car glass (Dec 19, 2026)
+
+Asked for by the person: the first of four new jobs, a way to skip work orders, and a fix for the car in the garage.
+- New work order: whole-home surge protector (Type 2 SPD). It's already mounted above the panel's top right knockout with its 12 AWG leads (black, red, white, green) in the can, so the job needs only a breaker: a standard 2-pole 15 or 20 A, in the spaces nearest the main (the panel comes with the top two rows of one side open). Black and red on the breaker, white on the neutral bar, green on the ground bar. Two green PROTECTED lights come on when it works. Red tags: a GFCI or AFCI breaker (it trips on the surge current), a breaker over 20 A (its instructions and 240.4(D)), a breaker lower in the panel than an open row nearer the main. The work order cites 230.67 (an SPD for a new or replaced dwelling service).
+- Skip jobs: press N (or "Skip / pick work" on the left panel) for the work order board. Skip the job in front of you as many times as you like, for free, and turn off the kinds of work you don't want (new circuits, service calls, device work, big jobs, rough-in); your picks are saved. The last four kinds of job are held back so the same thing doesn't keep coming up.
+- The car in the garage: its windshield, side windows and rear glass are now tinted see-through glass with seats, a dashboard and a steering wheel behind them, and the A, B and C pillars and the roof are laid out like a real sedan (the old layout made the glass and paint read as one dark shape). The paint is a lighter blue, the cabin has a dark headliner inside, and there's black trim along the beltline and the cowl.
+- Guesses: the protector's instructions (2-pole 15 or 20 A, 12 AWG leads) are made up for a made-up brand; real ones vary, so always read the one in the box.
+
 ## v1.7.2: memory leak fixes (Dec 19, 2026)
 
 From the code bug hunt: every new job builds a new customer's house, and some of its materials were never freed, so a long session slowly used more memory and got slower.

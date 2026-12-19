@@ -20,7 +20,7 @@ namespace PanelGame.Core
 
     /// <summary>What the new circuit feeds: a 120 V branch circuit, a 240 V heater, a hardwired EV charger, a water heater,
     /// an A/C condenser (all 240 V with no neutral), or a dryer or range (120/240 V: two hots, a neutral and a ground).</summary>
-    public enum CircuitKind { Branch120, Heat240, EvCharger, WaterHeater, AirConditioner, Dryer, Range, AirHandler, Motor240 }
+    public enum CircuitKind { Branch120, Heat240, EvCharger, WaterHeater, AirConditioner, Dryer, Range, AirHandler, Motor240, Surge }
 
     public sealed class BreakerDef
     {
@@ -49,7 +49,11 @@ namespace PanelGame.Core
         /// <summary>Supply house price per foot, in dollars.</summary>
         public double PerFoot;
 
-        public string Short => $"{Awg}/{Wires} {(Kind == CableKind.MC ? "MC" : "NM")}";
+        /// <summary>A device's own factory leads (a surge protector's), not cable off a box: they come already through
+        /// the knockout, and the supply house doesn't sell them by the foot.</summary>
+        public bool Leads;
+
+        public string Short => Leads ? $"the protector's {Awg} AWG leads" : $"{Awg}/{Wires} {(Kind == CableKind.MC ? "MC" : "NM")}";
 
         /// <summary>8 and 6 AWG cable needs a 3/4 in connector; 14 through 10 AWG fits a 3/8 in one.</summary>
         public bool LargeConnector => Awg <= 8;
@@ -153,7 +157,7 @@ namespace PanelGame.Core
                 Def = def,
                 Hot = new Conductor { Id = "hot", Role = ConductorRole.Hot, Color = "black" },
                 // MC cable carries an insulated green ground; NM has a bare one
-                Ground = new Conductor { Id = "ground", Role = ConductorRole.Ground, Color = def.Kind == CableKind.MC ? "green" : "bare" },
+                Ground = new Conductor { Id = "ground", Role = ConductorRole.Ground, Color = def.Kind == CableKind.MC || def.Leads ? "green" : "bare" },
             };
             if (def.Wires >= 3)
             {
@@ -281,7 +285,7 @@ namespace PanelGame.Core
         public CircuitKind Kind = CircuitKind.Branch120;
         public int Volts => Kind == CircuitKind.Branch120 ? 120 : 240;
         /// <summary>A 120/240 V appliance (dryer, range): two hots, a neutral for its 120 V parts, and a ground.</summary>
-        public bool Split => Kind == CircuitKind.Dryer || Kind == CircuitKind.Range;
+        public bool Split => Kind == CircuitKind.Dryer || Kind == CircuitKind.Range || Kind == CircuitKind.Surge;
         /// <summary>The circuit needs a neutral: 120 V circuits and 120/240 V appliances.</summary>
         public bool NeedsNeutral => Kind == CircuitKind.Branch120 || Split;
         public int MinBreakerAmps;        // 210.11(C): kitchen counters, laundry and bathrooms need 20 A circuits

@@ -47,7 +47,14 @@ namespace PanelGame.Core
             new BreakerDef { Id = id, Name = name, Amps = amps, Poles = poles, Protection = prot, BrandFamily = PanelBrand, Price = price };
 
         public static BreakerDef Breaker(string id) => Breakers.First(b => b.Id == id);
-        public static CableDef Cable(string id) => Cables.First(c => c.Id == id);
+        public static CableDef Cable(string id) => id == SpdLeads.Id ? SpdLeads : Cables.First(c => c.Id == id);
+
+        /// <summary>v1.8: a whole-home surge protector's own leads, 12 AWG black, red, white and green, already through the
+        /// knockout from the protector mounted beside the panel. Not sold by the foot, so not in the supply house list.</summary>
+        public static readonly CableDef SpdLeads = new CableDef
+        {
+            Id = "spd-leads", Name = "Surge protector leads (12 AWG black, red, white, green)", Awg = 12, Wires = 3, JacketColor = "black", Leads = true, PerFoot = 0,
+        };
         public static bool IsBreaker(string id) => Breakers.Any(b => b.Id == id);
         public static bool IsCable(string id) => Cables.Any(c => c.Id == id);
 
@@ -187,6 +194,8 @@ namespace PanelGame.Core
             // everyday dedicated circuits (v1.7): sump pump, refrigerator, over-the-range microwave, garage door opener,
             // heated bathroom floor, well pump, pool pump
             SumpPump, Refrigerator, Microwave, GarageOpener, FloorHeat, WellPump, PoolPump,
+            // v1.8: a whole-home surge protector (Type 2 SPD) on a 2-pole breaker at the top of the panel
+            SurgeProtector,
         }
         public static readonly Scenario[] AllScenarios = (Scenario[])Enum.GetValues(typeof(Scenario));
         public static readonly Scenario[] RepairScenarios =
@@ -343,7 +352,7 @@ namespace PanelGame.Core
 
         /// <summary>An existing 200 A panel for the house: its circuits in a different order each time, filled from the top
         /// with a few gaps, each with its neutral and ground on the bars (a couple of grounds share a screw, as listed).</summary>
-        public static Panel ScrambledPanel(Random rng, HousePlan plan = null, bool sharedKitchen = false)
+        public static Panel ScrambledPanel(Random rng, HousePlan plan = null, bool sharedKitchen = false, bool openTop = false)
         {
             plan = plan ?? Houses.Rancher();
             var panel = new Panel { BrandFamily = Catalog.PanelBrand, MainAmps = 200 };
@@ -361,6 +370,8 @@ namespace PanelGame.Core
             const int maxRow = 11; // keep the bottom rows open on both sides
             int gaps = maxRow * 2 - units.Sum(u => u.Spaces);
             var rowPtr = new int[2];
+            // v1.8: a job that needs the spaces next to the main (a surge protector) finds the top two rows of one side open
+            if (openTop) { rowPtr[rng.Next(2)] = 2; gaps = Math.Max(0, gaps - 2); }
             var placed = new List<HouseCircuit>();
             foreach (var u in units)
             {
@@ -440,7 +451,7 @@ namespace PanelGame.Core
             var plan = Houses.Get(Houses.PickId(rng));   // a different customer's house each job (the rancher now and then)
             // kitchens are often wired as one shared-neutral (multi-wire) circuit on a 2-pole breaker
             bool shared = sc == Scenario.SharedNeutral || (!IsRepair(sc) && rng.NextDouble() < 0.25);
-            var job = new Job { Panel = ScrambledPanel(rng, plan, shared), Scenario = sc.ToString(), HouseId = plan.Id, Customer = plan.Customer };
+            var job = new Job { Panel = ScrambledPanel(rng, plan, shared, sc == Scenario.SurgeProtector), Scenario = sc.ToString(), HouseId = plan.Id, Customer = plan.Customer };
             if (IsRepair(sc))
             {
                 SetUpServiceCall(job, sc, rng, edition, plan);
@@ -709,6 +720,14 @@ namespace PanelGame.Core
                     Table("vl40-2 vl40-2gfci vl50-2gfci vl30-2gfci vl50-2 vl60-2", "nm10-3 nm8-3 nm6-3", "vl40-2gfci", "nm8-3");
                     break;
                 }
+                case Scenario.SurgeProtector:
+                    job.Title = "Whole-home surge protector"; job.Room = "Garage"; job.Device = "surge protector";
+                    job.Kind = CircuitKind.Surge; job.ApplianceMaxBreaker = 20; job.Fee = 395;
+                    job.RatingNote = "The surge protector's instructions: a 2-pole 15 or 20 A standard breaker, in the spaces nearest the main";
+                    job.WorkOrder = $"Lightning took out {plan.Customer}' TV and furnace board last summer. Wire in a whole-home surge protector (Type 2) at the panel: it's already mounted on a knockout beside the can, its 12 AWG leads pushed in. Its instructions call for a 2-pole 15 or 20 A breaker in the spaces closest to the main, with the leads kept short and straight. Black and red to the breaker, white to the neutral bar, green to the ground bar. Since the 2020 code a new or replaced dwelling service needs one (230.67).";
+                    phases.Add(new List<Load> { new Load { Name = "Surge protector watching both legs", Watts = 4 }, new Load { Name = "Status lights", Watts = 2, Is120 = true } });
+                    Table("vl15-2 vl20-2 vl30-2 vl20 vl20-2gfci vl50-2", "spd-leads", "vl20-2", "spd-leads");
+                    break;
                 case Scenario.Dishwasher:
                     job.Title = "Dishwasher circuit"; job.Room = "Kitchen"; job.Device = "dishwasher";
                     job.RoomRequiresAfci = true; job.RoomRequiresGfci = true; job.ApplianceMaxBreaker = 20; job.Fee = 375;
@@ -733,6 +752,12 @@ namespace PanelGame.Core
             var (lo, hi) = RunLength(sc);
             job.RunMeters = System.Math.Round(lo + rng.NextDouble() * (hi - lo), 1);
             job.ChangeCable(Catalog.Cable(job.TableCables[0]));
+            if (job.Cable.Def.Leads)
+            {
+                // the protector's leads come in through its own nipple and locknut: nothing to pull, no connector to add
+                job.TableCables.Clear();
+                job.Cable.ConnectorInstalled = true; job.Cable.ConnectorKind = CableKind.NM; job.Cable.ConnectorLarge = false;
+            }
             ApplyEdition(job, edition);
             return job;
         }
@@ -766,6 +791,7 @@ namespace PanelGame.Core
             Scenario.FloorHeat => (12, 20),
             Scenario.WellPump => (4, 12),
             Scenario.PoolPump => (14, 25),
+            Scenario.SurgeProtector => (0.3, 0.5),
             _ => (10, 15),
         };
 

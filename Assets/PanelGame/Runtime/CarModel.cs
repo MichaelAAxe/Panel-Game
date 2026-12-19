@@ -88,25 +88,52 @@ namespace PanelGame
                         v.Add(new Vector3(t * hl, Mathf.Lerp(yb, yt, y), z * wAt));
                     }
                 }
+                // v1.8.1: clear zones for each panel so the pillars and the glass read the way they do on a real sedan.
+                // u runs across the cabin: the side windows (u < 0.17 or > 0.83), the A-pillars and roof rails at the corners,
+                // and the windshield, roof and rear glass across the top. t runs from the rear (CabinRear) to the front.
                 for (int i = 0; i < S; i++)
                 {
                     float tm = Mathf.Lerp(CabinRear, CabinFront, (i + 0.5f) / S);
-                    bool roofZone = tm < 0.15f && tm > -0.25f;
-                    bool bPillar = Mathf.Abs(tm + 0.05f) < 0.035f;
-                    bool cPillar = tm < -0.34f;   // a sedan's wide C-pillar
                     for (int j = 0; j < M; j++)
                     {
                         int a = i * (M + 1) + j, b = a + 1, c = a + M + 1, d = c + 1;
                         float um = (j + 0.5f) / M;
-                        bool top = um > 0.28f && um < 0.72f;
-                        bool corner = (um > 0.18f && um <= 0.28f) || (um >= 0.72f && um < 0.82f);   // A-pillars and roof rails
-                        bool side = !top && !corner;
-                        bool painted = (top && roofZone) || corner && tm > -0.5f || (side && (bPillar || cPillar && um > 0.05f && um < 0.95f && tm < -0.4f));
+                        bool top = um > 0.24f && um < 0.76f;
+                        bool corner = !top && um > 0.17f && um < 0.83f;
+                        bool painted;
+                        if (top) painted = tm < 0.17f && tm > -0.27f;                                    // the roof panel; windshield in front, rear glass behind
+                        else if (corner) painted = true;                                                    // A-pillars, roof rails and the C-pillar edges
+                        else painted = Mathf.Abs(tm + 0.05f) < 0.045f                                       // B-pillar between the doors
+                                    || tm < -0.37f                                                          // the sedan's wide C-pillar
+                                    || tm > 0.36f;                                                          // the A-pillar's foot by the mirror
                         (painted ? paintTri : glassTri).AddRange(new[] { a, b, c, b, d, c });
                     }
                 }
-                // close the ends of the cabin (behind the glass) with paint so it never looks hollow
-                MeshPart2(car, "Cabin", v, glassTri, paintTri, glass, paint);
+                MeshPart2(car, "Cabin", v, glassTri, paintTri, glass, paint, black);
+            }
+
+            // ---- v1.8.1: an interior you can see through the tinted glass, and black trim around the windows ----
+            {
+                float zIn = hw * 0.62f;
+                Box(car, "Cabin floor", new Vector3(-0.08f * hl, 0.62f, 0f), new Vector3(len * 0.46f, 0.06f, wid * 0.86f), black);
+                Box(car, "Dashboard", new Vector3(0.33f * hl, 0.98f, 0f), new Vector3(0.36f, 0.16f, wid * 0.84f), black, 0.04f);
+                foreach (float zs in new[] { -1f, 1f })
+                {
+                    Box(car, "Front seat", new Vector3(0.06f * hl, 0.78f, zs * zIn * 0.62f), new Vector3(0.5f, 0.12f, 0.5f), black, 0.05f);
+                    Box(car, "Front seatback", new Vector3(-0.07f * hl, 1.05f, zs * zIn * 0.62f), new Vector3(0.12f, 0.55f, 0.48f), black, 0.05f)
+                        .transform.localRotation = Quaternion.Euler(0, 0, 12f);
+                    Box(car, "Headrest", new Vector3(-0.1f * hl, 1.38f, zs * zIn * 0.62f), new Vector3(0.1f, 0.14f, 0.24f), black, 0.04f);
+                }
+                Box(car, "Rear seat", new Vector3(-0.32f * hl, 0.8f, 0f), new Vector3(0.5f, 0.14f, wid * 0.78f), black, 0.05f);
+                Box(car, "Rear seatback", new Vector3(-0.46f * hl, 1.06f, 0f), new Vector3(0.12f, 0.52f, wid * 0.78f), black, 0.05f)
+                    .transform.localRotation = Quaternion.Euler(0, 0, 14f);
+                var wheelRim = Disk(car, "Steering wheel", new Vector3(0.24f * hl, 1.1f, -zIn * 0.62f), 0.36f, 0.03f, black);
+                wheelRim.transform.localRotation = Quaternion.Euler(0, 0, 62f);
+                // window trim: a black strip along the beltline under the side glass, and around the windshield's base
+                foreach (float zs in new[] { -1f, 1f })
+                    Box(car, "Beltline trim", new Vector3((CabinFront + CabinRear) / 2f * hl, BodyTop(-0.08f) - 0.012f, zs * hw * 0.955f),
+                        new Vector3((CabinFront - CabinRear) * hl * 0.9f, 0.018f, 0.012f), black, 0.004f);
+                Box(car, "Cowl", new Vector3(CabinFront * hl - 0.02f, BodyTop(CabinFront) - 0.005f, 0f), new Vector3(0.1f, 0.02f, wid * 0.82f), black, 0.006f);
             }
 
             // ---- wheels: wells, tires, rims ----
@@ -283,21 +310,26 @@ namespace PanelGame
             return go;
         }
 
-        static void MeshPart2(Transform parent, string name, List<Vector3> v, List<int> triA, List<int> triB, Material a, Material b)
+        /// <summary>The cabin shell: glass and paint outside, and a dark headliner and pillar trim on the inside of the
+        /// painted panels (their own vertices, facing in), so you never see through the roof from the other side.</summary>
+        static void MeshPart2(Transform parent, string name, List<Vector3> v, List<int> triA, List<int> triB, Material a, Material b, Material lining)
         {
-            var m = new Mesh { name = name, subMeshCount = 2 };
-            m.SetVertices(v);
-            var uv = new List<Vector2>(); foreach (var p in v) uv.Add(new Vector2(p.x, p.y)); m.SetUVs(0, uv);
-            // make every triangle face away from the cabin's center line before splitting into the two materials
-            var all = new List<int>(triA); all.AddRange(triB);
             Vector3 mid = Vector3.zero; foreach (var p in v) mid += p; mid /= v.Count; mid.y -= 0.3f;
             Orient(v, triA, mid); Orient(v, triB, mid);
-            m.SetTriangles(triA, 0); m.SetTriangles(triB, 1);
+            int n = v.Count;
+            var all = new List<Vector3>(v); all.AddRange(v);
+            var inner = new List<int>();
+            for (int i = 0; i < triB.Count; i += 3) inner.AddRange(new[] { triB[i] + n, triB[i + 2] + n, triB[i + 1] + n });
+            var m = new Mesh { name = name };
+            m.SetVertices(all);
+            var uv = new List<Vector2>(); foreach (var p in all) uv.Add(new Vector2(p.x, p.y)); m.SetUVs(0, uv);
+            m.subMeshCount = 3;
+            m.SetTriangles(triA, 0); m.SetTriangles(triB, 1); m.SetTriangles(inner, 2);
             m.RecalculateNormals(); m.RecalculateBounds(); m.RecalculateTangents();
             var go = new GameObject(name);
             go.transform.SetParent(parent, false);
             go.AddComponent<MeshFilter>().sharedMesh = m;
-            go.AddComponent<MeshRenderer>().sharedMaterials = new[] { a, b };
+            go.AddComponent<MeshRenderer>().sharedMaterials = new[] { a, b, lining };
             go.AddComponent<OwnedMesh>().Mesh = m;
         }
 

@@ -281,8 +281,8 @@ namespace PanelGame
         void BuildCar()
         {
             // the owner's sedan, parked nose toward the right wall, simple shapes in dark blue metallic
-            var paint = PanelArt.Mat(new Color(0.06f, 0.11f, 0.22f), 0.55f, 0.88f);   // metallic paint under clear coat
-            var glass = PanelArt.Mat(new Color(0.03f, 0.035f, 0.04f), 0.2f, 0.96f);
+            var paint = PanelArt.Mat(new Color(0.1f, 0.2f, 0.4f), 0.55f, 0.88f);   // metallic paint under clear coat (lighter in v1.8.1, so the glass reads)
+            var glass = PanelArt.Glass(new Color(0.05f, 0.07f, 0.08f), 0.5f, 0.98f);   // tinted see-through glass: the seats show behind it
             var tire = PanelArt.Mat(new Color(0.05f, 0.05f, 0.05f), 0f, 0.25f);
             var rim = PanelArt.Mat(new Color(0.72f, 0.73f, 0.75f), 0.95f, 0.7f);
             var light = PanelArt.Mat(new Color(0.95f, 0.95f, 0.9f), 0f, 0.9f);

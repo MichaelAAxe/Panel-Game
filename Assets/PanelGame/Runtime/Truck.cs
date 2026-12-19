@@ -281,6 +281,7 @@ namespace PanelGame
                     break;
                 case StockKind.Cable:
                     if (boxJob) return "Not for this job";
+                    if (job.Cable != null && job.Cable.Def.Leads) return "The protector has its own leads";
                     if (rough && Catalog.Cable(d.Id)?.Kind != CableKind.NM) return "Rough-in is NM";
                     if (rough)
                     {

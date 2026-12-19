@@ -22,6 +22,7 @@ You're standing in the owner's garage in first person, facing the panel. Your to
 | Mouse | Look around (needs the legacy Input Manager, which new projects have on "Both"; otherwise hold the right mouse button and drag) |
 | Left click / E | Use what's under the crosshair: pick up, install, land, tighten, flip a lever |
 | Right click / Q | Put back what's in your hand, or let go of a wire |
+| N | Work order board: skip this job, pick the kinds of work you want |
 | 1-7 | Grab a tool from your belt (or look down and click it) |
 | Scroll | Lean in (zoom) on small terminals |
 | Tab | Free the mouse to use the menus on the sides; Tab again to walk |
@@ -112,7 +113,7 @@ Tighten the bad connection with a screwdriver (turn its breaker off first, or we
 
 ## Work orders
 
-Every job is a random work order on a freshly scrambled panel: different existing circuits (including existing 2-pole 240 V breakers), different open spaces and used holes on the bars. You never get the same kind of job twice in a row. "Different work order" deals a new one; "Start this job over" restarts the same one.
+Every job is a random work order on a freshly scrambled panel: different existing circuits (including existing 2-pole 240 V breakers), different open spaces and used holes on the bars. You never get the same kind of job twice in a row, and the last few kinds are held back. Press N (or "Skip / pick work") for the work order board: skip the job as often as you like, free, and turn off the kinds of work you don't want. "Start this job over" restarts the same one.
 
 - 120 V circuits: bedroom and family room (AFCI), garage and unfinished basement (GFCI), kitchen countertop and laundry (20 A, AFCI + GFCI), bathroom (20 A, GFCI).
 - 240 V baseboard heat: two 1,500 W heaters, a continuous load sized at 125%, on a 2-pole breaker.
@@ -134,6 +135,7 @@ Every job is a random work order on a freshly scrambled panel: different existin
 - Heated bathroom floor (v1.7): a 960 or 1,200 W mat at 120 V, a continuous load (125%), with ground-fault protection.
 - Well pump (v1.7): 1 HP at 230 V (8 A) to the control box by the pressure tank, two hots and a ground; 430.52 caps an inverse-time breaker at 250% (20 A). Motor inrush doesn't trip the breaker.
 - Pool pump (v1.7): 1.5 HP at 230 V (10 A) outside, on a 2-pole GFCI (680.21(C)); breaker no bigger than 25 A.
+- Whole-home surge protector (v1.8): a Type 2 SPD already mounted above the panel, its leads in the can. A standard 2-pole 15 or 20 A breaker in the spaces nearest the main (not GFCI or AFCI); black and red on the breaker, white to the neutral bar, green to the ground bar (230.67).
 - Mini-split heat pumps (v1.7): about 3 in 10 condenser jobs are a 9,000 to 24,000 BTU ductless outdoor unit (MCA 10 to 19 A, MAX 15 to 30 A; new 15 A 2-pole GFCI breaker).
 - A 2-pole breaker fills the space you click and the one below it.
 

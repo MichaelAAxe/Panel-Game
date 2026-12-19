@@ -173,6 +173,27 @@ namespace PanelGame.Core
             },
             new Rule
             {
+                Id = "spd-install", Title = "Surge protector installed per its instructions",
+                Sections = Both("230.67, 110.3(B)"),
+                Check = j =>
+                {
+                    var msgs = new List<string>();
+                    var slot = j.NewBreakerSlot;
+                    if (j.Kind != CircuitKind.Surge || slot == null) return msgs;
+                    var b = slot.Breaker;
+                    if (b.HasGroundFault || b.HasArcFault)
+                        msgs.Add($"{j.RatingNote}. A {(b.HasGroundFault ? "GFCI" : "AFCI")} breaker isn't one: the surge current the protector sends to ground looks like a fault to it, so it trips and leaves the house unprotected.");
+                    // the highest row where a 2-pole breaker could have gone, counting your own breaker's spaces as open
+                    int Row(BreakerSlot x) => (x.Index - 1) / 2;
+                    int best = j.Panel.Slots.Where(x => !x.Preexisting && j.Panel.SlotBelow(x) is BreakerSlot y && !y.Preexisting)
+                        .Select(Row).DefaultIfEmpty(0).Min();
+                    if (b.TwoPole && Row(slot) > best)
+                        msgs.Add($"The surge protector's breaker is in row {Row(slot) + 1}, but row {best + 1} is open closer to the main. Its instructions put it in the spaces nearest the main so the surge path stays short: move it up.");
+                    return msgs;
+                },
+            },
+            new Rule
+            {
                 Id = "reidentify", Title = "White wire used as a hot is re-marked",
                 Sections = Both("200.7(C)(1)"),
                 Check = j => j.Cable == null ? Array.Empty<string>() : j.Cable.Conductors
