@@ -170,6 +170,7 @@ namespace PanelGame
         bool CanFinish => job.IsRepair ? lastPayout == null && RepairBlocker() == null
             : job.IsRoughJob ? lastPayout == null && RoughBlocker() == null
             : job.IsDeviceJob ? lastPayout == null && DeviceBlocker() == null
+            : GenJob ? lastPayout == null && approved && !powered && NewCircuitOn && lastPower != null && lastPower.Satisfied   // tested on the generator
             : lastPayout == null && approved && powered && NewCircuitOn && lastPower != null && lastPower.Satisfied;
 
         /// <summary>The next thing to do before you can finish and get paid, or null when you can finish now.</summary>
@@ -187,6 +188,7 @@ namespace PanelGame
                 return lastReport != null && !lastReport.Passed && !lastReportIsSelfCheck
                     ? "Fix the inspector's red tags (press Tab to read them on the right), then call the inspector again (I)."
                     : "Call the inspector (press I) to sign off your work.";
+            if (GenJob) return GenBlocker();
             if (!powered) return "Turn the main breaker ON.";
             var st = StateOf(job.NewBreakerSlot);
             if (st == LeverState.Tripped) return "Your breaker is tripped: click its lever to push it OFF, then click it again for ON.";

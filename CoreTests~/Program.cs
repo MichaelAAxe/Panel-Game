@@ -47,6 +47,7 @@ static class Program
         j.DirectoryLabel = j.Room;
         if (j.Kind == CircuitKind.EvCharger) j.ChargerSetting = j.ChargerRequested;
         if (j.AcFused) j.AcFuses[0] = j.AcFuses[1] = j.Mocp;
+        if (j.Kind == CircuitKind.GenInlet) { j.Panel.InterlockInstalled = true; j.Panel.InterlockSide = (slot.Index - 1) % 2; }
         return j;
     }
 
@@ -1508,6 +1509,23 @@ static class Program
             Check(Has(spLow, "spd-install") && !Has(spLow, "terminations"), "surge protector spLow in the panel gets moved up");
             var noN = Solve(Levels.Scenario.SurgeProtector, 4); noN.Unland(noN.Cable.Neutral);
             Check(Simulator.Energize(noN).Events.Any(x => x.Text.Contains("dark")), "surge protector with no neutral stays dark");
+        }
+
+        // ---- v1.9: portable generator inlet + interlock ----
+        {
+            var gi = Solve(Levels.Scenario.GenInlet, 5);
+            Check(gi.Panel.OpenTopSide == (gi.NewBreakerSlot.Index - 1) % 2 && (gi.NewBreakerSlot.Index - 1) / 2 == 0 && Passes(gi), "generator inlet: 30 A 2-pole under the interlock passes");
+            Check(Simulator.Energize(gi).Events.Any(x => x.Text.Contains("interlock")), "generator inlet runs the house on the generator");
+            var gn = Solve(Levels.Scenario.GenInlet, 5); gn.Panel.InterlockInstalled = false;
+            Check(Has(gn, "gen-interlock"), "generator inlet with no interlock kit gets a 702.5 red tag");
+            var gw = Solve(Levels.Scenario.GenInlet, 5); gw.Panel.InterlockSide = 1 - gw.Panel.InterlockSide;
+            Check(Has(gw, "gen-interlock"), "generator breaker on the other side from the kit gets a red tag");
+            var gg = Solve(Levels.Scenario.GenInlet, 5); SwapBreaker(gg, "vl30-2gfci");
+            Check(Has(gg, "gen-interlock"), "a GFCI breaker can't be backfed");
+            var g20 = Solve(Levels.Scenario.GenInlet, 5); SwapBreaker(g20, "vl20-2");
+            Check(Has(g20, "min-rating") && Simulator.Energize(g20).BreakerTripped, "a 20 A generator breaker is too small and trips");
+            var gTwo = Solve(Levels.Scenario.GenInlet, 5, CodeEdition.NEC2026, "nm10-2");
+            Check(Has(gTwo, "four-wire"), "10/2 to the inlet fails: it needs a neutral");
         }
 
         // ---- scrambled work orders ----

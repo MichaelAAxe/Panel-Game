@@ -136,6 +136,7 @@ Every job is a random work order on a freshly scrambled panel: different existin
 - Well pump (v1.7): 1 HP at 230 V (8 A) to the control box by the pressure tank, two hots and a ground; 430.52 caps an inverse-time breaker at 250% (20 A). Motor inrush doesn't trip the breaker.
 - Pool pump (v1.7): 1.5 HP at 230 V (10 A) outside, on a 2-pole GFCI (680.21(C)); breaker no bigger than 25 A.
 - Whole-home surge protector (v1.8): a Type 2 SPD already mounted above the panel, its leads in the can. A standard 2-pole 15 or 20 A breaker in the spaces nearest the main (not GFCI or AFCI); black and red on the breaker, white to the neutral bar, green to the ground bar (230.67).
+- Portable generator inlet (v1.9): 10/3 to a 30 A L14-30 inlet box, backfed through a standard 2-pole 30 A breaker in the top spaces beside the main, under an interlock kit you mount on the dead front (702.5, 408.36(D)). The interlock really blocks the main and the generator breaker from both being ON; test it on the generator with the main OFF.
 - Mini-split heat pumps (v1.7): about 3 in 10 condenser jobs are a 9,000 to 24,000 BTU ductless outdoor unit (MCA 10 to 19 A, MAX 15 to 30 A; new 15 A 2-pole GFCI breaker).
 - A 2-pole breaker fills the space you click and the one below it.
 

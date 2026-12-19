@@ -58,6 +58,7 @@ namespace PanelGame
 
         /// <summary>Where this job's equipment is, for the start-of-job hint.</summary>
         string EquipWhere() => job == null || job.IsRepair || job.Box != null || job.IsRoughJob ? ""
+            : job.Kind == CircuitKind.GenInlet ? " The inlet's circuit ends at the gray box right of the panel, and the interlock kit is in its package under it: click it to mount it by the main."
             : job.Kind == CircuitKind.Surge ? " The surge protector is already on the wall above the panel with its leads in the can: this job needs only a breaker."
             : job.Kind == CircuitKind.AirConditioner ? " The condenser is outside on its pad past the garage's big door, its disconnect on the wall."
             : job.Kind == CircuitKind.AirHandler ? (job.Location == "Attic" ? " The air handler is up in the attic: the hatch is in the hallway ceiling."

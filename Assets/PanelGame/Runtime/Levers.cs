@@ -47,8 +47,18 @@ namespace PanelGame
         void FlipMain()
         {
             held = null;
+            if (!powered && InterlockStops(true)) return;
             powered = !powered;
-            if (powered)
+            if (powered && GenJob && NewCircuitOn)
+            {
+                lastPower = null;
+                Say(BackfeedWarning);
+            }
+            else if (!powered && GenJob && NewCircuitOn)
+            {
+                RunDay();   // the utility's off the bus: the generator carries the house
+            }
+            else if (powered)
             {
                 if (NewCircuitOn) RunDay();
                 else
@@ -86,6 +96,15 @@ namespace PanelGame
                     Say($"{name} is OFF.");
                     break;
                 default:
+                    if (ours && GenJob)
+                    {
+                        // the generator breaker: blocked by the interlock with the main ON; otherwise the generator test
+                        if (powered && InterlockStops(false)) break;
+                        levers[s] = LeverState.On;
+                        if (powered) { lastPower = null; Say(BackfeedWarning); }
+                        else RunDay();
+                        break;
+                    }
                     levers[s] = LeverState.On;
                     if (ours && powered) RunDay();
                     else Say($"{name} is ON." + (powered ? "" : " The main is off, so nothing is live yet."));

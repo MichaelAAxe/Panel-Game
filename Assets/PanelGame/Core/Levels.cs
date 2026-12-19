@@ -196,6 +196,8 @@ namespace PanelGame.Core
             SumpPump, Refrigerator, Microwave, GarageOpener, FloorHeat, WellPump, PoolPump,
             // v1.8: a whole-home surge protector (Type 2 SPD) on a 2-pole breaker at the top of the panel
             SurgeProtector,
+            // v1.9: a 30 A power inlet for a portable generator, backfed through a 2-pole breaker under an interlock kit
+            GenInlet,
         }
         public static readonly Scenario[] AllScenarios = (Scenario[])Enum.GetValues(typeof(Scenario));
         public static readonly Scenario[] RepairScenarios =
@@ -371,7 +373,7 @@ namespace PanelGame.Core
             int gaps = maxRow * 2 - units.Sum(u => u.Spaces);
             var rowPtr = new int[2];
             // v1.8: a job that needs the spaces next to the main (a surge protector) finds the top two rows of one side open
-            if (openTop) { rowPtr[rng.Next(2)] = 2; gaps = Math.Max(0, gaps - 2); }
+            if (openTop) { int side = rng.Next(2); rowPtr[side] = 2; panel.OpenTopSide = side; gaps = Math.Max(0, gaps - 2); }
             var placed = new List<HouseCircuit>();
             foreach (var u in units)
             {
@@ -451,7 +453,7 @@ namespace PanelGame.Core
             var plan = Houses.Get(Houses.PickId(rng));   // a different customer's house each job (the rancher now and then)
             // kitchens are often wired as one shared-neutral (multi-wire) circuit on a 2-pole breaker
             bool shared = sc == Scenario.SharedNeutral || (!IsRepair(sc) && rng.NextDouble() < 0.25);
-            var job = new Job { Panel = ScrambledPanel(rng, plan, shared, sc == Scenario.SurgeProtector), Scenario = sc.ToString(), HouseId = plan.Id, Customer = plan.Customer };
+            var job = new Job { Panel = ScrambledPanel(rng, plan, shared, sc == Scenario.SurgeProtector || sc == Scenario.GenInlet), Scenario = sc.ToString(), HouseId = plan.Id, Customer = plan.Customer };
             if (IsRepair(sc))
             {
                 SetUpServiceCall(job, sc, rng, edition, plan);
@@ -720,6 +722,17 @@ namespace PanelGame.Core
                     Table("vl40-2 vl40-2gfci vl50-2gfci vl30-2gfci vl50-2 vl60-2", "nm10-3 nm8-3 nm6-3", "vl40-2gfci", "nm8-3");
                     break;
                 }
+                case Scenario.GenInlet:
+                {
+                    int kw = rng.Next(2) == 0 ? 7 : 9;
+                    job.Title = "Portable generator inlet and interlock"; job.Room = "Garage"; job.Device = "generator inlet";
+                    job.Kind = CircuitKind.GenInlet; job.MinBreakerAmps = 30; job.ApplianceMaxBreaker = 30; job.Fee = 695;
+                    job.RatingNote = "The power inlet's rating (30 A, 125/250 V, L14-30) and the generator's 30 A twist-lock outlet";
+                    job.WorkOrder = $"{plan.Customer} bought a {kw},500 W portable generator after the last ice storm. Mount a 30 A power inlet box outside and run its circuit to the panel: two hots, a neutral and a ground. The generator backfeeds the panel through a 2-pole 30 A breaker, so the interlock kit for this panel goes on the dead front: its slide plate lets the main or the generator breaker be ON, never both (702.5). The kit only covers the spaces right beside the main, and its retainer holds the backfed breaker in (408.36(D)). When you're done, test it on the generator: main OFF, generator breaker ON.";
+                    phases.Add(new List<Load> { new Load { Name = "Furnace, fridge and well pump on the generator", Watts = 3600 }, new Load { Name = "Lights and receptacles", Watts = 1200, Is120 = true } });
+                    Table("vl30-2 vl20-2 vl40-2 vl30-2gfci vl30 vl50-2", "nm10-3 nm10-2 nm12-3", "vl30-2", "nm10-3");
+                    break;
+                }
                 case Scenario.SurgeProtector:
                     job.Title = "Whole-home surge protector"; job.Room = "Garage"; job.Device = "surge protector";
                     job.Kind = CircuitKind.Surge; job.ApplianceMaxBreaker = 20; job.Fee = 395;
@@ -792,6 +805,7 @@ namespace PanelGame.Core
             Scenario.WellPump => (4, 12),
             Scenario.PoolPump => (14, 25),
             Scenario.SurgeProtector => (0.3, 0.5),
+            Scenario.GenInlet => (4, 9),
             _ => (10, 15),
         };
 

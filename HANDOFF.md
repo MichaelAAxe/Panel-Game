@@ -3,11 +3,12 @@
 A note for whoever picks this project up next (a new collaborator, or a new Claude project). Read this, then
 [README.md](README.md) for how to play and [CHANGELOG.md](CHANGELOG.md) for what each build added.
 
-Last updated with v1.8 (Dec 19, 2026).
+Last updated with v1.9 (Dec 19, 2026).
 
 ## Status
 
-- Latest build: **v1.8**: Scenario.SurgeProtector, CircuitKind.Surge (counts as Split), CableDef.Leads + Catalog.SpdLeads (pre-pulled leads, not in the supply list; Catalog.Cable falls back to it), ScrambledPanel(openTop) leaves the top two rows of one side open, rule spd-install, EnergizeSplit spd messages, GameController.BuildSurgeProtector. Runtime/JobBoard.cs: N opens the work order board (skip, job-kind filters in PlayerPrefs mes.jobgroups, last 4 scenarios held back via PickJob). CarModel greenhouse zones redone, cabin lining submesh, interior; car glass is PanelArt.Glass.
+- Latest build: **v1.9**: Scenario.GenInlet, CircuitKind.GenInlet (Split), Panel.InterlockInstalled/InterlockSide/OpenTopSide, rule gen-interlock, EnergizeSplit gen messages. Runtime/GenInletWork.cs: inlet stand-in, interlock kit package (click target "interlock"), slide plate, InterlockStops in FlipMain/FlipLever, GenJob CanFinish = main OFF + generator breaker ON, GenBlocker.
+- Previous build: **v1.8**: Scenario.SurgeProtector, CircuitKind.Surge (counts as Split), CableDef.Leads + Catalog.SpdLeads (pre-pulled leads, not in the supply list; Catalog.Cable falls back to it), ScrambledPanel(openTop) leaves the top two rows of one side open, rule spd-install, EnergizeSplit spd messages, GameController.BuildSurgeProtector. Runtime/JobBoard.cs: N opens the work order board (skip, job-kind filters in PlayerPrefs mes.jobgroups, last 4 scenarios held back via PickJob). CarModel greenhouse zones redone, cabin lining submesh, interior; car glass is PanelArt.Glass.
 - Previous build: **v1.7.2**: per-house materials made with new Material/PanelArt.Mat in House.BuildHouse (room floors), HouseBelow (foundation, piers) and Truck.SidingMat/TiledMat now go in houseMats, which RebuildHouse destroys. Rule: anything parented under `house` may use houseMats; never the van or the job root.
 - Previous build: **v1.7.1**: FirstPerson walkVel smoothing, head bob/sway and procedural footsteps in ApplyWalkCamera, sprint FOV +4.
 - Previous build: **v1.7**: Scenario.SumpPump, Refrigerator, Microwave, GarageOpener, FloorHeat, WellPump, PoolPump; mini-split variant inside AirConditioner; CircuitKind.Motor240 (Energize240 skips the breaker, ampacity and 80% checks on a phase named "... starting"); Levels Each() adds one-at-a-time phases; vl15-2gfci; GameController.BuildDedicatedStandIn; fused A/C meter reads LINE and LOAD. CoreTests has a stress block (every install job x 150 seeds x both eras; 3000 random work orders).

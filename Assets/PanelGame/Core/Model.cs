@@ -20,7 +20,7 @@ namespace PanelGame.Core
 
     /// <summary>What the new circuit feeds: a 120 V branch circuit, a 240 V heater, a hardwired EV charger, a water heater,
     /// an A/C condenser (all 240 V with no neutral), or a dryer or range (120/240 V: two hots, a neutral and a ground).</summary>
-    public enum CircuitKind { Branch120, Heat240, EvCharger, WaterHeater, AirConditioner, Dryer, Range, AirHandler, Motor240, Surge }
+    public enum CircuitKind { Branch120, Heat240, EvCharger, WaterHeater, AirConditioner, Dryer, Range, AirHandler, Motor240, Surge, GenInlet }
 
     public sealed class BreakerDef
     {
@@ -235,6 +235,14 @@ namespace PanelGame.Core
         public bool IsServiceEquipment;
         /// <summary>The green main bonding screw that ties the neutral bar to the can. Ships installed.</summary>
         public bool BondingScrewInstalled = true;
+        /// <summary>v1.9: a generator interlock kit on the dead front: a slide plate that lets the main or the generator
+        /// breaker in the top spaces of one side be ON, never both (702.5), with a retainer holding the backfed breaker
+        /// (408.36(D)).</summary>
+        public bool InterlockInstalled;
+        /// <summary>The side the interlock kit covers: 0 = left column (odd spaces), 1 = right (even spaces).</summary>
+        public int InterlockSide;
+        /// <summary>The side whose top two rows were left open (-1: none).</summary>
+        public int OpenTopSide = -1;
         public readonly List<BreakerSlot> Slots = new List<BreakerSlot>();
         public readonly List<Terminal> NeutralBar = new List<Terminal>();
         public readonly List<Terminal> GroundBar = new List<Terminal>();
@@ -285,7 +293,7 @@ namespace PanelGame.Core
         public CircuitKind Kind = CircuitKind.Branch120;
         public int Volts => Kind == CircuitKind.Branch120 ? 120 : 240;
         /// <summary>A 120/240 V appliance (dryer, range): two hots, a neutral for its 120 V parts, and a ground.</summary>
-        public bool Split => Kind == CircuitKind.Dryer || Kind == CircuitKind.Range || Kind == CircuitKind.Surge;
+        public bool Split => Kind == CircuitKind.Dryer || Kind == CircuitKind.Range || Kind == CircuitKind.Surge || Kind == CircuitKind.GenInlet;
         /// <summary>The circuit needs a neutral: 120 V circuits and 120/240 V appliances.</summary>
         public bool NeedsNeutral => Kind == CircuitKind.Branch120 || Split;
         public int MinBreakerAmps;        // 210.11(C): kitchen counters, laundry and bathrooms need 20 A circuits

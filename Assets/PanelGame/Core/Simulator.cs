@@ -227,7 +227,7 @@ namespace PanelGame.Core
             var lugs = job.NewBreakerLugs;
             var b = slot.Breaker;
             string dev = job.Device;
-            bool dryer = job.Kind == CircuitKind.Dryer, spd = job.Kind == CircuitKind.Surge;
+            bool dryer = job.Kind == CircuitKind.Dryer, spd = job.Kind == CircuitKind.Surge, gen = job.Kind == CircuitKind.GenInlet;
             bool OnBreaker(Conductor c) => c != null && c.LandedOn != null && lugs.Contains(c.LandedOn);
             bool badSeat = b.BrandFamily != job.Panel.BrandFamily;
             if (badSeat)
@@ -266,6 +266,16 @@ namespace PanelGame.Core
                 {
                     r.Add(EventSeverity.Danger, $"{what}: the {dev}'s 120 V {(dryer ? "motor and timer" : "clock and controls")} get {v120:0} V. They smoke and burn out. Fire risk!");
                     r.FireHazard = true;
+                    return r;
+                }
+                if (gen && w120 > 0 && v120 < 60)
+                {
+                    r.Add(EventSeverity.Info, $"On the generator, the furnace hums but the lights and receptacles stay dark: the 120 V loads get {v120:0} V. They need the generator's neutral, through the inlet to the neutral bar. Check the white.");
+                    return r;
+                }
+                if (gen && w240 > 0 && v240 < 150)
+                {
+                    r.Add(EventSeverity.Info, $"Only half the house comes on with the generator, and the furnace and well pump don't run: they get {v240:0} V. Both hots from the inlet go on the 2-pole breaker.");
                     return r;
                 }
                 if (spd && w120 > 0 && v120 < 60)
@@ -330,6 +340,12 @@ namespace PanelGame.Core
                 r.LightOn = true;
                 string meter = measureState == null ? ""
                     : $" Meter at the {dev}'s receptacle: X-Y {v240:0} V, X-N {v120:0} V, Y-N {g.Volts(y, n):0} V, N-G {g.Volts(n, gr):0.0} V. Clamps: black {i1:0.0} A, red {i2:0.0} A, white {iN:0.0} A.";
+                if (gen)
+                {
+                    r.Add(EventSeverity.Good, $"{what}: {amps:0.0} A through the {b.Amps} A generator breaker. The generator settles into its load: the furnace runs, the fridge hums and the lights come on, with the main locked OFF behind the interlock." +
+                        (measureState == null ? "" : $" Clamps: black {i1:0.0} A, red {i2:0.0} A, white {iN:0.0} A."));
+                    continue;
+                }
                 if (spd)
                 {
                     r.Add(EventSeverity.Good, $"Both green PROTECTED lights come on. The surge protector is watching L1, L2 and the neutral, " +

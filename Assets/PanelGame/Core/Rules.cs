@@ -173,6 +173,25 @@ namespace PanelGame.Core
             },
             new Rule
             {
+                Id = "gen-interlock", Title = "Generator backfeed only through an interlock",
+                Sections = Both("702.5, 408.36(D), 110.3(B)"),
+                Check = j =>
+                {
+                    var msgs = new List<string>();
+                    var slot = j.NewBreakerSlot;
+                    if (j.Kind != CircuitKind.GenInlet || slot == null) return msgs;
+                    var p = j.Panel;
+                    if (slot.Breaker.HasGroundFault || slot.Breaker.HasArcFault)
+                        msgs.Add("GFCI and AFCI breakers aren't listed to be backfed: the generator would feed the breaker's load terminals. Use a standard 2-pole breaker.");
+                    if (!p.InterlockInstalled)
+                        msgs.Add("Nothing keeps the main and the generator breaker from both being ON. The generator would backfeed the utility's lines and the transformer on the pole, and a line crew working the outage gets hurt. Install the interlock kit (702.5: transfer equipment that can't connect both sources at once).");
+                    else if ((slot.Index - 1) / 2 != 0 || (slot.Index - 1) % 2 != p.InterlockSide)
+                        msgs.Add($"The interlock plate only covers the top spaces on the {(p.InterlockSide == 0 ? "left" : "right")}, beside the main. The generator breaker in space {slot.Index} isn't under it, so it isn't interlocked or held down by the kit's retainer (408.36(D)). Move it to the top spaces on the {(p.InterlockSide == 0 ? "left" : "right")}.");
+                    return msgs;
+                },
+            },
+            new Rule
+            {
                 Id = "spd-install", Title = "Surge protector installed per its instructions",
                 Sections = Both("230.67, 110.3(B)"),
                 Check = j =>

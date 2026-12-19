@@ -839,6 +839,7 @@ namespace PanelGame
             else if (job.Kind == CircuitKind.WaterHeater) BuildWaterHeaterDevice();
             else if (job.Kind == CircuitKind.AirConditioner) BuildAcDisconnect();
             else if (job.Kind == CircuitKind.Surge) BuildSurgeProtector();
+            else if (job.Kind == CircuitKind.GenInlet) BuildGenInlet();   // v1.9 (GenInletWork.cs)
             else if (job.Split) BuildApplianceReceptacle();
             else if (job.Device == "dishwasher") BuildDishwasherBox();
             else if (job.Kind == CircuitKind.Motor240 || job.Device != "light") BuildDedicatedStandIn();   // v1.7 jobs
@@ -1158,6 +1159,7 @@ namespace PanelGame
         void RefreshVisuals()
         {
             MarkPowerDirty();   // anything that changed the panel changes what's live
+            RefreshInterlock();
             foreach (var kv in breakerGroups)
             {
                 var slot = kv.Key;
@@ -1235,6 +1237,7 @@ namespace PanelGame
             // that's what the dead front is for
             if (held == null && target as string == "main") { FlipMain(); return; }
             if (held == null && target is LeverRef lr) { FlipLever(lr.Slot); return; }
+            if (held == null && target as string == "interlock") { ToggleInterlock(); return; }
             // test instruments only touch: they read whatever you click and never change anything
             // the bonus room on a rough-in job (RoughWork.cs)
             if (Site != null && RoughClick(target, kind)) return;
@@ -1830,7 +1833,8 @@ namespace PanelGame
             else
             {
                 GUILayout.Label((approved ? "[x] " : "[  ] ") + "Inspector signed off", approved ? good : small);
-                GUILayout.Label((powered && NewCircuitOn ? "[x] " : "[  ] ") + "Main ON and your breaker ON", powered && NewCircuitOn ? good : small);
+                if (GenJob) GUILayout.Label((!powered && NewCircuitOn ? "[x] " : "[  ] ") + "On the generator: main OFF, generator breaker ON", !powered && NewCircuitOn ? good : small);
+                else GUILayout.Label((powered && NewCircuitOn ? "[x] " : "[  ] ") + "Main ON and your breaker ON", powered && NewCircuitOn ? good : small);
                 GUILayout.Label((ran ? "[x] " : "[  ] ") + (job.Kind == CircuitKind.EvCharger ? "Overnight charge ran as ordered" : "The day ran safely"), ran ? good : small);
             }
             GUILayout.Space(6);
@@ -1846,7 +1850,7 @@ namespace PanelGame
             }
             if (lastPower != null)
             {
-                GUILayout.Label(job.Kind == CircuitKind.EvCharger ? "Power test: an overnight charge" : job.Kind == CircuitKind.Surge ? "Power test: the protector's status lights" : $"Power test: a day in the {job.Room.ToLowerInvariant()}", title);
+                GUILayout.Label(job.Kind == CircuitKind.EvCharger ? "Power test: an overnight charge" : job.Kind == CircuitKind.Surge ? "Power test: the protector's status lights" : job.Kind == CircuitKind.GenInlet ? "Power test: the house on the generator" : $"Power test: a day in the {job.Room.ToLowerInvariant()}", title);
                 if (profile.Has("ohmline-clamp")) GUILayout.Label($"Clamp meter on your hot: peak {lastPower.PeakAmps:0.0} A", warn);
                 foreach (var ev in lastPower.Events)
                     GUILayout.Label(ev.Text, ev.Severity == EventSeverity.Good ? good : ev.Severity == EventSeverity.Danger ? danger : ev.Severity == EventSeverity.Warning ? warn : wrap);

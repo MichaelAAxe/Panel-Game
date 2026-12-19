@@ -2,6 +2,16 @@
 
 Each tested build gets a version number. It shows in the game (bottom right while walking, and at the top of "How to play"), and the commit on GitHub starts with it.
 
+## v1.9: portable generator inlets and interlocks (Dec 19, 2026)
+
+The second of the four new jobs the person asked for.
+- New work order: a 30 A power inlet for the customer's portable generator (7,500 or 9,500 W). Run 10/3 with ground to the inlet box (two hots, a neutral, a ground) and backfeed the panel through a standard 2-pole 30 A breaker in the top spaces beside the main.
+- The interlock kit (made-up brand "Ironside") is in its package under the inlet box: click it to mount it on the dead front. Its slide plate covers the top spaces on the side the panel left open, and a retainer holds the backfed breaker in.
+- The interlock really works: with the main ON you can't turn the generator breaker ON, and with the generator breaker ON you can't turn the main ON. Without the kit nothing stops you, and you get a backfeed warning instead of a test.
+- The power test runs on the generator: main OFF, generator breaker ON. The furnace, fridge, well pump and lights run from it, and you finish the job from there.
+- Red tags: no interlock (702.5), generator breaker not under the plate or held by its retainer (408.36(D)), a GFCI or AFCI breaker (not listed to be backfed), a breaker under 30 A (it trips under the generator's load), more than 30 A (the inlet's rating), and 10/2 (no neutral for the 120 V loads).
+- Guesses: the kit's name and fit are made up; real kits are listed for specific panel models.
+
 ## v1.8: surge protectors, job skipping, car glass (Dec 19, 2026)
 
 Asked for by the person: the first of four new jobs, a way to skip work orders, and a fix for the car in the garage.
