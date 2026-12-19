@@ -590,6 +590,15 @@ namespace PanelGame
                 if (job.Volts == 240)
                 {
                     double hh = g.Volts(fx, fy), h1 = g.Volts(fx, fg), h2 = g.Volts(fy, fg);
+                    if (job.Kind == CircuitKind.AirConditioner && job.AcFused)
+                    {
+                        // v1.6 fix: the line side of the fusible disconnect is live whatever the fuses are; the load side
+                        // (to the condenser) only gets a leg through a fuse that's in its clip
+                        bool f1 = job.AcFuses[0] > 0, f2 = job.AcFuses[1] > 0;
+                        double lh1 = f1 ? h1 : 0, lh2 = f2 ? h2 : 0, lhh = f1 && f2 ? hh : 0;
+                        return (title, $"Disconnect LINE: hot to hot {Fv(hh)}   LOAD (condenser): hot to hot {Fv(lhh)}   L1-G {Fv(lh1)}   L2-G {Fv(lh2)}",
+                            MeterHints ? (f1 && f2 ? "Both fuses in: line and load sides read the same, 240 V hot to hot." : "A leg with no fuse in its clip reads 0 V on the load side. The condenser needs both.") : null);
+                    }
                     return (title, $"{job.Device}: hot to hot {Fv(hh)}    hot 1 to ground {Fv(h1)}    hot 2 to ground {Fv(h2)}", MeterHints ? "240 V hot to hot and 120 V from each hot to ground is a healthy 240 V circuit." : null);
                 }
                 string fh = Grid.NewFar(job.ActiveHot ?? job.Cable.Hot);   // the red, when a 3-wire cable's red is the hot in use

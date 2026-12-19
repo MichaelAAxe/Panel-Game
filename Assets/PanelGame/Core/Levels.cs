@@ -35,6 +35,7 @@ namespace PanelGame.Core
             B("vl40-2gfci", "Sparkz 40 A 2-pole GFCI", 40, 2, Protection.GFCI, 135),
             B("vl50-2gfci", "Sparkz 50 A 2-pole GFCI", 50, 2, Protection.GFCI, 142),
             // v1.3: 2-pole GFCI breakers in every size an A/C condenser's nameplate can call for (210.8(F))
+            B("vl15-2gfci", "Sparkz 15 A 2-pole GFCI", 15, 2, Protection.GFCI, 122),
             B("vl20-2gfci", "Sparkz 20 A 2-pole GFCI", 20, 2, Protection.GFCI, 124),
             B("vl25-2gfci", "Sparkz 25 A 2-pole GFCI", 25, 2, Protection.GFCI, 126),
             B("vl35-2gfci", "Sparkz 35 A 2-pole GFCI", 35, 2, Protection.GFCI, 132),
@@ -183,6 +184,9 @@ namespace PanelGame.Core
             GasTankless, ElectricTankless,
             // HVAC (v1.3): an air handler or electric furnace with heat strips, in the attic, the crawl space or the utility room
             AirHandler,
+            // everyday dedicated circuits (v1.7): sump pump, refrigerator, over-the-range microwave, garage door opener,
+            // heated bathroom floor, well pump, pool pump
+            SumpPump, Refrigerator, Microwave, GarageOpener, FloorHeat, WellPump, PoolPump,
         }
         public static readonly Scenario[] AllScenarios = (Scenario[])Enum.GetValues(typeof(Scenario));
         public static readonly Scenario[] RepairScenarios =
@@ -464,6 +468,11 @@ namespace PanelGame.Core
                 var acc = new List<Load>();
                 foreach (var (name, watts) in loads) { acc.Add(new Load { Name = name, Watts = watts }); phases.Add(acc.ToList()); }
             }
+            // one load at a time: each replaces the last (a motor running, then starting, then a defrost cycle)
+            void Each(params (string name, int watts)[] loads)
+            {
+                foreach (var (name, watts) in loads) phases.Add(new List<Load> { new Load { Name = name, Watts = watts } });
+            }
             void Table(string breakers, string cables, string answerBreaker, string answerCable)
             {
                 var b = breakers.Split(' ').ToList(); Shuffle(b, rng);
@@ -575,15 +584,18 @@ namespace PanelGame.Core
                     // 1.5 to 5 ton condensers: nameplate MCA, MAX FUSE/BREAKER, the smallest NM that carries the MCA
                     var plates = new[] { (1.5, 12.4, 20, "nm14-2"), (2.0, 15.2, 25, "nm12-2"), (2.5, 18.6, 30, "nm12-2"), (3.0, 21.6, 35, "nm10-2"),
                                          (3.5, 24.1, 40, "nm10-2"), (4.0, 26.3, 45, "nm10-2"), (5.0, 32.0, 50, "nm8-2") };
-                    var (tons, mca, mocp, wire) = plates[rng.Next(plates.Length)];
+                    // v1.7: about 3 in 10 are a ductless mini-split heat pump's outdoor unit instead (9,000 to 24,000 BTU)
+                    var minis = new[] { (0.75, 10.0, 15, "nm14-2"), (1.0, 13.0, 20, "nm14-2"), (1.5, 16.0, 25, "nm12-2"), (2.0, 19.0, 30, "nm12-2") };
+                    bool mini = rng.NextDouble() < 0.3;
+                    var (tons, mca, mocp, wire) = mini ? minis[rng.Next(minis.Length)] : plates[rng.Next(plates.Length)];
                     job.Location = "Outside";
-                    job.Title = $"{tons:0.#} ton A/C condenser circuit"; job.Room = "Outside"; job.Device = "A/C condenser";
+                    job.Title = mini ? $"{tons * 12000:#,0} BTU mini-split heat pump circuit" : $"{tons:0.#} ton A/C condenser circuit"; job.Room = "Outside"; job.Device = "A/C condenser";
                     job.Kind = CircuitKind.AirConditioner; job.RoomRequiresGfci = true; job.Fee = 450 + (int)(tons * 40);
                     job.Mca = mca; job.Mocp = mocp;
                     job.AcFused = rng.NextDouble() < 0.6;
                     job.AcDiscAmps = mocp <= 30 ? 30 : 60;
                     job.RatingNote = $"The condenser's nameplate: MCA {mca:0.0} A, MAX FUSE/BREAKER {mocp} A";
-                    job.WorkOrder = $"New central air: the HVAC crew set a {tons:0.#} ton condenser on its pad outside the garage. Its nameplate reads MIN CIRCUIT AMPS {mca:0.0}, MAX FUSE/BREAKER {mocp} A. Run its 240 V circuit to the "
+                    job.WorkOrder = (mini ? $"Ductless mini-split: the HVAC crew mounted a {tons * 12000:#,0} BTU heat pump's outdoor unit on its pad outside the garage, with its line set running to a wall head inside." : $"New central air: the HVAC crew set a {tons:0.#} ton condenser on its pad outside the garage.") + $" Its nameplate reads MIN CIRCUIT AMPS {mca:0.0}, MAX FUSE/BREAKER {mocp} A. Run its 240 V circuit to the "
                         + (job.AcFused
                             ? $"{job.AcDiscAmps} A fusible disconnect they hung on the wall beside it, and fuse it: two Ampguard fuses from your van, at or under MAX FUSE and not under MCA ({(job.AcDiscAmps <= 30 ? "30" : "60")} A class)."
                             : "non-fused disconnect they hung on the wall beside it.");
@@ -591,6 +603,71 @@ namespace PanelGame.Core
                     Table($"vl{mocp}-2gfci vl{mocp}-2 vl20-2 vl30-2gfci vl40-2gfci vl50-2gfci", "nm14-2 nm12-2 nm10-2 nm8-2", $"vl{mocp}-2gfci", wire);
                     break;
                 }
+                // ---- v1.7: everyday dedicated circuits ----
+                case Scenario.SumpPump:
+                    job.Title = "Sump pump circuit"; job.Room = "Basement"; job.Device = "sump pump";
+                    job.RoomRequiresGfci = true; job.Fee = 325;
+                    job.RatingNote = "The sump pump's tag: 1/2 HP, 9.8 A at 115 V, plug-in";
+                    job.WorkOrder = $"{plan.Customer}' basement took on water in the last storm. They want the 1/2 HP sump pump on its own circuit, so a tripped breaker somewhere else can't stop it. Run a dedicated 120 V circuit to a single receptacle by the pit. (Unfinished basement receptacles get GFCI protection, and the old sump pump exception is long gone.)";
+                    Each(("Sump pump running", 1100), ("Sump pump starting", 1700));
+                    Table("vl15 vl20 vl15gfci vl20gfci vl15afci vl20afci", "nm14-2 nm12-2", "vl15gfci", "nm14-2");
+                    break;
+                case Scenario.Refrigerator:
+                    job.Title = "Refrigerator circuit"; job.Room = "Kitchen"; job.Device = "refrigerator";
+                    job.RoomRequiresAfci = true; job.RoomRequiresGfci = true; job.Fee = 325;
+                    job.RatingNote = "The refrigerator's manual: a dedicated 15 or 20 A, 120 V circuit";
+                    job.WorkOrder = "The owner's new French-door refrigerator keeps dimming the kitchen lights when its compressor starts. Give it its own 120 V circuit and receptacle behind it. Every kitchen receptacle gets GFCI protection now, not just the countertops, and kitchen circuits need AFCI.";
+                    Each(("Compressor running", 180), ("Compressor starting", 900), ("Defrost heater", 450));
+                    Table("vl15 vl20 vl15df vl20df vl15afci vl15gfci", "nm14-2 nm12-2", "vl15df", "nm14-2");
+                    break;
+                case Scenario.Microwave:
+                    job.Title = "Over-the-range microwave circuit"; job.Room = "Kitchen"; job.Device = "microwave";
+                    job.RoomRequiresAfci = true; job.RoomRequiresGfci = true; job.MinBreakerAmps = 20; job.Fee = 375;
+                    job.RatingNote = "The microwave's installation instructions: a dedicated 20 A, 120 V circuit";
+                    job.WorkOrder = "The owner is swapping the range hood for an over-the-range microwave. Its instructions call for its own 20 A circuit, to a receptacle in the cabinet above. It's a kitchen receptacle: GFCI and AFCI both.";
+                    Each(("Microwave on high", 1500), ("Microwave and vent fan", 1650));
+                    Table("vl15 vl20 vl15df vl20df vl20gfci vl20afci", "nm14-2 nm12-2", "vl20df", "nm12-2");
+                    break;
+                case Scenario.GarageOpener:
+                    job.Title = "Garage door opener receptacle"; job.Room = "Garage"; job.Device = "door opener";
+                    job.RoomRequiresGfci = true; job.Fee = 250;
+                    job.RatingNote = "The opener's manual: a 120 V receptacle within reach of its 3 ft cord";
+                    job.WorkOrder = "New garage door opener: the installer needs a ceiling receptacle where its motor hangs. Run a circuit to it. Garage receptacles get GFCI protection, even up on the ceiling.";
+                    Each(("Opener motor", 550), ("Opener motor and light", 650));
+                    Table("vl15 vl20 vl15gfci vl20gfci vl15afci vl15df", "nm14-2 nm12-2", "vl15gfci", "nm14-2");
+                    break;
+                case Scenario.FloorHeat:
+                {
+                    int w = rng.NextDouble() < 0.5 ? 960 : 1200;
+                    job.Title = "Heated bathroom floor circuit"; job.Room = "Bathroom"; job.Device = "floor heat thermostat";
+                    job.RoomRequiresGfci = true; job.ContinuousLoad = true; job.Fee = 350;
+                    job.RatingNote = $"The heating mat's tag: {w:#,0} W at 120 V ({w / 120.0:0.0} A), a continuous load";
+                    job.WorkOrder = $"The tile crew laid an electric heating mat under {plan.Customer}' new bathroom floor: {w:#,0} W at 120 V. Run its circuit to the thermostat box. Floor heat runs for hours, so it counts as a continuous load (125%), and heating under a bathroom floor gets ground-fault protection.";
+                    Day(("Floor heat warming up", w));
+                    Table("vl15 vl20 vl15gfci vl20gfci vl15afci vl15df", "nm14-2 nm12-2", "vl15gfci", "nm14-2");
+                    break;
+                }
+                case Scenario.WellPump:
+                {
+                    job.Location = HasUtility(plan) && rng.NextDouble() < 0.5 ? "Utility room" : "Garage";
+                    job.Title = "Well pump circuit"; job.Room = job.Location; job.Device = "well pump";
+                    job.Kind = CircuitKind.Motor240; job.ApplianceMaxBreaker = 20; job.Fee = 425;
+                    job.RatingNote = "The pump's nameplate: 1 HP, 230 V, 8.0 A full load. 430.52 lets an inverse-time breaker go to 250% of that (20 A)";
+                    job.WorkOrder = $"{plan.Customer} are on a private well. The new 1 HP submersible pump's control box and pressure switch are on the {job.Location.ToLower()} wall by the pressure tank. Run its 240 V circuit there: two hots and a ground, no neutral.";
+                    phases.Add(new List<Load> { new Load { Name = "Pump starting", Watts = 4000 } });
+                    phases.Add(new List<Load> { new Load { Name = "Pump running", Watts = 1850 } });
+                    Table("vl15-2 vl20-2 vl30-2 vl20 vl20-2gfci vl40-2", "nm14-2 nm12-2 nm10-2", "vl20-2", "nm12-2");
+                    break;
+                }
+                case Scenario.PoolPump:
+                    job.Title = "Pool pump circuit"; job.Room = "Outside"; job.Device = "pool pump";
+                    job.Kind = CircuitKind.Motor240; job.RoomRequiresGfci = true; job.ApplianceMaxBreaker = 25; job.Fee = 475;
+                    job.RatingNote = "The pump's nameplate: 1.5 HP, 230 V, 10 A full load (250% is 25 A)";
+                    job.WorkOrder = $"{plan.Customer} are putting in an above-ground pool. Run the 1.5 HP pump's 240 V circuit to its switch box on the post by the filter. Pool pump motors get GFCI protection.";
+                    phases.Add(new List<Load> { new Load { Name = "Pump starting", Watts = 5000 } });
+                    phases.Add(new List<Load> { new Load { Name = "Pump running", Watts = 2300 } });
+                    Table("vl15-2 vl20-2 vl20-2gfci vl25-2gfci vl30-2 vl20gfci", "nm14-2 nm12-2 nm10-2", "vl20-2gfci", "nm12-2");
+                    break;
                 case Scenario.AirHandler:
                 {
                     // heat strip air handlers: MCA = 125% of (strips + blower), MAX = the next breaker size up
@@ -682,6 +759,13 @@ namespace PanelGame.Core
             Scenario.Dryer => (6, 12),
             Scenario.Range => (10, 16),
             Scenario.Dishwasher => (10, 16),
+            Scenario.SumpPump => (6, 14),
+            Scenario.Refrigerator => (10, 16),
+            Scenario.Microwave => (10, 16),
+            Scenario.GarageOpener => (4, 9),
+            Scenario.FloorHeat => (12, 20),
+            Scenario.WellPump => (4, 12),
+            Scenario.PoolPump => (14, 25),
             _ => (10, 15),
         };
 

@@ -127,6 +127,14 @@ Every job is a random work order on a freshly scrambled panel: different existin
 - A/C condenser (v1.3): 1.5 to 5 ton units, nameplate MCA 12.4 to 32 A and MAX FUSE/BREAKER 20 to 50 A, outside on a pad by the garage with the disconnect on the wall. About 6 jobs in 10 it's a fusible disconnect: open its door and put in two matching Ampguard fuses from your van, at or under MAX FUSE and not under MCA.
 - Air handler heat strip feed (v1.3): a heat pump air handler with a 5, 8 or 10 kW heat kit (MCA 30.4, 46 or 56.5 A; MAX 35, 50 or 60 A), in the attic, the crawl space or the utility room, with its own disconnect. Size the wire to the MCA: 10 kW needs 6 AWG MC (65 A), because 6/2 NM is only 55 A.
 - Electric tankless water heater: 11 kW on a 50 A or 13 kW on a 60 A 2-pole, 6 AWG copper, to a disconnect beside the unit, on a 2-pole GFCI breaker. Sized by the manual's breaker, not 125%: it only heats while water runs, so it isn't a continuous load like a tank.
+- Sump pump (v1.7): a dedicated 15 A receptacle by the pit in the unfinished basement, GFCI (no sump exception).
+- Refrigerator (v1.7): its own 120 V circuit behind the fridge. Every kitchen receptacle gets GFCI now, and kitchens need AFCI: a dual function breaker.
+- Over-the-range microwave (v1.7): a dedicated 20 A circuit to the cabinet above the range, dual function (GFCI + AFCI).
+- Garage door opener (v1.7): a ceiling receptacle, GFCI like every garage receptacle.
+- Heated bathroom floor (v1.7): a 960 or 1,200 W mat at 120 V, a continuous load (125%), with ground-fault protection.
+- Well pump (v1.7): 1 HP at 230 V (8 A) to the control box by the pressure tank, two hots and a ground; 430.52 caps an inverse-time breaker at 250% (20 A). Motor inrush doesn't trip the breaker.
+- Pool pump (v1.7): 1.5 HP at 230 V (10 A) outside, on a 2-pole GFCI (680.21(C)); breaker no bigger than 25 A.
+- Mini-split heat pumps (v1.7): about 3 in 10 condenser jobs are a 9,000 to 24,000 BTU ductless outdoor unit (MCA 10 to 19 A, MAX 15 to 30 A; new 15 A 2-pole GFCI breaker).
 - A 2-pole breaker fills the space you click and the one below it.
 
 ## Your van and the supply house

@@ -20,7 +20,7 @@ namespace PanelGame.Core
 
     /// <summary>What the new circuit feeds: a 120 V branch circuit, a 240 V heater, a hardwired EV charger, a water heater,
     /// an A/C condenser (all 240 V with no neutral), or a dryer or range (120/240 V: two hots, a neutral and a ground).</summary>
-    public enum CircuitKind { Branch120, Heat240, EvCharger, WaterHeater, AirConditioner, Dryer, Range, AirHandler }
+    public enum CircuitKind { Branch120, Heat240, EvCharger, WaterHeater, AirConditioner, Dryer, Range, AirHandler, Motor240 }
 
     public sealed class BreakerDef
     {

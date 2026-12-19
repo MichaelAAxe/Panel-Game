@@ -2,6 +2,23 @@
 
 Each tested build gets a version number. It shows in the game (bottom right while walking, and at the top of "How to play"), and the commit on GitHub starts with it.
 
+## v1.7: new everyday jobs, bug hunt (Dec 19, 2026)
+
+Asked for by the person: hunt bugs in the code, look up the work residential electricians really do, and add what belongs.
+- New work orders (all with their own nameplates, run lengths, red tags and day of use):
+  - Sump pump: dedicated 15 A receptacle by the pit, GFCI (unfinished basement, no sump exception since the 2020 NEC).
+  - Refrigerator: dedicated 120 V circuit; every kitchen receptacle needs GFCI (2023 NEC 210.8(A)(6) dropped "serving the countertop") and kitchens need AFCI: dual function.
+  - Over-the-range microwave: dedicated 20 A per the instructions, dual function.
+  - Garage door opener: ceiling receptacle, GFCI.
+  - Heated bathroom floor: 960 or 1,200 W mat, continuous load, ground-fault protected (424.99).
+  - Well pump: 1 HP, 230 V, 8 A; breaker up to 250% (430.52) = 20 A; two hots and a ground to the control box by the pressure tank. New circuit kind Motor240: starting inrush doesn't trip the breaker or count as a steady load, and a hot on the neutral bar makes the motor hum and trip its overload.
+  - Pool pump: 1.5 HP, 230 V, 10 A, outside, 2-pole GFCI (680.21(C)), breaker 25 A max.
+  - Mini-splits: about 3 in 10 A/C jobs are a ductless heat pump's outdoor unit, 9,000 to 24,000 BTU, MCA 10 to 19 A, MAX 15 to 30 A. New part: Sparkz 15 A 2-pole GFCI.
+  - Each shows its own box beside the panel (pump control box, pool pump switch box, floor heat thermostat, dedicated receptacle) with a printed label and pilot light.
+- Bug hunt: a new stress test runs every install job's textbook answer 150 times in both code eras (inspection, power-up and payday), and builds 3,000 random work orders. All pass.
+- Fixed: on a fused A/C disconnect, the meter showed the condenser live with a fuse missing. It now reads the disconnect's LINE side and the LOAD side (to the condenser) separately; a leg with no fuse reads 0 V on the load side.
+- Guesses and assumptions to check: pump nameplates and fees are typical values, not one model; 2026 NEC section numbers assumed same as 2023 (210.8, 210.12, 424.99, 430.52, 680.21).
+
 ## v1.6: photoreal pass (Dec 19, 2026)
 
 Asked for by the person: much more realistic, "almost real life" assets and photorealism instead of a cartoony look. Built from a short look at the game in Unity on the person's PC, then in code.

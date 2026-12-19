@@ -336,7 +336,7 @@ namespace PanelGame.Core
             var lugs = job.NewBreakerLugs;
             var b = slot.Breaker;
             bool ev = job.Kind == CircuitKind.EvCharger, ac = job.Kind == CircuitKind.AirConditioner, wh = job.Kind == CircuitKind.WaterHeater,
-                ah = job.Kind == CircuitKind.AirHandler;
+                ah = job.Kind == CircuitKind.AirHandler, motor = job.Kind == CircuitKind.Motor240;
             string dev = job.Device;
             bool OnBreaker(Conductor c) => c.LandedOn != null && lugs.Contains(c.LandedOn);
             var hots = new[] { cable.Hot, cable.Hot2 };
@@ -367,6 +367,7 @@ namespace PanelGame.Core
                     r.Add(EventSeverity.Info, ev
                         ? "One hot is on the neutral bar, so the charger sees 120 V instead of 240 V. It shows a wiring fault and won't charge."
                         : ac ? "One hot is on the neutral bar, so the condenser only gets 120 V. The compressor hums, won't start, and its overload clicks off."
+                        : motor ? $"One hot is on the neutral bar, so the {dev} only gets 120 V. The motor hums, won't start, and its thermal overload trips."
                         : wh ? "One hot is on the neutral bar, so the water heater only gets 120 V and heats at a quarter of its power. The owner gets lukewarm showers."
                         : "One hot is on the neutral bar, so the heater only gets 120 V and puts out a quarter of its heat. The room never warms up.");
                 else
@@ -436,13 +437,14 @@ namespace PanelGame.Core
                     r.FireHazard = true;
                     return r;
                 }
-                if (amps > b.Amps)
+                bool starting = motor && phase.Any(l => l.Name.Contains("starting"));   // inrush lasts a second: an inverse-time breaker rides through it
+                if (amps > b.Amps && !starting)
                 {
                     r.Add(EventSeverity.Warning, $"{what} draws {amps:0.0} A on a {b.Amps} A breaker. It trips within minutes, every time. The breaker is too small for this load.");
                     r.BreakerTripped = true;
                     return r;
                 }
-                if (amps > ampacity)
+                if (amps > ampacity && !starting)
                 {
                     r.Add(EventSeverity.Danger, $"{what} pushes {amps:0.0} A through {cable.Def.Short} rated for {ampacity} A. The breaker holds and the cable in the wall cooks. Fire risk!");
                     r.WireOverheated = true;
@@ -450,6 +452,7 @@ namespace PanelGame.Core
                     return r;
                 }
                 bool steady = job.ContinuousLoad || !wh;   // a tankless heater only fires while hot water runs
+                if (starting) steady = false;
                 if (steady && amps * 1.25 > b.Amps + 0.01)
                 {
                     r.Add(EventSeverity.Warning, $"{what}: {amps:0.0} A is more than 80% of the {b.Amps} A breaker. After a couple of hours of steady load the breaker heats up and trips.");
@@ -460,7 +463,7 @@ namespace PanelGame.Core
                     r.Add(EventSeverity.Warning, $"{what}: {amps:0.0} A for hours keeps {cable.Def.Short} warm. It holds, but the wire is undersized for a continuous load.");
                 r.Add(EventSeverity.Good, (ev
                     ? $"{what} overnight: {amps * 240 / 1000:0.0} kW on a {b.Amps} A 2-pole breaker. The charger's light glows green."
-                    : $"{what}: {amps:0.0} A on a {b.Amps} A 2-pole breaker. " + (ac ? "Cold air pours out of the vents." : ah ? (phase.Count > 1 ? "Warm air pours out of every register." : "The blower hums and air moves through the ducts.") : wh ? (job.ContinuousLoad ? "The tank heats up." : "Hot water comes out the other side in seconds.") : "The room warms up."))
+                    : $"{what}: {amps:0.0} A on a {b.Amps} A 2-pole breaker. " + (ac ? "Cold air pours out of the vents." : ah ? (phase.Count > 1 ? "Warm air pours out of every register." : "The blower hums and air moves through the ducts.") : wh ? (job.ContinuousLoad ? "The tank heats up." : "Hot water comes out the other side in seconds.") : motor ? (job.Device == "well pump" ? "The pressure tank fills and the faucets run strong." : "The pump hums and water swirls through the filter.") : "The room warms up."))
                     + Measure(job, phase.Sum(l => l.Watts)));
             }
 

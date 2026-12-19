@@ -357,7 +357,7 @@ static class Program
             if (!(Passes(acj) && Simulator.Energize(acj).Satisfied)) { Check(false, $"A/C seed {seed} ({acj.Mca} A MCA, {acj.Mocp} A max) passes with its answer"); break; }
         }
         Check(acSizes.Count >= 6 && fusedN > 5 && fusedN < 55, "A/C condensers come in many sizes, some with fusible disconnects");
-        Job FusedAc() { for (int sd = 1; ; sd++) { var x = Solve(Levels.Scenario.AirConditioner, sd); if (x.AcFused) return x; } }
+        Job FusedAc() { for (int sd = 1; ; sd++) { var x = Solve(Levels.Scenario.AirConditioner, sd); if (x.AcFused && x.Mca > 16) return x; } }
         var fa = FusedAc(); fa.AcFuses[1] = 0;
         Check(Has(fa, "ac-fuses") && !Simulator.Energize(fa).Satisfied, "fusible A/C disconnect with an empty clip: one leg dead, and it fails");
         var fb = FusedAc(); fb.AcFuses[0] = fb.AcFuses[1] = 60;
@@ -1604,6 +1604,39 @@ static class Program
         var back = Profile.Deserialize(pr.Serialize());
         Check(back.Money == pr.Money && back.Rank == pr.Rank && back.Level(Skill.Speed) == 1 && back.Tools.SetEquals(pr.Tools), "profile saves and loads");
         Check(RankQuiz.Draw(3, 1).Count == 3, "quiz draws 3 questions");
+
+        // ---- v1.6 bug hunt: every install job, many seeds, both code eras: the textbook answer passes, power-up and
+        // payday don't throw; any random work order builds without throwing ----
+        foreach (var sc in Levels.InstallScenarios)
+        foreach (var ed in new[] { CodeEdition.NEC2026, CodeEdition.NEC2023 })
+        {
+            string bad = null;
+            for (int seed = 1; seed <= 150 && bad == null; seed++)
+            {
+                try
+                {
+                    var fj = Solve(sc, seed, ed);
+                    var frep = Inspector.Inspect(fj, ed);
+                    if (!frep.Passed) { bad = $"seed {seed}: " + string.Join(" | ", frep.Violations.Select(v => v.Section + " " + v.Message)); break; }
+                    var power = Simulator.Energize(fj);
+                    var payday = new Profile().CompleteJob(fj, true, power, 45);
+                    if (payday.Total <= 0) bad = $"seed {seed}: payday {payday.Total}";
+                }
+                catch (Exception ex) { bad = $"seed {seed}: {ex.GetType().Name} {ex.Message}"; }
+            }
+            if (bad != null) Console.WriteLine($"   {sc} {ed} {bad}");
+            Check(bad == null, $"{sc} ({ed}): the textbook answer passes and pays, 150 scrambles");
+        }
+        {
+            string bad = null;
+            for (int seed = 1; seed <= 3000 && bad == null; seed++)
+            {
+                try { var rj = Levels.Scrambled(seed % 2 == 0 ? CodeEdition.NEC2026 : CodeEdition.NEC2023, seed * 7919, null, null); Simulator.Energize(rj); if (rj.Cable == null) bad = $"seed {seed}: {rj.Scenario} has no cable (the panel view's wire loop needs one)"; }
+                catch (Exception ex) { bad = $"seed {seed}: {ex.GetType().Name} {ex.Message}"; }
+            }
+            if (bad != null) Console.WriteLine("   " + bad);
+            Check(bad == null, "3000 random work orders build and power up without an error");
+        }
 
         Console.WriteLine(failures == 0 ? "\nAll checks passed." : $"\n{failures} checks failed.");
         return failures == 0 ? 0 : 1;

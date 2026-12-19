@@ -838,6 +838,7 @@ namespace PanelGame
             else if (job.Kind == CircuitKind.AirConditioner) BuildAcDisconnect();
             else if (job.Split) BuildApplianceReceptacle();
             else if (job.Device == "dishwasher") BuildDishwasherBox();
+            else if (job.Kind == CircuitKind.Motor240 || job.Device != "light") BuildDedicatedStandIn();   // v1.7 jobs
             else BuildLamp();
             if (!job.IsRepair && job.Box == null && !job.IsRoughJob) return;
             // a service call, a device job or a rough-in has no new circuit to power, so there's nothing on the wall beside the panel
@@ -957,6 +958,26 @@ namespace PanelGame
             DeviceLight(g, new Color(1f, 0.45f, 0.15f), 0.5f, 1.2f);
             deviceOff = new Color(0.25f, 0.22f, 0.2f); deviceOn = new Color(0.9f, 0.35f, 0.1f); deviceGlow = new Color(1f, 0.35f, 0.08f) * 1.6f;
             worldLabels.Add((new Vector3(0.47f, -0.41f, 0f), job.Room + " baseboard heaters (240 V)"));
+        }
+
+        /// <summary>v1.7: where a dedicated circuit ends (a pump's control box, the receptacle behind a refrigerator, the
+        /// floor heat thermostat), shown on the wall beside the panel with a pilot light and a printed label.</summary>
+        void BuildDedicatedStandIn()
+        {
+            bool motor = job.Kind == CircuitKind.Motor240;
+            string label = job.Device switch
+            {
+                "well pump" => "Well pump control box (240 V)",
+                "pool pump" => "Pool pump switch box (240 V)",
+                "floor heat thermostat" => "Floor heat thermostat (120 V)",
+                "door opener" => "Garage door opener receptacle",
+                _ => $"{Cap(job.Device)} receptacle (dedicated)",
+            };
+            var body = motor ? new Color(0.55f, 0.58f, 0.6f) : new Color(0.93f, 0.93f, 0.9f);
+            var size = motor ? new Vector3(0.16f, 0.22f, 0.08f) : new Vector3(0.09f, 0.13f, 0.045f);
+            var g = BuildBoxDevice("Dedicated circuit end", new Vector3(0.42f, 0.0f, 0.0f), size, body, label, $"{label} (put your meter on it)");
+            Print(g, motor ? (job.Device == "well pump" ? "PUMP CONTROL  1 HP  230 V" : "POOL PUMP  1.5 HP  230 V") : job.Device.ToUpperInvariant(),
+                  new Vector3(0, -size.y / 2f + 0.03f, -size.z / 2f - 0.003f), 0.011f, new Color(0.1f, 0.1f, 0.12f), TextAnchor.MiddleCenter, size.x * 0.9f);
         }
 
         /// <summary>A white, glossy, rounded wall charger in the style of the popular home Level 2 units (no brand):
