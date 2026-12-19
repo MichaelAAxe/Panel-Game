@@ -117,9 +117,22 @@ namespace PanelGame
             if (onLadder) move = Vector3.zero;   // on the ladder: look around, click; climb down to walk
             if (move.sqrMagnitude > 0)
             {
-                float speed = (shiftHeld ? 3.0f : 1.5f) * (level == Level.Crawl ? 0.45f : level == Level.Attic ? 0.6f : 1f);
+                // sprint while Shift is held, as long as you like (no stamina). Read the key every frame: the GUI
+                // events only report Shift now and then, which gave a burst every couple of seconds
+                bool sprint = keys.Contains(KeyCode.LeftShift) || keys.Contains(KeyCode.RightShift);
+#if ENABLE_LEGACY_INPUT_MANAGER
+                sprint |= Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+#endif
+#if ENABLE_INPUT_SYSTEM
+                var kb = UnityEngine.InputSystem.Keyboard.current;
+                if (kb != null) sprint |= kb.shiftKey.isPressed;
+#endif
+                float speed = (sprint ? 4.2f : 1.5f) * (level == Level.Crawl ? 0.45f : level == Level.Attic ? 0.6f : 1f);
                 var step = Quaternion.Euler(0, fpYaw, 0) * move.normalized * speed * Time.deltaTime;
-                var p = Collide(player.position + step);
+                // small sub-steps, so a sprint at a low frame rate can't jump through a thin wall
+                int n = Mathf.Max(1, Mathf.CeilToInt(step.magnitude / 0.04f));
+                var p = player.position;
+                for (int i = 0; i < n; i++) p = Collide(p + step / n);
                 player.position = new Vector3(p.x, EyeHeight(p.x, p.z), p.z);
             }
             player.rotation = Quaternion.Euler(0, fpYaw, 0);
@@ -298,7 +311,7 @@ namespace PanelGame
             string belt = string.Join("  ", tools.Select((p, i) => $"{i + 1} {p.Label}"));
             GUI.Label(new Rect(12, 900 - 58, vw - 24, 22), "Belt: " + belt, small);
             GUI.Label(new Rect(12, 900 - 34, vw - 24, 22),
-                "WASD move  Shift run  Mouse look  LMB/E use  RMB/Q put back  Tab menus  " + (Site != null ? "R bit/depth gauge  " : "") + (NearBox ? "V UP CLOSE AT THE BOX" : "V inspect view") + "  M meter volts/ohms  I inspector  T truck  B Buzz  C career  " + (CanFinish ? "F FINISH JOB" : "F finish job"), small);
+                "WASD move  Shift sprint  Mouse look  LMB/E use  RMB/Q put back  Tab menus  " + (Site != null ? "R bit/depth gauge  " : "") + (NearBox ? "V UP CLOSE AT THE BOX" : "V inspect view") + "  M meter volts/ohms  I inspector  T truck  B Buzz  C career  " + (CanFinish ? "F FINISH JOB" : "F finish job"), small);
             var ver = new GUIStyle(small) { alignment = TextAnchor.LowerRight };
             ver.normal.textColor = new Color(1f, 1f, 1f, 0.45f);
             GUI.Label(new Rect(vw - 612, 900 - 20, 600, 18), GameVersion.GameName + "   " + GameVersion.Title, ver);

@@ -2,6 +2,13 @@
 
 Each tested build gets a version number. It shows in the game (bottom right while walking, and at the top of "How to play"), and the commit on GitHub starts with it.
 
+## v1.5.1: real sprint (Dec 18, 2026)
+
+Reported by the person: holding Shift only gave a fast step every 2 or 3 seconds.
+- Cause: Shift was read from the GUI's events, which only report it now and then.
+- Fix: Shift is read every frame now. Hold it to sprint (4.2 m/s, walking is 1.5), for as long as you like: no stamina. Slower in the attic and the crawl space.
+- Movement takes small sub-steps, so sprinting at a low frame rate can't slip through a thin wall.
+
 ## v1.5: rounded, softer shapes (Dec 18, 2026)
 
 Asked for by the person: fewer hard edges, like the car, for a more realistic look.
