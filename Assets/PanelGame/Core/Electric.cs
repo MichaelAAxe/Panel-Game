@@ -411,6 +411,8 @@ namespace PanelGame.Core
                 n.Source("gen:H", "gen:N", 120, 0.06, "generator:L1");
                 n.Source("gen:N", "gen:H2", 120, 0.06, "generator:L2");
             }
+            if (box.Place == BoxPlace.CeilingFan && box.TwoSwitches)
+                n.R(FarEnd(k, "H"), FarEnd(k, "R"), 0.002, "second switch");   // both switches by the door ON: the red is a switched hot too
             if (box.Place == BoxPlace.Doorbell)
             {
                 n.R(BellTrans, BellFront, 16, "load:chime");                       // the chime's coil
@@ -482,6 +484,14 @@ namespace PanelGame.Core
                     case DeviceKind.SmokeAlarm:
                         // about half a watt between its black and white leads; the red interconnect only signals
                         if (d.Leads != null) n.R(BoxNode(d.Leads.Wire("H")), BoxNode(d.Leads.Wire("N")), 28800, "load:smoke alarm");
+                        break;
+                    case DeviceKind.CeilingFan:
+                        // the motor (about 50 W) on its black lead, the LED light kit (about 18 W) on its blue
+                        n.R(BoxNode(d.Leads.Wire("H")), BoxNode(d.Leads.Wire("N")), 288, "load:fan motor");
+                        n.R(BoxNode(d.Leads.Wire("L")), BoxNode(d.Leads.Wire("N")), 800, "load:fan light");
+                        break;
+                    case DeviceKind.LightFixture:
+                        if (d.Leads != null) n.R(BoxNode(d.Leads.Wire("H")), BoxNode(d.Leads.Wire("N")), 240, "load:ceiling light");
                         break;
                     case DeviceKind.Transformer:
                         // the primary winding across its black and white leads (a burned-out one is open)

@@ -111,7 +111,7 @@ namespace PanelGame.Core
                 bool pack = d.Id == "rec15tr";
                 list.Add(new StockDef
                 {
-                    Id = d.Id, Name = d.Name, Group = d.Kind == DeviceKind.Disconnect ? "Disconnects" : d.Kind == DeviceKind.SmokeAlarm ? "Smoke and CO alarms" : d.Kind == DeviceKind.Transformer ? "Doorbells and low voltage" : d.Kind == DeviceKind.TransferSwitch ? "Generators and transfer switches" : d.Kind == DeviceKind.MeterSocket ? "Meter sockets and service" : d.Kind == DeviceKind.LoadCenter ? "Panels and feeders" : d.WeatherResistant ? "Outdoor" : d.IsSwitch ? "Switches and dimmers" : "Receptacles",
+                    Id = d.Id, Name = d.Name, Group = d.Kind == DeviceKind.Disconnect ? "Disconnects" : d.Kind == DeviceKind.CeilingFan || d.Kind == DeviceKind.FanBrace ? "Ceiling fans" : d.Kind == DeviceKind.SmokeAlarm ? "Smoke and CO alarms" : d.Kind == DeviceKind.Transformer ? "Doorbells and low voltage" : d.Kind == DeviceKind.TransferSwitch ? "Generators and transfer switches" : d.Kind == DeviceKind.MeterSocket ? "Meter sockets and service" : d.Kind == DeviceKind.LoadCenter ? "Panels and feeders" : d.WeatherResistant ? "Outdoor" : d.IsSwitch ? "Switches and dimmers" : "Receptacles",
                     Kind = StockKind.Device, PackQty = pack ? 10 : 1, PackPrice = Math.Round(d.Price * (pack ? 10 : 1), 2), PackName = pack ? "contractor 10-pack" : "each",
                     PackBulk = d.HasLugs ? 3 : pack ? 2 : 0.3,
                     UsedFor = DeviceUse(d),
@@ -162,7 +162,7 @@ namespace PanelGame.Core
             Add("nailplate", "Steel nail plates", "Rough-in", StockKind.NailPlate, 25, 12.5, "box of 25", 1, "Over holes closer than 1-1/4 in to the face of a stud (300.4(A)(1))");
             Add("thhn", "THWN-2 stranded wire on spools", "Conduit", StockKind.Coming, 500, 0, "500 ft spool", 4, "Pulling through conduit", "a later build");
             Add("pvc", "3/4 in PVC conduit and fittings", "Conduit", StockKind.Coming, 10, 0, "10 ft sticks", 3, "Outdoor runs", "a later build");
-            Add("oldwork", "Old-work boxes and fan braces", "Boxes (old work)", StockKind.Coming, 10, 0, "box of 10", 2, "Adding outlets and switches in finished walls", "a later build");
+            Add("oldwork", "Old-work boxes", "Boxes (old work)", StockKind.Coming, 10, 0, "box of 10", 2, "Adding outlets and switches in finished walls", "a later build");
             return list;
         }
 
@@ -186,6 +186,9 @@ namespace PanelGame.Core
             "meter100" => "Old 100 A services only",
             "bell16-10" => "Plain doorbell chimes: 16 V",
             "bell16-30" => "Video doorbells (and chimes): 16 V at 30 VA",
+            "fan44" => "Ceiling fan swaps in small rooms (up to about 12 ft square)",
+            "fan52" => "Ceiling fan swaps in bigger rooms",
+            "fanbrace" => "Any fan hung where a light was: the old box isn't rated for a fan (314.27(C))",
             "xfmr24-40" => "Furnaces and thermostats: 24 V is too much for a 16 V chime",
             _ => "Water heaters and other 240 V appliances: a disconnect within sight",
         };
@@ -335,6 +338,7 @@ namespace PanelGame.Core
                 if (box.FeederId != null) Use(box.FeederId, box.FeederFeet, Sub.FeederName(box.FeederId));
                 if (box.NewPlateId != null) Use(box.NewPlateId, 1, SupplyHouse.Get(box.NewPlateId)?.Name ?? "Wall plate");
                 if (box.New != null) foreach (var g in box.New.Fuses.Where(f => f > 0).GroupBy(f => f)) Use(Devices.FuseId(g.Key), g.Count(), $"{g.Key} A fuses");
+                if (box.BraceUsed) Use("fanbrace", 1, Devices.Get("fanbrace").Name);
                 if (box.SplicesMadeLever > 0) Use("lever", box.SplicesMadeLever, "Lever connectors");
                 if (box.SplicesMadeNut > 0) Use("wirenut", box.SplicesMadeNut, "Wire nuts");
                 if (box.TapsMade > 0) Use("tapline", box.TapsMade, "Multi-tap connectors");

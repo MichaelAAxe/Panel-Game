@@ -200,11 +200,13 @@ namespace PanelGame.Core
             GenInlet,
             // v1.10: replace the hallway's old hardwired smoke alarm (device work)
             SmokeAlarm,
+            // v1.11: swap a bedroom's ceiling light for a ceiling fan with a light kit (device work)
+            CeilingFan,
         }
         public static readonly Scenario[] AllScenarios = (Scenario[])Enum.GetValues(typeof(Scenario));
         public static readonly Scenario[] RepairScenarios =
             { Scenario.LooseNeutral, Scenario.LooseHot, Scenario.ServiceNeutral, Scenario.SharedNeutral, Scenario.OpenGround, Scenario.TrippedGfci, Scenario.Backstab };
-        public static readonly Scenario[] DeviceScenarios = { Scenario.ReceptacleSwap, Scenario.GfciSwap, Scenario.DimmerSwap, Scenario.WhDisconnect, Scenario.AcDisconnect, Scenario.OutdoorReceptacle, Scenario.Doorbell, Scenario.Generator, Scenario.Service, Scenario.Subpanel, Scenario.SmokeAlarm };
+        public static readonly Scenario[] DeviceScenarios = { Scenario.ReceptacleSwap, Scenario.GfciSwap, Scenario.DimmerSwap, Scenario.WhDisconnect, Scenario.AcDisconnect, Scenario.OutdoorReceptacle, Scenario.Doorbell, Scenario.Generator, Scenario.Service, Scenario.Subpanel, Scenario.SmokeAlarm, Scenario.CeilingFan };
         public static readonly Scenario[] RoughScenarios = { Scenario.RoughReceptacles, Scenario.RoughFan, Scenario.RoughRoom };
         public static readonly Scenario[] InstallScenarios = AllScenarios.Where(x => !RepairScenarios.Contains(x) && !DeviceScenarios.Contains(x) && !RoughScenarios.Contains(x)).ToArray();
         public static bool IsRepair(Scenario s) => RepairScenarios.Contains(s);
@@ -1014,6 +1016,27 @@ namespace PanelGame.Core
                     job.WorkOrder = $"The hardwired smoke alarm on the {hall.ToLowerInvariant()} ceiling outside the bedrooms is from 2009, and it chirps. Smoke alarms are good for ten years. Swap it for a new hardwired alarm: they're interconnected, {alarms} in the house, so when one sounds they all do. The new alarm's harness won't plug into the old one, so the harness gets swapped too. Kill the circuit, twist the old alarm off its plate, and splice the new harness in: black to the blacks, white to the whites, red (the interconnect) to the reds. Then twist it on and press TEST: every alarm in the house should go off."
                         + (co ? $" {plan.Customer}' home inspector wrote up that there's no carbon monoxide alarm, and the house has an attached garage: this one has to be a combination smoke and CO alarm." : "");
                     job.Fee = co ? 185 : 165;
+                    return;
+                }
+                case Scenario.CeilingFan:
+                {
+                    // a bedroom that has a plain light on the ceiling (the main bedroom already has a fan)
+                    var room = plan.Rooms.Where(r => r.Use == RoomUse.Bedroom && !r.Name.StartsWith("Main")).Select(r => r.Name).OrderBy(_ => rng.Next()).FirstOrDefault()
+                        ?? plan.Rooms.FirstOrDefault(r => r.Use == RoomUse.Office)?.Name ?? plan.Rooms.First(r => r.Use == RoomUse.Bedroom).Name;
+                    var c = Pick(x => x.Use == CircuitUse.General && (x.LightRooms.Contains(room) || x.Rooms.Contains(room)))
+                        ?? Pick(x => x.Use == CircuitUse.General && x.Rooms.Count > 0);
+                    bool two = rng.NextDouble() < 0.5;
+                    bool big = rng.NextDouble() < 0.5;
+                    BoxSetups.FanBox(job, rng, p.Circuits.IndexOf(c), room, two, c.Awg);
+                    job.Room = room;
+                    job.Device = "ceiling fan";
+                    string r0 = room.Contains("'") ? room : room.ToLowerInvariant();
+                    job.Title = "Swap a ceiling light for a fan";
+                    job.WorkOrder = $"{char.ToUpperInvariant(plan.Customer[0]) + plan.Customer.Substring(1)} want the flush light on the {r0} ceiling swapped for a {(big ? 52 : 44)} in ceiling fan with a light kit (the room is {(big ? "big enough for a 52" : "small: a 44 in fan")}). Bring the fan from your van. "
+                        + (two ? "There are two switches by the door, and the second one doesn't do anything: the builder ran 14/3 up to the light and capped the red, for a fan someday. They want the fan on one switch and its light on the other. "
+                               : "There's one switch by the door: the fan and its light can both run off it (the fan's pull chains pick). ")
+                        + "Kill the light's circuit, take the old fixture down and look at the box it hung from: a fan weighs a lot more than a light and wobbles while it runs. The fan's leads are black (the motor), blue (the light kit), white and green. When it's up, turn the power on and try it.";
+                    job.Fee = two ? 210 : 185;
                     return;
                 }
                 case Scenario.Doorbell:

@@ -688,9 +688,9 @@ static class Program
 
     /// The hallway smoke alarm: twisted off, the old harness unspliced, the new alarm's black, white and red wire-nutted to
     /// both cables' black, white and red, twisted back on.
-    static Job SolveSmoke(int seed, string id = null, bool redToHot = false, bool skipRed = false)
+    static Job SolveSmoke(int seed, string id = null, bool redToHot = false, bool skipRed = false, CodeEdition e = CodeEdition.NEC2026)
     {
-        var j = Levels.Scrambled(CodeEdition.NEC2026, seed, Levels.Scenario.SmokeAlarm);
+        var j = Levels.Scrambled(e, seed, Levels.Scenario.SmokeAlarm);
         var b = j.Box;
         b.PlateOn = false;
         foreach (var t in b.Splices.ToList()) foreach (var w in t.Landed.ToList()) j.Unland(w);
@@ -706,6 +706,34 @@ static class Program
         if (!skipRed && !redToHot) b.Splice(j, false, x.Wire("R"), y.Wire("R"), d.Leads.Wire("R"));
         else { b.Splice(j, false, x.Wire("R"), y.Wire("R")); if (skipRed) d.Leads.Wire("R").Capped = true; }
         b.Splice(j, false, x.Wire("G"), y.Wire("G"));
+        b.PlateOn = true;
+        return j;
+    }
+
+    /// The ceiling fan: the old fixture dropped and unspliced, a fan brace in its place, the fan hung and spliced (black to
+    /// black, blue to red with 14/3 or in with the blacks with 14/2, white to white, green to bare), canopy up.
+    static Job SolveFan(int seed, CodeEdition e = CodeEdition.NEC2026, bool brace = true, bool blueOnBlack = false, bool skipGround = false, string id = "fan52")
+    {
+        var j = Levels.Scrambled(e, seed, Levels.Scenario.CeilingFan);
+        var b = j.Box;
+        b.PlateOn = false;
+        foreach (var t in b.Splices.ToList()) foreach (var w in t.Landed.ToList()) if (b.CableOf(w)?.Role == CableRole.Lead) j.Unland(w);
+        Ok(b.WhyCantRemoveOld(), "old fixture down");
+        b.Old = null;
+        if (brace) { Ok(b.WhyCantPlaceNew(Devices.Get("fanbrace")), "fan brace"); b.InstallBrace(); }
+        Ok(b.WhyCantPlaceNew(Devices.Get(id)), "fan up");
+        var d = NewDevice(j, id);
+        d.InBox = true;
+        var line = b.Line;
+        // the old splices are still on the cable's wires (one wire each now): take them off and splice fresh
+        foreach (var w in line.Wires) if (w.LandedOn != null) j.Unland(w);
+        b.Splices.RemoveAll(t => t.Landed.Count == 0);
+        bool two = line.Wire("R") != null;
+        if (two && !blueOnBlack) { b.Splice(j, false, line.Wire("H"), d.Leads.Wire("H")); b.Splice(j, false, line.Wire("R"), d.Leads.Wire("L")); }
+        else { b.Splice(j, false, line.Wire("H"), d.Leads.Wire("H"), d.Leads.Wire("L")); if (two) b.Splice(j, false, line.Wire("R")); }
+        b.Splice(j, false, line.Wire("N"), d.Leads.Wire("N"));
+        if (!skipGround) b.Splice(j, false, line.Wire("G"), d.Leads.Wire("G"));
+        else { b.Splice(j, false, line.Wire("G")); d.Leads.Wire("G").Capped = true; }
         b.PlateOn = true;
         return j;
     }
@@ -1093,6 +1121,8 @@ static class Program
                     Levels.Scenario.Generator => SolveGen(seed, ed),
                     Levels.Scenario.Service => SolveService(seed, ed),
                     Levels.Scenario.Subpanel => SolveSub(seed, ed),
+                    Levels.Scenario.SmokeAlarm => SolveSmoke(seed, e: ed),
+                    Levels.Scenario.CeilingFan => SolveFan(seed, ed),
                     _ => SolveDisconnect(seed, ed),
                 };
                 var report = Inspector.Inspect(j, ed);
@@ -1566,6 +1596,28 @@ static class Program
             var smc = SolveSmoke(coSeed, "smoke-pe");
             Check(Has(smc, "smoke-alarm"), "a smoke-only alarm where the work order wants smoke + CO gets a red tag");
             Check(Passes(SolveSmoke(coSeed)), "a combination smoke + CO alarm passes");
+        }
+
+        // ---- v1.11: ceiling fans ----
+        {
+            int s2 = Enumerable.Range(1, 60).First(sd => !Levels.Scrambled(CodeEdition.NEC2026, sd, Levels.Scenario.CeilingFan).Box.TwoSwitches);
+            int s3 = Enumerable.Range(1, 60).First(sd => Levels.Scrambled(CodeEdition.NEC2026, sd, Levels.Scenario.CeilingFan).Box.TwoSwitches);
+            var f0 = Levels.Scrambled(CodeEdition.NEC2026, s3, Levels.Scenario.CeilingFan);
+            Check(!f0.Box.FanRated && f0.Box.WhyCantReach() != null && f0.Box.Splices.Count == 4 && BoxCheck.Live(f0).Volts(Grid.BoxNode(f0.Box.Old.Leads.Wire("H")), Grid.BoxNode(f0.Box.Old.Leads.Wire("N"))) > 110,
+                "ceiling fan: the old light is up and lit, on a light-duty box, the 14/3's red capped");
+            var fa = SolveFan(s2); var fb = SolveFan(s3);
+            Check(Passes(fa) && Passes(fb) && BoxCheck.NotWorking(fa, BoxCheck.Live(fa), true).Count == 0 && BoxCheck.NotWorking(fb, BoxCheck.Live(fb), true).Count == 0,
+                "ceiling fan on a brace: 14/2 (blue with the blacks) and 14/3 (blue on red) both pass and run");
+            var fnb = SolveFan(s2, brace: false);
+            Check(Has(fnb, "fan-box") && !Passes(fnb), "a fan on the old pancake box gets red-tagged (314.27(C))");
+            var fbb = SolveFan(s3, blueOnBlack: true);
+            Check(Has(fbb, "ceiling-fan") && BoxCheck.NotWorking(fbb, BoxCheck.Live(fbb), true).Any(m => m.Contains("does nothing")), "with 14/3 and the blue on the black, the second switch does nothing");
+            var fng = SolveFan(s2, skipGround: true);
+            Check(Has(fng, "device-ground"), "a fan with its green lead capped off fails the ground check");
+            var fo = Levels.Scrambled(CodeEdition.NEC2026, s2, Levels.Scenario.CeilingFan);
+            Check(fo.Box.WhyCantPlaceNew(Devices.Get("fanbrace")) != null && fo.Box.WhyCantPlaceNew(Devices.Get("fan52")) != null, "no brace or fan until the old light is down");
+            var fm = SolveFan(s3);
+            Check(fm.Box.MaterialCost >= 149 + 24, "the fan and the brace come off the truck");
         }
 
         // ---- scrambled work orders ----

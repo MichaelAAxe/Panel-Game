@@ -193,6 +193,8 @@ namespace PanelGame
                     ? $"Generator hookup: the {job.Box.GenKw:0} kW standby generator sits on its pad by the garage's big door, and the junction box for its transfer switch is on the garage wall beside it. Bring a transfer switch from your van (T beside it): it goes in a bucket by the generator. Kill the transfer switch's breaker at the panel before you open anything."
                     : job.Box.Site == "smoke"
                     ? $"Smoke alarm work: the old hardwired alarm is on the {job.Box.Room.ToLowerInvariant()} ceiling outside the bedrooms, {job.Box.Alarms} alarms on its interconnect. Bring a new hardwired alarm from your van (T beside it): it goes in a bucket under it. Kill the alarms' circuit at the panel first. The left panel has its TEST button."
+                    : job.Box.Site == "fan"
+                    ? $"Ceiling fan work: the light to swap is in the middle of the {(job.Box.Room.Contains("'") ? job.Box.Room : job.Box.Room.ToLowerInvariant())} ceiling. Bring the fan and a fan brace from your van (T beside it): they go in a bucket under it. Kill the light's circuit at the panel first. The left panel has the wall switch{(job.Box.TwoSwitches ? "es" : "")} by the door."
                     : job.Box.Site == "bell"
                     ? "Doorbell work: the doorbell transformer is on a junction box on the garage's back wall, right of the panel, and its bell wire runs up the wall to the chime and the button. Your meter can read its low-voltage screws with the cover on. Bring a transformer from your van (T beside it) if it needs one: it goes in a bucket by the panel. The left panel has a button to press the doorbell."
                     : job.Box.Site == "outdoor"

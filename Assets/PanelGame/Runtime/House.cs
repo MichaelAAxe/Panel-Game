@@ -83,7 +83,7 @@ namespace PanelGame
 
         void LayOutRancher()
         {
-            rooms.Clear(); openings.Clear(); outletCounts.Clear(); wallDevices.Clear(); smokeProps.Clear();
+            rooms.Clear(); openings.Clear(); outletCounts.Clear(); wallDevices.Clear(); smokeProps.Clear(); ceilingFixtures.Clear();
             var rancherPlan = Houses.Rancher();
             void R(string name, float x0, float z0, float x1, float z1, Color paint, string noOutlets = "", bool decora = false)
             {
@@ -140,7 +140,7 @@ namespace PanelGame
         /// <summary>A generated house: its rooms, doors and windows straight from the plan.</summary>
         void LayOutPlan(HousePlan p)
         {
-            rooms.Clear(); openings.Clear(); outletCounts.Clear(); wallDevices.Clear(); smokeProps.Clear();
+            rooms.Clear(); openings.Clear(); outletCounts.Clear(); wallDevices.Clear(); smokeProps.Clear(); ceilingFixtures.Clear();
             foreach (var pr in p.Rooms.Where(x => x.Use != RoomUse.Garage))
             {
                 var r = new Room
@@ -565,6 +565,7 @@ namespace PanelGame
         {
             float dt = Time.deltaTime;
             foreach (var (t, r) in fans) if (r.On && t != null) t.Rotate(0f, 150f * dt, 0f, Space.Self);
+            UpdateFanJob(dt);   // v1.11 (FanWork.cs)
         }
 
         // ================= helpers =================

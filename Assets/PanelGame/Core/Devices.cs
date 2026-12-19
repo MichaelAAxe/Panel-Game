@@ -10,7 +10,7 @@ using System.Linq;
 
 namespace PanelGame.Core
 {
-    public enum DeviceKind { Receptacle, Gfci, AfciReceptacle, Switch, Dimmer, Disconnect, Transformer, TransferSwitch, MeterSocket, LoadCenter, SmokeAlarm }
+    public enum DeviceKind { Receptacle, Gfci, AfciReceptacle, Switch, Dimmer, Disconnect, Transformer, TransferSwitch, MeterSocket, LoadCenter, SmokeAlarm, CeilingFan, LightFixture, FanBrace }
 
     /// <summary>Where the box sits on its circuit.</summary>
     public enum BoxPlace
@@ -34,6 +34,9 @@ namespace PanelGame.Core
         /// <summary>A hardwired smoke alarm on a ceiling box (v1.10): 14/3 in from the last alarm and on to the next, the
         /// alarm's harness (black, white, red interconnect) spliced to them, the alarm twisted onto its mounting plate.</summary>
         SmokeAlarm,
+        /// <summary>A ceiling light box in a bedroom (v1.11): the switch leg comes in (14/2, or 14/3 for two switches), the
+        /// old light fixture comes down and a ceiling fan with a light kit goes up, on a fan-rated box.</summary>
+        CeilingFan,
     }
 
     /// <summary>Where a cable in the box goes: back toward the panel, on to more outlets, up to the light, or to the appliance.</summary>
@@ -64,9 +67,14 @@ namespace PanelGame.Core
         public bool NotSold;
         /// <summary>A smoke alarm that's also a carbon monoxide alarm (v1.10).</summary>
         public bool Co;
+        /// <summary>A ceiling fan's blade span, in inches (v1.11).</summary>
+        public int Inches;
         /// <summary>Mounted on the wall or a box and wired in place (a disconnect, a doorbell transformer): its terminals
         /// are reached where it hangs, it never gets pulled out of a box on its wires.</summary>
-        public bool WallMounted => Kind == DeviceKind.Disconnect || Kind == DeviceKind.Transformer || Kind == DeviceKind.TransferSwitch || Kind == DeviceKind.MeterSocket || Kind == DeviceKind.LoadCenter || Kind == DeviceKind.SmokeAlarm;
+        public bool WallMounted => Kind == DeviceKind.Disconnect || Kind == DeviceKind.Transformer || Kind == DeviceKind.TransferSwitch || Kind == DeviceKind.MeterSocket || Kind == DeviceKind.LoadCenter || Kind == DeviceKind.SmokeAlarm || HangsFromBox;
+        /// <summary>Hangs from a ceiling box on its own leads: a ceiling fan or a light fixture (v1.11), or a fan brace (it
+        /// replaces the box).</summary>
+        public bool HangsFromBox => Kind == DeviceKind.CeilingFan || Kind == DeviceKind.LightFixture || Kind == DeviceKind.FanBrace;
         /// <summary>Box lugs torqued to a label value, one conductor each, a ground bar, a cover (a disconnect, a transfer switch).</summary>
         public bool HasLugs => Kind == DeviceKind.Disconnect || Kind == DeviceKind.TransferSwitch || Kind == DeviceKind.MeterSocket || Kind == DeviceKind.LoadCenter;
         /// <summary>Comes in the customer's colors (receptacles, switches, dimmers).</summary>
@@ -124,6 +132,11 @@ namespace PanelGame.Core
             new DeviceDef { Id = "smoke-pe", Name = "Sentrel hardwired photoelectric smoke alarm (120 V, 10-year sealed battery, interconnectable, with harness)", Short = "Sentrel smoke alarm", Kind = DeviceKind.SmokeAlarm, Amps = 1, Price = 34.00 },
             new DeviceDef { Id = "smoke-co", Name = "Sentrel hardwired combination smoke and CO alarm (120 V, 10-year sealed battery, interconnectable, with harness)", Short = "Sentrel smoke + CO alarm", Kind = DeviceKind.SmokeAlarm, Amps = 1, Price = 56.00, Co = true },
             new DeviceDef { Id = "smoke-old", Name = "Old ionization smoke alarm (2009, 9 V backup)", Short = "old smoke alarm", Kind = DeviceKind.SmokeAlarm, Amps = 1, NotSold = true },
+            // v1.11: ceiling fans with LED light kits (made-up brand Galewood), the fan-rated brace they need, and the old fixture
+            new DeviceDef { Id = "fan44", Name = "Galewood 44 in ceiling fan with LED light kit (3-speed, black fan lead, blue light lead, fan-rated mounting bracket)", Short = "Galewood 44 in fan", Kind = DeviceKind.CeilingFan, Amps = 1, Inches = 44, Price = 119.00 },
+            new DeviceDef { Id = "fan52", Name = "Galewood 52 in ceiling fan with LED light kit (3-speed, black fan lead, blue light lead, fan-rated mounting bracket)", Short = "Galewood 52 in fan", Kind = DeviceKind.CeilingFan, Amps = 1, Inches = 52, Price = 149.00 },
+            new DeviceDef { Id = "fanbrace", Name = "Old-work fan brace with a fan-rated box (expands between the joists through the hole, listed for fans up to 70 lb)", Short = "Fan brace and box", Kind = DeviceKind.FanBrace, Amps = 1, Price = 24.00 },
+            new DeviceDef { Id = "fixture-old", Name = "Old flush-mount ceiling light (glass dome)", Short = "old ceiling light", Kind = DeviceKind.LightFixture, Amps = 1, NotSold = true },
         };
 
         static DeviceDef T(string id, string name, string shortName, double volts, double va, double price) =>
@@ -292,6 +305,12 @@ namespace PanelGame.Core
                 case DeviceKind.SmokeAlarm:
                     d.Leads = BoxSetups.AlarmLeads("l" + tag);
                     break;
+                case DeviceKind.CeilingFan:
+                    d.Leads = BoxSetups.FanLeads("l" + tag);
+                    break;
+                case DeviceKind.LightFixture:
+                    d.Leads = BoxSetups.Leads("l" + tag);
+                    break;
                 case DeviceKind.Transformer:
                     Add("S1", TerminalKind.LowVolt, "low-voltage screw 1");
                     Add("S2", TerminalKind.LowVolt, "low-voltage screw 2");
@@ -310,6 +329,9 @@ namespace PanelGame.Core
             DeviceKind.Disconnect => "disconnect",
             DeviceKind.Transformer => "transformer",
             DeviceKind.SmokeAlarm => "smoke alarm",
+            DeviceKind.CeilingFan => "ceiling fan",
+            DeviceKind.LightFixture => "light fixture",
+            DeviceKind.FanBrace => "fan brace",
             DeviceKind.TransferSwitch => "transfer switch",
             DeviceKind.MeterSocket => "meter socket",
             DeviceKind.LoadCenter => "panel",
@@ -394,10 +416,15 @@ namespace PanelGame.Core
         /// combination smoke and CO alarm, and you're holding the alarm's TEST button.</summary>
         public int Alarms;
         public bool WantCo, SmokeTestHeld;
+        /// <summary>Ceiling fan jobs: the box is on a fan-rated brace (the old one was a light-duty pancake box), and the
+        /// switch leg is 14/3 (two switches by the door: black for the fan, red for its light).</summary>
+        public bool FanRated, TwoSwitches;
         /// <summary>Doorbell jobs: the customer put in a video doorbell (it needs 16 V at 30 VA), and you're pressing the button right now.</summary>
         public bool VideoDoorbell, BellPressed;
         /// <summary>A junction box with a blank cover: a disconnect's old J-box or a doorbell transformer's box.</summary>
-        public bool JBoxSite => Place == BoxPlace.Disconnect || Place == BoxPlace.Doorbell || Place == BoxPlace.Service || Place == BoxPlace.Subpanel || Place == BoxPlace.SmokeAlarm;
+        public bool JBoxSite => Place == BoxPlace.Disconnect || Place == BoxPlace.Doorbell || Place == BoxPlace.Service || Place == BoxPlace.Subpanel || Place == BoxPlace.SmokeAlarm || Place == BoxPlace.CeilingFan;
+        /// <summary>A box in the ceiling that something hangs from on its leads (a smoke alarm, a light, a fan).</summary>
+        public bool CeilingSite => Place == BoxPlace.SmokeAlarm || Place == BoxPlace.CeilingFan;
         /// <summary>Low-voltage parts outside the box: a transformer's screws, the bell wire. Reached with the cover on.</summary>
         public bool OutsideBox(Terminal t) => t != null && t.Kind == TerminalKind.LowVolt;
         public bool OutsideBox(Conductor w) => CableOf(w)?.Role == CableRole.Bell;
@@ -476,7 +503,8 @@ namespace PanelGame.Core
             !PlateOn ? null
             : Place == BoxPlace.Service ? "Take the meter socket's cover off first (empty hand on it)."
             : Place == BoxPlace.Subpanel ? "Take the panel's cover off first (a screwdriver on it)."
-                        : Place == BoxPlace.SmokeAlarm ? "Twist the smoke alarm off its mounting plate first (empty hand on it)."
+            : Place == BoxPlace.SmokeAlarm ? "Twist the smoke alarm off its mounting plate first (empty hand on it)."
+            : Place == BoxPlace.CeilingFan ? (Current?.Def.Kind == DeviceKind.CeilingFan ? "Lower the fan's canopy first (empty hand on the fan)." : "Take the light's dome off and drop the fixture first (empty hand on it).")
             : !JBoxSite ? "Take the plate off first (a screwdriver on its screw)."
             : New == null || Place == BoxPlace.Doorbell ? "Take the junction box's cover off first (a screwdriver on its screws)." : "Open the disconnect's cover first.";
 
@@ -577,6 +605,8 @@ namespace PanelGame.Core
                 return MeterIn ? "Pull the meter first." : Old.Wires.Any() ? "Take every conductor off the old socket's lugs first." : null;
             if (Old.Def.Kind == DeviceKind.SmokeAlarm)
                 return PlateOn ? "Twist the old alarm off its mounting plate first." : Old.AllWires.Any() ? "Untwist the wire nuts on the old alarm's harness first (black, white and red)." : null;
+            if (Old.Def.Kind == DeviceKind.LightFixture)
+                return PlateOn ? "Drop the old fixture off the box first." : Old.AllWires.Any() ? "Untwist the wire nuts on the old fixture's leads first (black, white and green)." : null;
             if (Old.Def.Kind == DeviceKind.Transformer)
                 return Old.AllWires.Any() ? "Untwist the wire nuts on the old transformer's leads and take the bell wires off its screws first." : null;
             if (Old.InBox) return $"The {Old.Name} is still screwed into the box.";
@@ -594,6 +624,14 @@ namespace PanelGame.Core
                 return null;
             }
             if (Place == BoxPlace.Doorbell) return "This job is the doorbell transformer.";
+            if (def.Kind == DeviceKind.CeilingFan || def.Kind == DeviceKind.FanBrace || Place == BoxPlace.CeilingFan)
+            {
+                if (Place != BoxPlace.CeilingFan) return def.Kind == DeviceKind.FanBrace ? "A fan brace is for hanging a ceiling fan." : "A ceiling fan hangs from a ceiling box: this job isn't one.";
+                if (def.Kind == DeviceKind.FanBrace) return WhyCantBrace();
+                if (def.Kind != DeviceKind.CeilingFan) return "This job is the ceiling fan.";
+                if (Old != null) return "Take the old light fixture down first.";
+                return null;
+            }
             if (def.Kind == DeviceKind.SmokeAlarm || Place == BoxPlace.SmokeAlarm)
             {
                 if (Place != BoxPlace.SmokeAlarm) return "A smoke alarm goes on the ceiling, not in this box.";
@@ -646,10 +684,28 @@ namespace PanelGame.Core
                 return New.AllWires.Any() ? $"Take the wires off the {New.Name} first (its leads and its screws)." : null;
             if (New.Def.Kind == DeviceKind.SmokeAlarm)
                 return PlateOn ? "Twist the alarm off its mounting plate first." : New.AllWires.Any() ? $"Untwist the wire nuts on the {New.Name}'s harness first." : null;
+            if (New.Def.Kind == DeviceKind.CeilingFan)
+                return PlateOn ? "Lower the fan's canopy first." : New.AllWires.Any() ? "Untwist the wire nuts on the fan's leads first." : null;
             if (New.InBox) return $"The {New.Name} is screwed in. Back its screws out first.";
             if (New.Wires.Any()) return $"Take the wires off the {New.Name} first.";
             return null;
         }
+
+        /// <summary>Swapping the light-duty box for a fan brace with a fan-rated box: the old fixture down, nothing hanging
+        /// from the box yet.</summary>
+        public string WhyCantBrace()
+        {
+            if (Place != BoxPlace.CeilingFan) return "A fan brace is for hanging a ceiling fan.";
+            if (FanRated) return "The box is already a fan-rated box on a brace.";
+            if (Old != null) return "Take the old light fixture down first.";
+            if (New != null) return "Take the fan back down off the box first.";
+            return null;
+        }
+
+        /// <summary>The old pancake box comes out, the brace goes up through the hole and spins out tight between the joists,
+        /// the new box bolts to it and the cable comes into it, its splices (a capped red) riding along.</summary>
+        public void InstallBrace() { FanRated = true; BraceUsed = true; }
+        public bool BraceUsed;
 
         /// <summary>Plate (or cover) back on. plateId: a plate in your hand from the truck, or null to reuse the old one.</summary>
         public string WhyCantPlate(string plateId)
@@ -670,7 +726,7 @@ namespace PanelGame.Core
         /// <summary>What this box's job used off the truck, at supply house prices.</summary>
         public double MaterialCost =>
             (New != null ? New.Def.Price + New.Brk.Where(x => x != null && x != "=").Sum(x => Catalog.Breaker(x)?.Price ?? 0) : 0) + (FeederId != null ? FeederFeet * Sub.FeederPerFoot(FeederId) : 0) + (NewPlateId != null ? (PanelGame.Core.Devices.IsOutdoorCover(NewPlateId) ? 8 : 0.65) : 0) + 0.48 * SplicesMadeLever + 0.15 * SplicesMadeNut
-            + (New != null ? New.Fuses.Count(f => f > 0) * 6.5 : 0);
+            + (New != null ? New.Fuses.Count(f => f > 0) * 6.5 : 0) + (BraceUsed ? PanelGame.Core.Devices.Get("fanbrace").Price : 0);
 
         /// <summary>Can this fuse go in clip k (0 or 1) of the new disconnect?</summary>
         public string WhyCantFuse(int k, int amps)
@@ -721,6 +777,35 @@ namespace PanelGame.Core
             c.Wires.Add(W(id, "N", "white", ConductorRole.Neutral));
             c.Wires.Add(W(id, "R", "red", ConductorRole.Hot));
             return c;
+        }
+
+        /// <summary>A ceiling fan's leads (v1.11): black for the fan motor, blue for the light kit, white, and green.</summary>
+        public static BoxCable FanLeads(string id)
+        {
+            var c = new BoxCable { Id = id, Role = CableRole.Lead, Awg = 18, Meters = 0.2, Whip = true };
+            c.Wires.Add(W(id, "H", "black", ConductorRole.Hot));
+            c.Wires.Add(W(id, "L", "blue", ConductorRole.Hot));
+            c.Wires.Add(W(id, "N", "white", ConductorRole.Neutral));
+            c.Wires.Add(W(id, "G", "green", ConductorRole.Ground));
+            return c;
+        }
+
+        /// <summary>The bedroom ceiling light (v1.11): the switch leg from the door comes into a light-duty pancake box, 14/2
+        /// (one switch) or 14/3 (two switches, the red capped: the house was wired for a fan someday). The old fixture's
+        /// black, white and green are wire-nutted to the cable's black, white and bare.</summary>
+        public static DeviceBox FanBox(Job job, Random rng, int circuit, string room, bool twoSwitches, int awg = 14)
+        {
+            var box = new DeviceBox { Room = room, Circuit = circuit, Place = BoxPlace.CeilingFan, Want = DeviceKind.CeilingFan, OldPlate = "cover", OldPlateColor = "", Site = "fan", TwoSwitches = twoSwitches };
+            job.Box = box;
+            var line = twoSwitches ? Cable3("a", CableRole.Line, awg, 3 + rng.Next(3)) : Cable("a", CableRole.Line, awg, 3 + rng.Next(3));
+            box.Cables.Add(line);
+            var old = box.Old = BoxDevice.Create(PanelGame.Core.Devices.Get("fixture-old"), "o");
+            old.InBox = true;
+            box.Splice(job, false, line.Wire("H"), old.Leads.Wire("H"));
+            box.Splice(job, false, line.Wire("N"), old.Leads.Wire("N"));
+            box.Splice(job, false, line.Wire("G"), old.Leads.Wire("G"));
+            if (twoSwitches) box.Splice(job, false, line.Wire("R"));   // capped
+            return box;
         }
 
         /// <summary>14/3 between smoke alarms: black, white, the red interconnect, and the bare ground.</summary>
@@ -1103,7 +1188,7 @@ namespace PanelGame.Core
             string room = box.Room.Contains("'") ? box.Room : box.Room.ToLowerInvariant();
             if (d == null || d != box.New) { list.Add($"Install the new {Noun(box.Want)}."); return list; }
             if (!d.InBox) list.Add($"Fold the wires in and screw the {d.Name} into the box.");
-            else if (!box.PlateOn) list.Add(d.Def.Kind == DeviceKind.Disconnect ? "Close the disconnect's cover." : d.Def.Kind == DeviceKind.LoadCenter ? "Put the panel's cover back on." : d.Def.Kind == DeviceKind.MeterSocket ? "Put the socket's cover back on over the meter." : d.Def.Kind == DeviceKind.Transformer ? "Put the junction box's cover back on." : d.Def.Kind == DeviceKind.SmokeAlarm ? "Twist the alarm onto its mounting plate." : "Put a plate on.");
+            else if (!box.PlateOn) list.Add(d.Def.Kind == DeviceKind.Disconnect ? "Close the disconnect's cover." : d.Def.Kind == DeviceKind.LoadCenter ? "Put the panel's cover back on." : d.Def.Kind == DeviceKind.MeterSocket ? "Put the socket's cover back on over the meter." : d.Def.Kind == DeviceKind.Transformer ? "Put the junction box's cover back on." : d.Def.Kind == DeviceKind.SmokeAlarm ? "Twist the alarm onto its mounting plate." : d.Def.Kind == DeviceKind.CeilingFan ? "Fold the splices up into the box and push the fan's canopy up to the ceiling." : "Put a plate on.");
             if (!circuitOn) { list.Add("Turn the main and the circuit's breaker back ON."); return list; }
             switch (d.Def.Kind)
             {
@@ -1160,6 +1245,14 @@ namespace PanelGame.Core
                     else if (!linked) list.Add($"Press TEST: only this alarm sounds. The other {box.Alarms - 1} don't join in: its red lead has to be spliced with both cables' reds.");
                     break;
                 }
+                case DeviceKind.CeilingFan:
+                {
+                    var (fan, light, split) = Fan(job, g);
+                    if (fan < 100) list.Add($"Flip the wall switch on: the fan doesn't turn ({fan:0} V on its black and white leads).");
+                    else if (light < 100) list.Add($"The fan turns, but its light kit stays dark ({light:0} V on its blue and white leads).");
+                    else if (box.TwoSwitches && !split) list.Add("The fan and its light both come on with the left switch, and the right switch by the door does nothing. With 14/3, the fan's black goes to the black and its blue (the light) to the red.");
+                    break;
+                }
                 case DeviceKind.Transformer:
                 {
                     double v = ChimeVolts(Pressed(job));
@@ -1204,6 +1297,20 @@ namespace PanelGame.Core
             return (powered, fried, linked);
         }
 
+        /// <summary>The ceiling fan job, with both wall switches on: volts on the fan's motor (black to white) and on its light
+        /// kit (blue to white), and whether each of the two switches runs one of them (blue on the red, black on the black).</summary>
+        public static (double fan, double light, bool split) Fan(Job job, Grid g)
+        {
+            var box = job.Box; var d = box.Current;
+            if (d?.Leads == null || d.Def.Kind != DeviceKind.CeilingFan) return (0, 0, false);
+            var n = Grid.BoxNode(d.Leads.Wire("N"));
+            double fan = g.Volts(Grid.BoxNode(d.Leads.Wire("H")), n), light = g.Volts(Grid.BoxNode(d.Leads.Wire("L")), n);
+            var line = box.Line;
+            bool split = line?.Wire("R") != null && SplicedTogether(box, d.Leads.Wire("L"), line.Wire("R")) && SplicedTogether(box, d.Leads.Wire("H"), line.Wire("H"))
+                && !SplicedTogether(box, d.Leads.Wire("L"), line.Wire("H"));
+            return (fan, light, split);
+        }
+
         /// <summary>A 16 V chime rings from about 9 V; much past 18 V it hammers and its coil cooks.</summary>
         public const double ChimeMin = 9, ChimeMax = 18;
 
@@ -1211,6 +1318,7 @@ namespace PanelGame.Core
         {
             DeviceKind.Transformer => "doorbell transformer",
             DeviceKind.SmokeAlarm => "smoke alarm",
+            DeviceKind.CeilingFan => "ceiling fan",
             DeviceKind.Gfci => "GFCI receptacle",
             DeviceKind.AfciReceptacle => "AFCI receptacle",
             DeviceKind.Switch => "switch",
@@ -1533,6 +1641,32 @@ namespace PanelGame.Core
             },
             new Rule
             {
+                Id = "fan-box", Title = "Ceiling fan hung from a box listed for fan support", Sections = Ed("314.27(C), 422.18", "314.27(C), 422.18"),
+                Check = j =>
+                {
+                    var b = j.Box; var d = b.New;
+                    if (b.Place != BoxPlace.CeilingFan || d == null || d.Def.Kind != DeviceKind.CeilingFan || b.FanRated) return None;
+                    return new[] { $"The {d.Def.Inches} in fan hangs from a light-duty pancake box that isn't marked for fan support. A ceiling fan has to be supported by a box listed and marked \"acceptable for fan support\" (314.27(C)): swap it for a fan brace and fan-rated box." };
+                },
+            },
+            new Rule
+            {
+                Id = "ceiling-fan", Title = "Ceiling fan and its light kit wired to the switches", Sections = Both("110.3(B), 404.2"),
+                Check = j =>
+                {
+                    var b = j.Box; var d = b.New;
+                    if (b.Place != BoxPlace.CeilingFan || d == null || d.Def.Kind != DeviceKind.CeilingFan) return None;
+                    var o = new List<string>();
+                    var (fan, light, split) = BoxCheck.Fan(j, BoxCheck.Live(j));
+                    if (fan < 100) o.Add($"The fan motor gets {fan:0} V: its black lead goes to the switched black.");
+                    if (light < 100) o.Add($"The light kit gets {light:0} V: its blue lead goes to a switched hot (the red with 14/3, in with the blacks with 14/2).");
+                    if (b.TwoSwitches && fan >= 100 && light >= 100 && !split) o.Add("The room has two switches and 14/3 to the fan: the work order wants the fan on one and the light on the other. Black to black, blue to red.");
+                    if (!b.PlateOn) o.Add("The fan's canopy is hanging down the downrod: the splices are showing. Push it up and screw it to the bracket.");
+                    return o;
+                },
+            },
+            new Rule
+            {
                 Id = "jbox-cover", Title = "Junction box closed with its cover", Sections = Both("314.25, 314.28(C)"),
                 Check = j => j.Box.Place == BoxPlace.Doorbell && !j.Box.PlateOn ? new[] { "The junction box is open: put its blank cover back on over the splices." } : None,
             },
@@ -1587,10 +1721,10 @@ namespace PanelGame.Core
                     var d = j.Box.New;
                     if (d == null || d.Def.Kind == DeviceKind.MeterSocket || d.Def.Kind == DeviceKind.LoadCenter) return None;   // see sub-isolated; the meter socket is bonded through its neutral block: see meter-socket
                     if (d.Def.Kind == DeviceKind.SmokeAlarm) return None;   // no ground lead: the grounds splice together (see ground-splice)
-                    if (d.Def.Kind == DeviceKind.Transformer)
+                    if (d.Def.Kind == DeviceKind.Transformer || d.Def.Kind == DeviceKind.CeilingFan)
                     {
                         var lg = d.Leads.Wire("G"); var cg = j.Box.Line?.Wire("G");
-                        return cg != null && !BoxCheck.SplicedTogether(j.Box, lg, cg) ? new[] { "The transformer's green lead isn't spliced to the circuit's bare ground." } : None;
+                        return cg != null && !BoxCheck.SplicedTogether(j.Box, lg, cg) ? new[] { $"The {BoxDevice.Noun(d.Def)}'s green lead isn't spliced to the circuit's bare ground." } : None;
                     }
                     var g = Grid.Build(j, new PowerState { MainOn = false });
                     double r = g.Ohms(Grid.FaceNodes(d).g, Grid.GroundBar);

@@ -29,11 +29,15 @@ namespace PanelGame
 
         // ================= reusable furniture =================
 
+        /// <summary>The house's ceiling lights and fans, so the ceiling fan job (v1.11) can take one down.</summary>
+        readonly List<(Room room, Vector3 pos, GameObject[] parts, Transform hub)> ceilingFixtures = new List<(Room, Vector3, GameObject[], Transform)>();
+
         void FlushLight(Room r, float x, float z)
         {
-            HC(r, "Light base", new Vector3(x, HouseCeilY - 0.01f, z), 0.34f, 0.02f, wWhite);
+            var lbase = HC(r, "Light base", new Vector3(x, HouseCeilY - 0.01f, z), 0.34f, 0.02f, wWhite);
             var dome = HC(r, "Light dome", new Vector3(x, HouseCeilY - 0.05f, z), 0.3f, 0.07f, GlowMat(r, new Color(1f, 0.97f, 0.9f)));
             dome.transform.localScale = new Vector3(0.3f, 0.035f, 0.3f);
+            ceilingFixtures.Add((r, new Vector3(x, HouseCeilY, z), new[] { lbase, dome }, null));
         }
 
         void CanLight(Room r, float x, float z)
@@ -45,8 +49,8 @@ namespace PanelGame
         void CeilingFan(Room r, float x, float z)
         {
             var bronze = HMat("oil rubbed bronze", new Color(0.18f, 0.13f, 0.1f), 0.6f, 0.5f);
-            HC(r, "Fan canopy", new Vector3(x, HouseCeilY - 0.04f, z), 0.14f, 0.08f, bronze);
-            HC(r, "Downrod", new Vector3(x, HouseCeilY - 0.2f, z), 0.022f, 0.3f, bronze);
+            var canopy = HC(r, "Fan canopy", new Vector3(x, HouseCeilY - 0.04f, z), 0.14f, 0.08f, bronze);
+            var rod = HC(r, "Downrod", new Vector3(x, HouseCeilY - 0.2f, z), 0.022f, 0.3f, bronze);
             var hub = new GameObject("Fan blades").transform;
             hub.SetParent(r.T, false);
             hub.position = new Vector3(x, HouseCeilY - 0.38f, z);
@@ -61,7 +65,8 @@ namespace PanelGame
                 blade.transform.localRotation = Quaternion.Euler(0, 0, 10f);
             }
             fans.Add((hub, r));
-            HC(r, "Light kit", new Vector3(x, HouseCeilY - 0.5f, z), 0.18f, 0.1f, GlowMat(r, new Color(1f, 0.95f, 0.85f)));
+            var kit = HC(r, "Light kit", new Vector3(x, HouseCeilY - 0.5f, z), 0.18f, 0.1f, GlowMat(r, new Color(1f, 0.95f, 0.85f)));
+            ceilingFixtures.Add((r, new Vector3(x, HouseCeilY, z), new[] { canopy, rod, kit }, hub));
         }
 
         /// <summary>The house's smoke alarms, so the smoke alarm job (v1.10) can swap the one outside the bedrooms.</summary>

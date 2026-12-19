@@ -2,6 +2,18 @@
 
 Each tested build gets a version number. It shows in the game (bottom right while walking, and at the top of "How to play"), and the commit on GitHub starts with it.
 
+## v1.11: ceiling fan swaps (Dec 19, 2026)
+
+The last of the four new jobs the person asked for.
+- New work order (device work): swap the flush light in the middle of a bedroom (or office) ceiling for a ceiling fan with an LED light kit, 44 in for a small room or 52 in for a big one. The old light is the one the house already shows there.
+- Half the rooms have one switch by the door and 14/2 to the light: the fan's blue (light kit) goes in with the blacks. The other half have two switches and 14/3 with the red capped (pre-wired for a fan): black to black for the fan, blue to red for the light, so each switch runs one.
+- The box the light hung from is a 1/2 in deep pancake box with no fan rating. Take the old light down, then click the box with a fan brace (old-work brace that expands between the joists, with a fan-rated box) to swap it. Hang the fan on its bracket's side hook while you splice, then hang it on the bracket and push the canopy up.
+- Flip the wall switch(es) on from the left panel: the blades spin and the light kit glows.
+- New at the supply house, under "Ceiling fans": the made-up brand Galewood 44 in ($119) and 52 in ($149) fans, and the fan brace ($24).
+- Red tags: a fan on the pancake box (314.27(C), 422.18), the fan's green not spliced to the bare ground, no power to the fan or its light kit, the blue on the black when the room has two switches, and the canopy left down.
+- Test fix: the device-job sweep in the Core checks was running the smoke alarm job through the disconnect's answer key; it now uses the smoke alarm's own, and the fan's.
+- Guesses: prices and fees; 2026 section numbers for fan support taken to be the same as 2023.
+
 ## v1.10: hardwired smoke alarms (Dec 19, 2026)
 
 The third of the four new jobs the person asked for.

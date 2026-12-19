@@ -170,13 +170,13 @@ namespace PanelGame
                 GUILayout.Label($"<b>In your bucket</b> by the box     {tableDevices.Count}/{TableDeviceRoom} devices and plates, {tableBags.Count}/{TableBagRoom} boxes of connectors", wrap);
                 if (tableDevices.Count + tableBags.Count == 0) GUILayout.Label("Nothing yet.", small);
                 var b = job.Box;
-                bool devShown = false, plateShown = false;
+                bool devShown = false, plateShown = false, braceShown = false;
                 foreach (var id in tableDevices.ToList())
                 {
                     string did = id;
                     string name = SupplyHouse.Get(id)?.Name ?? id;
-                    bool onWall = id == b.New?.Def.Id && !devShown;
-                    if (onWall) devShown = true;
+                    bool onWall = id == b.New?.Def.Id && !devShown || id == "fanbrace" && b.BraceUsed && !braceShown;
+                    if (onWall && id == "fanbrace") braceShown = true; else if (onWall) devShown = true;
                     bool plateOn = !onWall && id == b.NewPlateId && b.PlateOn && !plateShown;
                     if (plateOn) plateShown = true;
                     TableRow(name, onWall ? (b.Place == BoxPlace.Disconnect ? "On the wall" : "In the box") : plateOn ? "On the box" : null,

@@ -91,6 +91,8 @@ About 3 in 10 work orders are device jobs out in the house: replace a worn recep
 
 Smoke alarms (v1.10): swap the hallway's old hardwired alarm on its ceiling box. Twist it off, take its harness out of the wire nuts, splice the new alarm's harness black, white and red (interconnect) to both 14/3 cables, twist it on and press TEST: every alarm in the house sounds. Some work orders want a combination smoke and CO alarm (attached garage).
 
+Ceiling fans (v1.11): swap a bedroom's flush light for a ceiling fan with a light kit. The old pancake box isn't rated for a fan: put a fan brace in first (314.27(C)). Black to black, blue (the light) to the red with 14/3 and two switches, or in with the blacks with 14/2, white to white, green to bare. Flip the wall switches from the left panel and watch it spin.
+
 ## Meters and real electricity
 
 - Voltage pen: hold it to a wire, a terminal or a receptacle. It beeps on anything live, and it tells you when a neutral or ground is live and shouldn't be.
