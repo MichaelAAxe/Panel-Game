@@ -383,6 +383,11 @@ static class Program
         var tsp = new System.Collections.Generic.HashSet<string>();
         for (int seed = 1; seed <= 30; seed++) { var t = Solve(Levels.Scenario.GasTankless, seed); tsp.Add(t.Location); if (!Passes(t)) { Check(false, $"gas tankless seed {seed} in the {t.Location} passes"); break; } }
         Check(tsp.Contains("Garage") && tsp.Contains("Utility room"), "tankless heaters go in the garage or the utility room");
+        Job TanklessIn(Levels.Scenario sc, string where) { for (int sd = 1; ; sd++) { var x = Levels.Scrambled(CodeEdition.NEC2026, sd, sc); if (x.Location == where) return Solve(sc, sd); } }
+        var gu = TanklessIn(Levels.Scenario.GasTankless, "Utility room"); SwapBreaker(gu, "vl15");
+        Check(Has(gu, "gfci"), "gas tankless in the utility room still needs GFCI (every tankless does)");
+        var eu = TanklessIn(Levels.Scenario.ElectricTankless, "Utility room"); SwapBreaker(eu, eu.Mocp > 0 ? $"vl{eu.Mocp}-2" : (eu.MinBreakerAmps == 60 ? "vl60-2" : "vl50-2"));
+        Check(Has(eu, "gfci"), "electric tankless on a plain 2-pole breaker fails: it needs a 2-pole GFCI");
         var etS = Solve(Levels.Scenario.ElectricTankless, 7); SwapBreaker(etS, "vl30-2");
         Check(!Passes(etS), "electric tankless on a 30 A breaker fails");
     }

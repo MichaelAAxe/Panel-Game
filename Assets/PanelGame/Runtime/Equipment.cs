@@ -578,7 +578,7 @@ namespace PanelGame
                 // the cord down to the dedicated 15 A receptacle you're feeding
                 var rcpt = new Vector3(0.28f, 1.0f, -0.0225f);
                 var box = EquipBox("Tankless receptacle", rcpt, new Vector3(0.075f, 0.12f, 0.045f), new Color(0.93f, 0.93f, 0.9f),
-                    job.Location == "Garage" ? "Tankless receptacle (120 V, 15 A, GFCI)" : "Tankless receptacle (120 V, 15 A)",
+                    "Tankless receptacle (120 V, 15 A, GFCI)",
                     "Dedicated receptacle for the gas tankless: your circuit ends here (put your meter on it)");
                 EB("Slot L", rcpt + new Vector3(-0.008f, 0.012f, -0.0235f), new Vector3(0.003f, 0.012f, 0.002f), M.SlotDark);
                 EB("Slot R", rcpt + new Vector3(0.008f, 0.012f, -0.0235f), new Vector3(0.003f, 0.012f, 0.002f), M.SlotDark);

@@ -201,6 +201,7 @@ namespace PanelGame.Core
                     var b = j.NewBreakerSlot?.Breaker;
                     if (b == null || !j.RoomRequiresGfci || b.HasGroundFault) return Array.Empty<string>();
                     return new[] { j.Device == "dishwasher" ? "A dishwasher needs ground-fault (GFCI) protection (210.8(D))."
+                        : j.Device != null && j.Device.Contains("tankless") ? (j.Volts == 240 ? "A tankless water heater gets GFCI protection wherever it is. Use a 2-pole GFCI breaker." : "A tankless water heater's receptacle gets GFCI protection wherever it is. Use a GFCI breaker.")
                         : j.Kind == CircuitKind.AirConditioner ? "Outdoor outlets need GFCI protection, and that includes a hardwired A/C condenser (210.8(F)). The exception for listed HVAC equipment expired September 1, 2026. Use a 2-pole GFCI breaker."
                         : j.Split ? $"{j.Room} receptacles up to 250 V need GFCI protection, including the {j.Device}'s 240 V receptacle (210.8(A)). Use a 2-pole GFCI breaker."
                         : $"{j.Room} receptacles need ground-fault (GFCI) protection (210.8(A))." };

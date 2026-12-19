@@ -4,7 +4,7 @@ namespace PanelGame.Core
     /// and CHANGELOG.md gets an entry for it.</summary>
     public static class GameVersion
     {
-        public const string Number = "1.3";
-        public const string Title = "v" + Number + ": HVAC feeds and lighting";
+        public const string Number = "1.3.1";
+        public const string Title = "v" + Number + ": GFCI on every tankless";
     }
 }

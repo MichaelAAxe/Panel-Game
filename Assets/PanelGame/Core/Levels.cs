@@ -544,13 +544,13 @@ namespace PanelGame.Core
                     bool util = HasUtility(plan) && rng.NextDouble() < 0.5;
                     job.Location = util ? "Utility room" : "Garage";
                     job.Title = "Gas tankless water heater receptacle"; job.Room = job.Location; job.Device = "gas tankless water heater";
-                    job.RoomRequiresGfci = !util; job.ApplianceMaxBreaker = 15; job.Fee = 285;
+                    job.RoomRequiresGfci = true; job.ApplianceMaxBreaker = 15; job.Fee = 285;   // GFCI on every tankless job (the person's rule)
                     job.RatingNote = "The tankless heater's installation manual: 120 V on a dedicated 15 A circuit";
                     job.WorkOrder = util
-                        ? $"The plumber is hanging a new gas tankless water heater on the utility room wall, where {plan.Customer}' old tank was. It plugs in: run a dedicated 15 A, 120 V circuit to a single receptacle beside it. It draws little (controls, the blower, the igniter), plus its freeze-protection heaters in winter."
-                        : "The plumber is hanging a new gas tankless water heater on the garage wall beside the old tank. It plugs in: run a dedicated 15 A, 120 V circuit to a single receptacle under it. It draws little (controls, the blower, the igniter), plus its freeze-protection heaters in winter. It's a garage receptacle, so it needs GFCI.";
+                        ? $"The plumber is hanging a new gas tankless water heater on the utility room wall, where {plan.Customer}' old tank was. It plugs in: run a dedicated 15 A, 120 V circuit to a single receptacle beside it. It draws little (controls, the blower, the igniter), plus its freeze-protection heaters in winter. Tankless heaters get GFCI protection."
+                        : "The plumber is hanging a new gas tankless water heater on the garage wall beside the old tank. It plugs in: run a dedicated 15 A, 120 V circuit to a single receptacle under it. It draws little (controls, the blower, the igniter), plus its freeze-protection heaters in winter. Tankless heaters get GFCI protection.";
                     Day(("Controls and blower", 80), ("Igniter and blower at full fire", 150), ("Freeze-protection heaters", 120));
-                    Table("vl15 vl20 vl15gfci vl20gfci vl15afci vl15df", "nm14-2 nm12-2", util ? "vl15" : "vl15gfci", "nm14-2");
+                    Table("vl15 vl20 vl15gfci vl20gfci vl15afci vl15df", "nm14-2 nm12-2", "vl15gfci", "nm14-2");
                     break;
                 }
                 case Scenario.ElectricTankless:
@@ -561,13 +561,13 @@ namespace PanelGame.Core
                     int kw = big ? 13 : 11, brk = big ? 60 : 50;
                     double amps = kw * 1000.0 / 240;
                     job.Title = "Electric tankless water heater circuit"; job.Room = job.Location; job.Device = "tankless water heater";
-                    job.Kind = CircuitKind.WaterHeater; job.ContinuousLoad = false; job.Fee = 575;
+                    job.Kind = CircuitKind.WaterHeater; job.ContinuousLoad = false; job.Fee = 575; job.RoomRequiresGfci = true;
                     job.MinBreakerAmps = brk; job.ApplianceMaxBreaker = brk;
                     job.RatingNote = $"The tankless heater's nameplate and manual: {kw} kW at 240 V ({amps:0.#} A), one {brk} A 2-pole breaker, 6 AWG copper";
-                    job.WorkOrder = $"The owner wants endless hot water: a {kw} kW electric tankless water heater goes on the {(util ? "utility room" : "garage")} wall where the tank was. Its manual calls for one {brk} A 2-pole breaker and 6 AWG copper. Run its 240 V circuit to the disconnect beside it. (It isn't a storage heater, so 422.13's 125% doesn't apply: size it by the manual.)";
+                    job.WorkOrder = $"The owner wants endless hot water: a {kw} kW electric tankless water heater goes on the {(util ? "utility room" : "garage")} wall where the tank was. Its manual calls for one {brk} A 2-pole breaker and 6 AWG copper. Run its 240 V circuit to the disconnect beside it, GFCI protected like every tankless heater. (It isn't a storage heater, so 422.13's 125% doesn't apply: size it by the manual.)";
                     phases.Add(new List<Load> { new Load { Name = "Elements at a trickle (one faucet)", Watts = kw * 400 } });
                     phases.Add(new List<Load> { new Load { Name = "Elements at full fire (shower and the sink)", Watts = kw * 1000 } });
-                    Table("vl40-2 vl50-2 vl60-2 vl30-2 vl50-2gfci vl20-2", "nm10-2 nm6-2 mc6-2", $"vl{brk}-2", "nm6-2");
+                    Table("vl40-2 vl50-2 vl60-2 vl30-2 vl50-2gfci vl60-2gfci", "nm10-2 nm6-2 mc6-2", $"vl{brk}-2gfci", "nm6-2");
                     break;
                 }
                 case Scenario.AirConditioner:

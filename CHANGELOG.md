@@ -2,6 +2,12 @@
 
 Each tested build gets a version number. It shows in the game (bottom right while walking, and at the top of "How to play"), and the commit on GitHub starts with it.
 
+## v1.3.1: GFCI on every tankless (Dec 18, 2026)
+
+The person's rule: tankless water heaters get GFCI protection wherever they are.
+- Gas tankless: the 15 A receptacle circuit needs a GFCI breaker in the utility room too, not just the garage.
+- Electric tankless: now needs a 2-pole GFCI breaker (50 or 60 A). Both sizes are sold at the supply house.
+
 ## v1.3: HVAC feeds, condensers outside, and lighting (Dec 18, 2026)
 
 Asked for by the person: HVAC heater feeds, tankless receptacle runs, A/C condenser feeds in many sizes using fuses and a fusible disconnect on the outside wall, every job's equipment more detailed, better lighting, heaters in the attic and crawl spaces, tankless in utility rooms and garages, condensers outside.
