@@ -516,6 +516,7 @@ namespace PanelGame
         {
             level = lv;
             onLadder = false;
+            walkVel = Vector3.zero;   // no drift after a hatch or a ladder
             player.position = at;
             fpYaw = yaw; fpPitch = 8f;
             if (flashlight != null) flashlight.enabled = lv != Level.Main;

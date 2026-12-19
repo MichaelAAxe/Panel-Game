@@ -2,6 +2,15 @@
 
 Each tested build gets a version number. It shows in the game (bottom right while walking, and at the top of "How to play"), and the commit on GitHub starts with it.
 
+## v1.7.1: walking feel (Dec 19, 2026)
+
+Polish, asked for by the person ("polish as much as you can to make playing enjoyable").
+- You speed up and slow down smoothly (about a tenth of a second) instead of starting and stopping dead.
+- A gentle head bob and a slight sway while walking, a little more when sprinting, less in the attic and crawl space.
+- Footsteps: soft procedural thumps, four variations with random pitch, louder when you sprint.
+- Sprinting widens the view slightly (4 degrees).
+- No drift after a hatch or the ladder.
+
 ## v1.7: new everyday jobs, bug hunt (Dec 19, 2026)
 
 Asked for by the person: hunt bugs in the code, look up the work residential electricians really do, and add what belongs.

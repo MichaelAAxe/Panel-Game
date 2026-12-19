@@ -114,7 +114,19 @@ namespace PanelGame
             if (keys.Contains(KeyCode.S) || keys.Contains(KeyCode.DownArrow)) move.z -= 1;
             if (keys.Contains(KeyCode.D) || keys.Contains(KeyCode.RightArrow)) move.x += 1;
             if (keys.Contains(KeyCode.A) || keys.Contains(KeyCode.LeftArrow)) move.x -= 1;
-            if (onLadder) move = Vector3.zero;   // on the ladder: look around, click; climb down to walk
+            if (onLadder) { move = Vector3.zero; walkVel = Vector3.zero; }   // on the ladder: look around, click; climb down to walk
+            // v1.7 feel: you speed up and slow down over a tenth of a second instead of starting and stopping dead
+            float dtw = Mathf.Min(Time.deltaTime, 0.05f);
+            if (move.sqrMagnitude == 0 && walkVel.sqrMagnitude > 1e-4f)
+            {
+                walkVel = Vector3.Lerp(walkVel, Vector3.zero, 1f - Mathf.Exp(-dtw * 14f));
+                var p0 = player.position;
+                var st = walkVel * dtw;
+                int n0 = Mathf.Max(1, Mathf.CeilToInt(st.magnitude / 0.04f));
+                for (int i = 0; i < n0; i++) p0 = Collide(p0 + st / n0);
+                player.position = new Vector3(p0.x, EyeHeight(p0.x, p0.z), p0.z);
+            }
+            else if (move.sqrMagnitude == 0) walkVel = Vector3.zero;
             if (move.sqrMagnitude > 0)
             {
                 // sprint while Shift is held, as long as you like (no stamina). Read the key every frame: the GUI
@@ -128,7 +140,10 @@ namespace PanelGame
                 if (kb != null) sprint |= kb.shiftKey.isPressed;
 #endif
                 float speed = (sprint ? 4.2f : 1.5f) * (level == Level.Crawl ? 0.45f : level == Level.Attic ? 0.6f : 1f);
-                var step = Quaternion.Euler(0, fpYaw, 0) * move.normalized * speed * Time.deltaTime;
+                var want = Quaternion.Euler(0, fpYaw, 0) * move.normalized * speed;
+                walkVel = Vector3.Lerp(walkVel, want, 1f - Mathf.Exp(-dtw * 12f));
+                walkSprint = sprint;
+                var step = walkVel * dtw;
                 // small sub-steps, so a sprint at a low frame rate can't jump through a thin wall
                 int n = Mathf.Max(1, Mathf.CeilToInt(step.magnitude / 0.04f));
                 var p = player.position;
@@ -159,10 +174,64 @@ namespace PanelGame
             return p;
         }
 
+        // v1.7 feel: a gentle head bob and footsteps while you walk, a slightly wider view when you sprint
+        Vector3 walkVel;
+        bool walkSprint;
+        float bobPhase, bobAmount;
+        int lastStep;
+        AudioSource stepSource;
+        static AudioClip[] stepClips;
+
         void ApplyWalkCamera()
         {
-            cam.transform.SetPositionAndRotation(player.position, Quaternion.Euler(fpPitch, fpYaw, 0));
-            cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, fpFov, 1f - Mathf.Exp(-Time.unscaledDeltaTime * 10f));
+            float spd = new Vector2(walkVel.x, walkVel.z).magnitude;
+            float dt = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
+            bool bobbing = spd > 0.2f && !onLadder && !WindowOpen;
+            bobAmount = Mathf.Lerp(bobAmount, bobbing ? Mathf.Clamp01(spd / 4.2f) * 0.6f + 0.4f : 0f, 1f - Mathf.Exp(-dt * 8f));
+            if (bobbing) bobPhase += dt * (walkSprint ? 11.5f : 7.4f);
+            float h = level == Level.Main ? 1f : 0.5f;   // stooped in the attic, on your belly in the crawl space: less bob
+            var bob = new Vector3(Mathf.Cos(bobPhase) * 0.012f, Mathf.Abs(Mathf.Sin(bobPhase)) * 0.022f - 0.011f, 0f) * bobAmount * h;
+            var rot = Quaternion.Euler(fpPitch, fpYaw, Mathf.Cos(bobPhase) * 0.35f * bobAmount * h);
+            cam.transform.SetPositionAndRotation(player.position + Quaternion.Euler(0, fpYaw, 0) * bob, rot);
+            float fov = fpFov + (walkSprint && spd > 2.5f ? 4f : 0f);
+            cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, fov, 1f - Mathf.Exp(-Time.unscaledDeltaTime * 10f));
+            // a footstep at the bottom of each bob
+            int stepNo = Mathf.FloorToInt(bobPhase / Mathf.PI);
+            if (bobbing && stepNo != lastStep) Footstep(spd);
+            lastStep = stepNo;
+        }
+
+        void Footstep(float spd)
+        {
+            if (stepSource == null)
+            {
+                stepSource = cam.gameObject.AddComponent<AudioSource>();
+                stepSource.playOnAwake = false; stepSource.spatialBlend = 0f;
+            }
+            if (stepClips == null)
+            {
+                // short soft thumps: a low knock plus a little scuff of filtered noise, four variations
+                const int rate = 22050;
+                stepClips = new AudioClip[4];
+                var rnd = new System.Random(5);
+                for (int v = 0; v < 4; v++)
+                {
+                    int n = (int)(rate * 0.12f);
+                    var d = new float[n];
+                    float lp = 0, f0 = 70f + v * 9f;
+                    for (int i = 0; i < n; i++)
+                    {
+                        float t = i / (float)rate;
+                        float env = Mathf.Exp(-t * 38f);
+                        lp += ((float)rnd.NextDouble() * 2f - 1f - lp) * 0.18f;   // low-passed noise: the scuff
+                        d[i] = (Mathf.Sin(2f * Mathf.PI * f0 * t) * 0.6f + lp * 0.9f) * env;
+                    }
+                    stepClips[v] = AudioClip.Create("Footstep " + v, n, 1, rate, false);
+                    stepClips[v].SetData(d, 0);
+                }
+            }
+            stepSource.pitch = Random.Range(0.9f, 1.1f) * (level == Level.Main ? 1f : 1.15f);
+            stepSource.PlayOneShot(stepClips[Random.Range(0, stepClips.Length)], Mathf.Lerp(0.12f, 0.28f, Mathf.Clamp01(spd / 4.2f)));
         }
 
         /// <summary>Turns you to face a point (walk mode) or flies the inspect camera there.</summary>
