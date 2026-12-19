@@ -10,7 +10,7 @@ using System.Linq;
 
 namespace PanelGame.Core
 {
-    public enum DeviceKind { Receptacle, Gfci, AfciReceptacle, Switch, Dimmer, Disconnect, Transformer, TransferSwitch, MeterSocket, LoadCenter }
+    public enum DeviceKind { Receptacle, Gfci, AfciReceptacle, Switch, Dimmer, Disconnect, Transformer, TransferSwitch, MeterSocket, LoadCenter, SmokeAlarm }
 
     /// <summary>Where the box sits on its circuit.</summary>
     public enum BoxPlace
@@ -31,6 +31,9 @@ namespace PanelGame.Core
         Service,
         /// <summary>A subpanel (v1.1): the feeder from the main panel on its main lugs, a branch cable for every circuit.</summary>
         Subpanel,
+        /// <summary>A hardwired smoke alarm on a ceiling box (v1.10): 14/3 in from the last alarm and on to the next, the
+        /// alarm's harness (black, white, red interconnect) spliced to them, the alarm twisted onto its mounting plate.</summary>
+        SmokeAlarm,
     }
 
     /// <summary>Where a cable in the box goes: back toward the panel, on to more outlets, up to the light, or to the appliance.</summary>
@@ -59,9 +62,11 @@ namespace PanelGame.Core
         public int Spaces;
         /// <summary>Never on the supply house's shelves (the old panel you're tearing out).</summary>
         public bool NotSold;
+        /// <summary>A smoke alarm that's also a carbon monoxide alarm (v1.10).</summary>
+        public bool Co;
         /// <summary>Mounted on the wall or a box and wired in place (a disconnect, a doorbell transformer): its terminals
         /// are reached where it hangs, it never gets pulled out of a box on its wires.</summary>
-        public bool WallMounted => Kind == DeviceKind.Disconnect || Kind == DeviceKind.Transformer || Kind == DeviceKind.TransferSwitch || Kind == DeviceKind.MeterSocket || Kind == DeviceKind.LoadCenter;
+        public bool WallMounted => Kind == DeviceKind.Disconnect || Kind == DeviceKind.Transformer || Kind == DeviceKind.TransferSwitch || Kind == DeviceKind.MeterSocket || Kind == DeviceKind.LoadCenter || Kind == DeviceKind.SmokeAlarm;
         /// <summary>Box lugs torqued to a label value, one conductor each, a ground bar, a cover (a disconnect, a transfer switch).</summary>
         public bool HasLugs => Kind == DeviceKind.Disconnect || Kind == DeviceKind.TransferSwitch || Kind == DeviceKind.MeterSocket || Kind == DeviceKind.LoadCenter;
         /// <summary>Comes in the customer's colors (receptacles, switches, dimmers).</summary>
@@ -115,6 +120,10 @@ namespace PanelGame.Core
             new DeviceDef { Id = "lc125", Name = "Sparkz 125 A 12-space main-lug load center (indoor, with a ground bar kit)", Short = "125 A 12-space load center", Kind = DeviceKind.LoadCenter, Amps = 125, Spaces = 12, Price = 92.00 },
             new DeviceDef { Id = "lcold", Name = "Arcwell 60 A panel (obsolete)", Short = "Arcwell panel", Kind = DeviceKind.LoadCenter, Amps = 60, Spaces = 8, NotSold = true },
             T("xfmr24-40", "Control transformer, 24 V 40 VA (Class 2, for furnaces and thermostats)", "24 V 40 VA control transformer", 24, 40, 19.50),
+            // v1.10: hardwired smoke alarms (made-up brand Sentrel), each with its own plug-in harness, and the old kind they replace
+            new DeviceDef { Id = "smoke-pe", Name = "Sentrel hardwired photoelectric smoke alarm (120 V, 10-year sealed battery, interconnectable, with harness)", Short = "Sentrel smoke alarm", Kind = DeviceKind.SmokeAlarm, Amps = 1, Price = 34.00 },
+            new DeviceDef { Id = "smoke-co", Name = "Sentrel hardwired combination smoke and CO alarm (120 V, 10-year sealed battery, interconnectable, with harness)", Short = "Sentrel smoke + CO alarm", Kind = DeviceKind.SmokeAlarm, Amps = 1, Price = 56.00, Co = true },
+            new DeviceDef { Id = "smoke-old", Name = "Old ionization smoke alarm (2009, 9 V backup)", Short = "old smoke alarm", Kind = DeviceKind.SmokeAlarm, Amps = 1, NotSold = true },
         };
 
         static DeviceDef T(string id, string name, string shortName, double volts, double va, double price) =>
@@ -280,6 +289,9 @@ namespace PanelGame.Core
                     Add("NB", TerminalKind.DeviceNeutral, "neutral bar", 3);
                     Add("GB", TerminalKind.DeviceGround, "ground bar", 3);
                     break;
+                case DeviceKind.SmokeAlarm:
+                    d.Leads = BoxSetups.AlarmLeads("l" + tag);
+                    break;
                 case DeviceKind.Transformer:
                     Add("S1", TerminalKind.LowVolt, "low-voltage screw 1");
                     Add("S2", TerminalKind.LowVolt, "low-voltage screw 2");
@@ -297,6 +309,7 @@ namespace PanelGame.Core
             DeviceKind.Dimmer => "dimmer",
             DeviceKind.Disconnect => "disconnect",
             DeviceKind.Transformer => "transformer",
+            DeviceKind.SmokeAlarm => "smoke alarm",
             DeviceKind.TransferSwitch => "transfer switch",
             DeviceKind.MeterSocket => "meter socket",
             DeviceKind.LoadCenter => "panel",
@@ -377,10 +390,14 @@ namespace PanelGame.Core
         public IEnumerable<BoxCable> Branches => Cables.Where(c => c.Role == CableRole.Branch);
         public BoxCable GecCable => Cables.FirstOrDefault(c => c.Role == CableRole.Gec);
         public bool? WantDecora;
+        /// <summary>Smoke alarm jobs: how many alarms are on the interconnect (this one included), the work order wants a
+        /// combination smoke and CO alarm, and you're holding the alarm's TEST button.</summary>
+        public int Alarms;
+        public bool WantCo, SmokeTestHeld;
         /// <summary>Doorbell jobs: the customer put in a video doorbell (it needs 16 V at 30 VA), and you're pressing the button right now.</summary>
         public bool VideoDoorbell, BellPressed;
         /// <summary>A junction box with a blank cover: a disconnect's old J-box or a doorbell transformer's box.</summary>
-        public bool JBoxSite => Place == BoxPlace.Disconnect || Place == BoxPlace.Doorbell || Place == BoxPlace.Service || Place == BoxPlace.Subpanel;
+        public bool JBoxSite => Place == BoxPlace.Disconnect || Place == BoxPlace.Doorbell || Place == BoxPlace.Service || Place == BoxPlace.Subpanel || Place == BoxPlace.SmokeAlarm;
         /// <summary>Low-voltage parts outside the box: a transformer's screws, the bell wire. Reached with the cover on.</summary>
         public bool OutsideBox(Terminal t) => t != null && t.Kind == TerminalKind.LowVolt;
         public bool OutsideBox(Conductor w) => CableOf(w)?.Role == CableRole.Bell;
@@ -459,6 +476,7 @@ namespace PanelGame.Core
             !PlateOn ? null
             : Place == BoxPlace.Service ? "Take the meter socket's cover off first (empty hand on it)."
             : Place == BoxPlace.Subpanel ? "Take the panel's cover off first (a screwdriver on it)."
+                        : Place == BoxPlace.SmokeAlarm ? "Twist the smoke alarm off its mounting plate first (empty hand on it)."
             : !JBoxSite ? "Take the plate off first (a screwdriver on its screw)."
             : New == null || Place == BoxPlace.Doorbell ? "Take the junction box's cover off first (a screwdriver on its screws)." : "Open the disconnect's cover first.";
 
@@ -557,6 +575,8 @@ namespace PanelGame.Core
                 return Old.Wires.Any() ? "Take every wire off the old panel first: the feeder and all the circuits." : null;
             if (Old.Def.Kind == DeviceKind.MeterSocket)
                 return MeterIn ? "Pull the meter first." : Old.Wires.Any() ? "Take every conductor off the old socket's lugs first." : null;
+            if (Old.Def.Kind == DeviceKind.SmokeAlarm)
+                return PlateOn ? "Twist the old alarm off its mounting plate first." : Old.AllWires.Any() ? "Untwist the wire nuts on the old alarm's harness first (black, white and red)." : null;
             if (Old.Def.Kind == DeviceKind.Transformer)
                 return Old.AllWires.Any() ? "Untwist the wire nuts on the old transformer's leads and take the bell wires off its screws first." : null;
             if (Old.InBox) return $"The {Old.Name} is still screwed into the box.";
@@ -574,6 +594,13 @@ namespace PanelGame.Core
                 return null;
             }
             if (Place == BoxPlace.Doorbell) return "This job is the doorbell transformer.";
+            if (def.Kind == DeviceKind.SmokeAlarm || Place == BoxPlace.SmokeAlarm)
+            {
+                if (Place != BoxPlace.SmokeAlarm) return "A smoke alarm goes on the ceiling, not in this box.";
+                if (def.Kind != DeviceKind.SmokeAlarm) return "This job is the smoke alarm.";
+                if (Old != null) return "Take the old smoke alarm and its harness off first.";
+                return null;
+            }
             if (def.Kind == DeviceKind.LoadCenter || Place == BoxPlace.Subpanel)
             {
                 if (Place != BoxPlace.Subpanel) return "A load center is for a panel job.";
@@ -617,6 +644,8 @@ namespace PanelGame.Core
                 return New.Wires.Any() ? "Take the wires off the new panel first." : New.Brk.Any(x => x != null) ? "Pull the breakers out of it first." : null;
             if (New.Def.Kind == DeviceKind.Transformer)
                 return New.AllWires.Any() ? $"Take the wires off the {New.Name} first (its leads and its screws)." : null;
+            if (New.Def.Kind == DeviceKind.SmokeAlarm)
+                return PlateOn ? "Twist the alarm off its mounting plate first." : New.AllWires.Any() ? $"Untwist the wire nuts on the {New.Name}'s harness first." : null;
             if (New.InBox) return $"The {New.Name} is screwed in. Back its screws out first.";
             if (New.Wires.Any()) return $"Take the wires off the {New.Name} first.";
             return null;
@@ -682,6 +711,47 @@ namespace PanelGame.Core
             c.Wires.Add(W(id, "N", "white", ConductorRole.Neutral));
             c.Wires.Add(W(id, "G", "green", ConductorRole.Ground));
             return c;
+        }
+
+        /// <summary>A smoke alarm's plug-in harness: 18 AWG black, white and red (interconnect) leads.</summary>
+        public static BoxCable AlarmLeads(string id)
+        {
+            var c = new BoxCable { Id = id, Role = CableRole.Lead, Awg = 18, Meters = 0.15, Whip = true };
+            c.Wires.Add(W(id, "H", "black", ConductorRole.Hot));
+            c.Wires.Add(W(id, "N", "white", ConductorRole.Neutral));
+            c.Wires.Add(W(id, "R", "red", ConductorRole.Hot));
+            return c;
+        }
+
+        /// <summary>14/3 between smoke alarms: black, white, the red interconnect, and the bare ground.</summary>
+        static BoxCable Cable3(string id, CableRole role, int awg, double meters)
+        {
+            var c = new BoxCable { Id = id, Role = role, Awg = awg, Meters = meters };
+            c.Wires.Add(W(id, "H", "black", ConductorRole.Hot));
+            c.Wires.Add(W(id, "R", "red", ConductorRole.Hot));
+            c.Wires.Add(W(id, "N", "white", ConductorRole.Neutral));
+            c.Wires.Add(W(id, "G", "bare", ConductorRole.Ground));
+            return c;
+        }
+
+        /// <summary>The hallway smoke alarm (v1.10): a ceiling box with 14/3 in from the alarm before it and 14/3 on to the
+        /// next, the old alarm's harness wire-nutted black, white and red to both cables' black, white and red, the two bare
+        /// grounds spliced together (the alarm has no ground lead), and the old alarm twisted onto its mounting plate.</summary>
+        public static DeviceBox SmokeAlarmBox(Job job, Random rng, int circuit, string room, int alarms, bool wantCo)
+        {
+            var box = new DeviceBox { Room = room, Circuit = circuit, Place = BoxPlace.SmokeAlarm, Want = DeviceKind.SmokeAlarm, OldPlate = "cover", OldPlateColor = "", Site = "smoke", Alarms = alarms, WantCo = wantCo };
+            job.Box = box;
+            bool lineFirst = rng.NextDouble() < 0.5;
+            var line = Cable3(lineFirst ? "a" : "b", CableRole.Line, 14, 4 + rng.Next(6));
+            var load = Cable3(lineFirst ? "b" : "a", CableRole.Load, 14, 3 + rng.Next(5));
+            box.Cables.Add(lineFirst ? line : load); box.Cables.Add(lineFirst ? load : line);
+            var old = box.Old = BoxDevice.Create(PanelGame.Core.Devices.Get("smoke-old"), "o");
+            old.InBox = true;
+            box.Splice(job, false, line.Wire("H"), load.Wire("H"), old.Leads.Wire("H"));
+            box.Splice(job, false, line.Wire("N"), load.Wire("N"), old.Leads.Wire("N"));
+            box.Splice(job, false, line.Wire("R"), load.Wire("R"), old.Leads.Wire("R"));
+            box.Splice(job, false, line.Wire("G"), load.Wire("G"));
+            return box;
         }
 
         /// <summary>The doorbell: a 14/2 from a garage circuit into a junction box on the garage wall, the transformer
@@ -1033,7 +1103,7 @@ namespace PanelGame.Core
             string room = box.Room.Contains("'") ? box.Room : box.Room.ToLowerInvariant();
             if (d == null || d != box.New) { list.Add($"Install the new {Noun(box.Want)}."); return list; }
             if (!d.InBox) list.Add($"Fold the wires in and screw the {d.Name} into the box.");
-            else if (!box.PlateOn) list.Add(d.Def.Kind == DeviceKind.Disconnect ? "Close the disconnect's cover." : d.Def.Kind == DeviceKind.LoadCenter ? "Put the panel's cover back on." : d.Def.Kind == DeviceKind.MeterSocket ? "Put the socket's cover back on over the meter." : d.Def.Kind == DeviceKind.Transformer ? "Put the junction box's cover back on." : "Put a plate on.");
+            else if (!box.PlateOn) list.Add(d.Def.Kind == DeviceKind.Disconnect ? "Close the disconnect's cover." : d.Def.Kind == DeviceKind.LoadCenter ? "Put the panel's cover back on." : d.Def.Kind == DeviceKind.MeterSocket ? "Put the socket's cover back on over the meter." : d.Def.Kind == DeviceKind.Transformer ? "Put the junction box's cover back on." : d.Def.Kind == DeviceKind.SmokeAlarm ? "Twist the alarm onto its mounting plate." : "Put a plate on.");
             if (!circuitOn) { list.Add("Turn the main and the circuit's breaker back ON."); return list; }
             switch (d.Def.Kind)
             {
@@ -1082,6 +1152,14 @@ namespace PanelGame.Core
                     }
                     break;
                 }
+                case DeviceKind.SmokeAlarm:
+                {
+                    var (powered, fried, linked) = Smoke(job, g);
+                    if (fried) list.Add("Every alarm in the house screams, then this one goes quiet and smells burnt: there's 120 V on the red interconnect. It only ever connects to the other alarms' reds.");
+                    else if (!powered) list.Add($"The new alarm's green power light stays off ({AlarmVolts(g, d):0} V on its harness): it's running on its battery. Its black and white go to the circuit's black and white.");
+                    else if (!linked) list.Add($"Press TEST: only this alarm sounds. The other {box.Alarms - 1} don't join in: its red lead has to be spliced with both cables' reds.");
+                    break;
+                }
                 case DeviceKind.Transformer:
                 {
                     double v = ChimeVolts(Pressed(job));
@@ -1108,12 +1186,31 @@ namespace PanelGame.Core
             return list;
         }
 
+        /// <summary>Volts across a smoke alarm's black and white harness leads.</summary>
+        public static double AlarmVolts(Grid g, BoxDevice d) =>
+            d?.Leads == null ? 0 : g.Volts(Grid.BoxNode(d.Leads.Wire("H")), Grid.BoxNode(d.Leads.Wire("N")));
+
+        /// <summary>The smoke alarm job: does the alarm have 120 V, is its red interconnect carrying line voltage (it fries),
+        /// and is its red spliced to both cables' reds (so TEST sets off every alarm in the house)?</summary>
+        public static (bool powered, bool fried, bool linked) Smoke(Job job, Grid g)
+        {
+            var box = job.Box; var d = box.Current;
+            if (d?.Leads == null || d.Def.Kind != DeviceKind.SmokeAlarm) return (false, false, false);
+            bool powered = AlarmVolts(g, d) > 100;
+            var red = d.Leads.Wire("R");
+            double vr = g.Volts(Grid.BoxNode(red), Grid.BoxNode(d.Leads.Wire("N")));
+            bool fried = red.LandedOn != null && vr > 60;
+            bool linked = box.Cables.Select(c => c.Wire("R")).Where(w => w != null).All(w => SplicedTogether(box, red, w));
+            return (powered, fried, linked);
+        }
+
         /// <summary>A 16 V chime rings from about 9 V; much past 18 V it hammers and its coil cooks.</summary>
         public const double ChimeMin = 9, ChimeMax = 18;
 
         public static string Noun(DeviceKind k) => k switch
         {
             DeviceKind.Transformer => "doorbell transformer",
+            DeviceKind.SmokeAlarm => "smoke alarm",
             DeviceKind.Gfci => "GFCI receptacle",
             DeviceKind.AfciReceptacle => "AFCI receptacle",
             DeviceKind.Switch => "switch",
@@ -1418,6 +1515,24 @@ namespace PanelGame.Core
             },
             new Rule
             {
+                Id = "smoke-alarm", Title = "Smoke alarm powered, interconnected and the right kind", Sections = Both("110.3(B), IRC R314.4, R315"),
+                Check = j =>
+                {
+                    var b = j.Box; var d = b.New;
+                    if (b.Place != BoxPlace.SmokeAlarm || d == null || d.Def.Kind != DeviceKind.SmokeAlarm) return None;
+                    var o = new List<string>();
+                    var g = BoxCheck.Live(j);
+                    var (powered, fried, linked) = BoxCheck.Smoke(j, g);
+                    if (fried) o.Add("The red interconnect lead is spliced to a hot: it puts 120 V on every alarm's interconnect terminal. Red goes only with the reds.");
+                    if (!powered) o.Add("The alarm has no 120 V on its harness: a hardwired alarm must run from the house wiring, with its battery as the backup (IRC R314.6).");
+                    if (!linked) o.Add($"The alarm isn't interconnected: its red lead has to be spliced with the red of both cables, so when one alarm sounds all {b.Alarms} do (IRC R314.4).");
+                    if (b.WantCo && !d.Def.Co) o.Add("The house has an attached garage: the alarm outside the bedrooms has to detect carbon monoxide too (IRC R315). Put up a combination smoke and CO alarm.");
+                    if (!b.PlateOn) o.Add("The alarm isn't twisted onto its mounting plate: it's hanging on its harness.");
+                    return o;
+                },
+            },
+            new Rule
+            {
                 Id = "jbox-cover", Title = "Junction box closed with its cover", Sections = Both("314.25, 314.28(C)"),
                 Check = j => j.Box.Place == BoxPlace.Doorbell && !j.Box.PlateOn ? new[] { "The junction box is open: put its blank cover back on over the splices." } : None,
             },
@@ -1471,6 +1586,7 @@ namespace PanelGame.Core
                 {
                     var d = j.Box.New;
                     if (d == null || d.Def.Kind == DeviceKind.MeterSocket || d.Def.Kind == DeviceKind.LoadCenter) return None;   // see sub-isolated; the meter socket is bonded through its neutral block: see meter-socket
+                    if (d.Def.Kind == DeviceKind.SmokeAlarm) return None;   // no ground lead: the grounds splice together (see ground-splice)
                     if (d.Def.Kind == DeviceKind.Transformer)
                     {
                         var lg = d.Leads.Wire("G"); var cg = j.Box.Line?.Wire("G");

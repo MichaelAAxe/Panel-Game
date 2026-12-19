@@ -89,6 +89,8 @@ About 3 in 10 work orders are device jobs out in the house: replace a worn recep
 - Receptacle: hot on brass, neutral on silver, ground on green, one wire per screw. Two cables come in on a receptacle in the middle of a run: keep both on it (or pigtail them) so the outlets past it keep working. A GFCI's supply goes on LINE, and LOAD feeds the outlets past it; press TEST, then RESET, before you finish.
 - Put the plate back on, turn the breaker on, check that it works (your meter or pen reads the box live), call the inspector (I) and finish (F).
 
+Smoke alarms (v1.10): swap the hallway's old hardwired alarm on its ceiling box. Twist it off, take its harness out of the wire nuts, splice the new alarm's harness black, white and red (interconnect) to both 14/3 cables, twist it on and press TEST: every alarm in the house sounds. Some work orders want a combination smoke and CO alarm (attached garage).
+
 ## Meters and real electricity
 
 - Voltage pen: hold it to a wire, a terminal or a receptacle. It beeps on anything live, and it tells you when a neutral or ground is live and shouldn't be.

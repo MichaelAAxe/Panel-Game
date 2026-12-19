@@ -142,7 +142,7 @@ namespace PanelGame
         {
             RestoreBoxWall();
             boxWall = null; boxRoom = null; boxRig = null;
-            mySplices.Clear(); workingSplice = null; oldPlateOff = false; gfciTestArmed = gfciTested = false; bellTested = false; genTested = false;
+            mySplices.Clear(); workingSplice = null; oldPlateOff = false; gfciTestArmed = gfciTested = false; bellTested = false; genTested = false; smokeTested = false;
             boxHeldShown = null; bucketDirty = false;
             foreach (var m in boxMeshes) if (m != null) Destroy(m);   // the last job's wires
             boxMeshes.Clear();
@@ -175,6 +175,7 @@ namespace PanelGame
                 bucketPos = new Vector3(-3.8f, FloorY, 0.15f);
                 return;
             }
+            if (b.Place == BoxPlace.SmokeAlarm) { SetUpSmokeSite(b); return; }   // v1.10 (SmokeWork.cs)
             if (b.Place == BoxPlace.Doorbell)
             {
                 // the garage's back wall, high up to the right of the panel
@@ -227,6 +228,7 @@ namespace PanelGame
             : b.Site == "outdoor" ? "outside on the garage wall, beside the big door"
             : b.Site == "gen" ? "outside on the garage wall, by the generator"
             : b.Site == "bell" ? "on the garage's back wall, right of the panel"
+            : b.Site == "smoke" ? "on the " + RoomName(b.Room) + " ceiling"
             : b.Place == BoxPlace.Service ? "outside on the garage's driveway wall, under the service drop"
             : b.Place == BoxPlace.Subpanel ? "on the garage's right wall, past the workbench"
             : b.Place == BoxPlace.Disconnect ? "above the water heater"
@@ -313,6 +315,7 @@ namespace PanelGame
             else if (b.Place == BoxPlace.Subpanel) BuildSubpanelSite(b);
             else if (b.Place == BoxPlace.Disconnect) BuildDisconnectSite(b);
             else if (b.Place == BoxPlace.Doorbell) BuildDoorbellSite(b);
+            else if (b.Place == BoxPlace.SmokeAlarm) BuildSmokeSite(b);
             else BuildWallBox(b);
             foreach (var d in b.Devices)
                 if (!d.Def.WallMounted) BuildDeviceModel(d, DevicePos(b, d));
@@ -1020,7 +1023,7 @@ namespace PanelGame
             int i = b.Splices.IndexOf(s), n = b.Splices.Count;
             float x = (i - (n - 1) / 2f);
             if (b.JBoxSite)
-                return b.New == null || b.Place == BoxPlace.Doorbell ? new Vector3(x * 0.03f, -0.012f, -0.032f) : new Vector3(x * 0.026f + 0.02f, DiscGeom(b.New.Def).Bot + 0.027f, -0.05f);
+                return b.New == null || b.Place == BoxPlace.Doorbell || b.Place == BoxPlace.SmokeAlarm ? new Vector3(x * 0.03f, -0.012f, -0.032f) : new Vector3(x * 0.026f + 0.02f, DiscGeom(b.New.Def).Bot + 0.027f, -0.05f);
             return BoxOpen(b) ? new Vector3(x * 0.024f, -0.082f, -0.036f) : new Vector3(x * 0.013f, -0.026f, 0.046f);
         }
 
@@ -1102,7 +1105,7 @@ namespace PanelGame
             if (b.Place == BoxPlace.Subpanel)
                 return new Vector3(-0.15f + (looseIndex % 10) * 0.033f, -0.02f - (looseIndex / 10) * 0.03f, -0.11f);
             if (b.JBoxSite)
-                return b.New == null || b.Place == BoxPlace.Doorbell ? new Vector3(-0.045f + (looseIndex % 6) * 0.018f, -0.075f - (looseIndex / 6) * 0.015f, -0.07f)
+                return b.New == null || b.Place == BoxPlace.Doorbell || b.Place == BoxPlace.SmokeAlarm ? new Vector3(-0.045f + (looseIndex % 6) * 0.018f, -0.075f - (looseIndex / 6) * 0.015f, -0.07f)
                                      : new Vector3(-0.05f + (looseIndex % 6) * 0.02f, -0.06f, -0.06f);
             return open ? new Vector3(-0.045f + (looseIndex % 6) * 0.018f, -0.05f - (looseIndex / 6) * 0.016f, -0.05f)
                         : new Vector3(-0.015f + (looseIndex % 4) * 0.01f, -0.03f, 0.03f);
@@ -1341,7 +1344,13 @@ namespace PanelGame
                 var def = Devices.Get(id);
                 if (def == null) continue;
                 var go = At(def.Short, at);
-                if (def.Kind == DeviceKind.Transformer)
+                if (def.Kind == DeviceKind.SmokeAlarm)
+                {
+                    Rod("Smoke alarm", go, new Vector3(0, 0.022f, 0), Vector3.up, 0.14f, 0.044f, bm.White);
+                    Rod("TEST button", go, new Vector3(0, 0.046f, 0), Vector3.up, 0.03f, 0.004f, bm.White);
+                    if (def.Co) Cube("CO label", go, new Vector3(0, 0.0445f, 0.045f), new Vector3(0.04f, 0.002f, 0.012f), bm.Label);
+                }
+                else if (def.Kind == DeviceKind.Transformer)
                 {
                     Cube("Transformer", go, new Vector3(0, 0.028f, 0), new Vector3(0.055f, 0.056f, 0.06f), def.SecVolts > 16 ? bm.XfmrDark : bm.Xfmr);
                     Cube("Label", go, new Vector3(0, 0.0565f, 0), new Vector3(0.04f, 0.002f, 0.03f), bm.Label);
@@ -1451,6 +1460,13 @@ namespace PanelGame
             walkMode = false;
             boxView = true;
             cam.fieldOfView = 52f;
+            if (job.Box.Place == BoxPlace.SmokeAlarm)
+            {
+                // a ceiling box: stand under it and look up
+                SetView(boxPos + Vector3.down * 0.04f, yaw, -62f, 0.5f, true);
+                Say("Up close at the ceiling box: right-drag to look around, scroll to zoom. Press V to walk again.");
+                return;
+            }
             var fwd = boxRot * Vector3.forward;
             float yawB = Mathf.Atan2(fwd.x, fwd.z) * Mathf.Rad2Deg;
             SetView(boxRig.TransformPoint(new Vector3(0, -0.025f, -0.05f)), yawB, 12f, 0.4f, true);
@@ -1527,6 +1543,7 @@ namespace PanelGame
                         case "handle": FlipDisconnect(p.Device); return;
                         case "cover": ToggleDisconnectCover(); return;
                         case "body": BoxRemoveDevice(p.Device); return;
+                        case "alarm": SmokeAlarmHand(p.Device); return;
                         case "mount": Say("The mounting screws need a screwdriver."); return;
                         case "jcover": Say("The junction box's cover is held on with two screws: take it off with a screwdriver."); return;
                         case "fuse0": case "fuse1": BoxPullFuse(p.Device, p.What[4] - '0'); return;
@@ -1721,6 +1738,8 @@ namespace PanelGame
                 Say(d.Def.Kind == DeviceKind.LoadCenter ? "You backed out the screws and lifted the old Arcwell panel off the wall, its old breakers still in it. It goes in the scrap bin on your way out."
                     : d.Def.Kind == DeviceKind.MeterSocket ? "You backed out the old socket's screws and took it off the wall. It goes in the scrap bin on your way out (the burned jaw goes to show the customer)."
                     : d.Def.Kind == DeviceKind.Transformer ? "You spun the locknut off and pulled the old transformer out of the knockout. It goes in the trash on your way out."
+                    : d.Def.Kind == DeviceKind.SmokeAlarm ? "You unplugged the old harness and took the old alarm down. It goes in the trash on your way out (pull its 9 V battery first)."
+
                     : $"You set the old {d.Def.Short} aside. It goes in the trash on your way out.");
             }
             else
@@ -1744,7 +1763,12 @@ namespace PanelGame
             var d = b.New = BoxDevice.Create(def, "n");
             heldItem.Consumed = true;
             heldItem = null;
-            if (def.Kind == DeviceKind.Transformer)
+            if (def.Kind == DeviceKind.SmokeAlarm)
+            {
+                d.InBox = true;   // its new harness is plugged into its back; the alarm hangs on it until you twist it on
+                Say($"You plugged the {def.Short}'s new harness into its back. Its black, white and red leads hang down to the box: wire-nut black with both blacks, white with both whites, and red (the interconnect) with both reds. Then twist it onto the plate.");
+            }
+            else if (def.Kind == DeviceKind.Transformer)
             {
                 d.InBox = true;
                 Say($"You pushed the {def.Short}'s nipple through the box's knockout and spun its locknut on. Its black, white and green leads hang in the box: wire-nut them to the circuit's black, white and bare. The red and white bell wire goes on its two low-voltage screws (either way: it's AC)." + (b.PlateOn ? "" : ""));
@@ -2087,6 +2111,15 @@ namespace PanelGame
                 var sb = SubBlocker(onHand);
                 if (sb != null) return sb;
             }
+            if (b.New == null && b.Place == BoxPlace.SmokeAlarm)
+            {
+                var o = b.Old;
+                if (o != null && b.PlateOn) return BoxCircuitOn ? $"Kill the alarms' circuit: the \"{BoxSlot.ExistingLabel}\" breaker (space {BoxSlot.Index}). Then twist the old alarm off its plate (empty hand on it)." : "Twist the old alarm off its plate (empty hand on it).";
+                if (o != null && o.Leads.Wires.Any(w => w.LandedOn != null)) return "Untwist the wire nuts on black, white and red (empty hand on each) to free the old alarm's harness.";
+                if (o != null) return "Take the old alarm down: empty hand on it.";
+                if (!onHand) return "Bring a hardwired smoke alarm in from your van" + (b.WantCo ? ": a combination smoke and CO alarm, per the work order." : ".") + " Not on the truck? Supply house: Smoke and CO alarms.";
+                return "Pick up the new alarm from your bucket and click the ceiling box.";
+            }
             if (b.New == null && b.Place == BoxPlace.Doorbell)
             {
                 var o = b.Old;
@@ -2128,6 +2161,11 @@ namespace PanelGame
                 if (!genTested && BoxCircuitOn) return $"Test it: turn the \"{BoxSlot.ExistingLabel}\" breaker (space {BoxSlot.Index}) OFF at the main panel. The generator should start and pick up the essential loads.";
                 if (!genTested && !BoxCircuitOn && powered) return $"The generator didn't pick up the loads ({BoxCheck.Downstream(Power, job):0} V at the essential-loads panel). Check your wiring, then try again.";
             }
+            else if (d.Def.Kind == DeviceKind.SmokeAlarm)
+            {
+                if (b.LooseEnds.Any()) return "Wire-nut the new harness into the box: black with both blacks, white with both whites, red with both reds. The two bare grounds stay spliced together.";
+                if (!b.PlateOn) return "Twist the alarm onto its mounting plate: empty hand on it.";
+            }
             else if (d.Def.Kind == DeviceKind.Transformer)
             {
                 if (b.LooseEnds.Any()) return "Wire-nut the new transformer's leads to the circuit (black to black, white to white, green to the bare ground; wire nuts from your bucket), and land the red and white bell wires on its low-voltage screws. Tighten the screws.";
@@ -2149,6 +2187,7 @@ namespace PanelGame
             if (!BoxCircuitOn) return powered && !ServiceJob ? $"Turn the \"{BoxSlot.ExistingLabel}\" breaker (space {BoxSlot.Index}) back ON." : "Turn the main breaker back ON.";
             var nw = BoxNotWorking();
             if (nw.Count > 0) return nw[0];
+            if (d.Def.Kind == DeviceKind.SmokeAlarm && !smokeTested) return "Press TEST on the alarm (the button on the left panel) and listen: every alarm in the house should sound.";
             if (d.Def.Kind == DeviceKind.Transformer && !bellTested) return "Press the doorbell (the button on the left panel) and listen for the chime.";
             if (d.Def.Protective && !gfciTested) return $"Press TEST on the new {BoxDevice.Noun(d.Def)} (empty hand), then RESET, to make sure it trips and resets.";
             if (!approved)
@@ -2168,6 +2207,7 @@ namespace PanelGame
             GUILayout.Label((inPlace ? "[x] " : "[  ] ") + $"New {BoxCheck.Noun(b.Want)} in and closed up", inPlace ? good : small);
             GUILayout.Label((works ? "[x] " : "[  ] ") + "Power back on and it works", works ? good : small);
             if (d != null && d.Def.Kind == DeviceKind.TransferSwitch) GUILayout.Label((genTested ? "[x] " : "[  ] ") + "Outage test: the generator picks up the loads", genTested ? good : small);
+            if (d != null && d.Def.Kind == DeviceKind.SmokeAlarm) GUILayout.Label((smokeTested ? "[x] " : "[  ] ") + "Pressed TEST: every alarm in the house sounds", smokeTested ? good : small);
             if (d != null && d.Def.Kind == DeviceKind.Transformer) GUILayout.Label((bellTested ? "[x] " : "[  ] ") + "Pressed the doorbell: the chime rings", bellTested ? good : small);
             if (d != null && d.Def.Protective) GUILayout.Label((gfciTested ? "[x] " : "[  ] ") + "Tested: TEST trips it, RESET brings it back", gfciTested ? good : small);
             GUILayout.Label((approved ? "[x] " : "[  ] ") + "Inspector signed off", approved ? good : small);
@@ -2234,10 +2274,11 @@ namespace PanelGame
             GUILayout.Space(6);
             GUILayout.Label($"<b>The box</b> ({BoxWhere(b)})", wrap);
             var d = b.Current;
-            string inside = b.Place == BoxPlace.Doorbell ? $"Junction box, {b.Splices.Count} wire nut splices, cover {(b.PlateOn ? "on" : "off")}. " + (d != null ? $"{Cap(d.Name)} on its knockout." : "No transformer on it.")
+            string inside = b.Place == BoxPlace.SmokeAlarm ? $"Ceiling box, {b.Splices.Count} wire nut splices. " + (d != null ? $"{Cap(d.Name)} {(b.PlateOn ? "twisted onto its plate" : "hanging on its harness")}." : "No alarm up.") + $" {b.Alarms} alarms on the interconnect."
+                : b.Place == BoxPlace.Doorbell ? $"Junction box, {b.Splices.Count} wire nut splices, cover {(b.PlateOn ? "on" : "off")}. " + (d != null ? $"{Cap(d.Name)} on its knockout." : "No transformer on it.")
                 : b.Place == BoxPlace.Disconnect && b.New == null ? $"Junction box, {b.Splices.Count} wire nut splices" + (b.PlateOn ? ", cover on." : ", cover off.")
                 : d == null ? "Empty: nothing mounted." : $"{Cap(d.Name)}{(d.InBox || d.Def.HasLugs ? ", mounted" : ", pulled out")}{(b.PlateOn ? (d.Def.HasLugs ? ", cover closed." : ", plate on.") : (d.Def.HasLugs ? ", cover open." : ", plate off."))}";
-            if (b.Old != null && b.New != null && b.Place != BoxPlace.Doorbell) inside += $" The old {b.Old.Def.Short} is out here too.";
+            if (b.Old != null && b.New != null && b.Place != BoxPlace.Doorbell && b.Place != BoxPlace.SmokeAlarm) inside += $" The old {b.Old.Def.Short} is out here too.";
             if (b.New != null && b.New.Def.Fusible) inside += " Fuses: " + string.Join(" and ", b.New.Fuses.Select(f => f > 0 ? f + " A" : "empty")) + ".";
             GUILayout.Label(inside, small);
             if (b.Site == "gen" && GUILayout.Button($"Generator switch: {(b.GenAuto ? "AUTO" : "OFF")} (click to flip)"))
@@ -2253,6 +2294,7 @@ namespace PanelGame
                 if (GUILayout.Button(onLadder ? "Climb down the ladder" : "Climb the ladder to the weatherhead")) ClimbLadder(!onLadder);
                 return;
             }
+            if (b.Place == BoxPlace.SmokeAlarm && GUILayout.Button("Press TEST on the smoke alarm")) PressSmokeTest();
             if (b.Place == BoxPlace.Doorbell && GUILayout.Button(b.VideoDoorbell ? "Press the video doorbell at the front door" : "Press the doorbell button at the front door")) PressDoorbell();
             if (b.WhyCantReach() == null)
             {

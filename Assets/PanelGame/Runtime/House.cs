@@ -83,7 +83,7 @@ namespace PanelGame
 
         void LayOutRancher()
         {
-            rooms.Clear(); openings.Clear(); outletCounts.Clear(); wallDevices.Clear();
+            rooms.Clear(); openings.Clear(); outletCounts.Clear(); wallDevices.Clear(); smokeProps.Clear();
             var rancherPlan = Houses.Rancher();
             void R(string name, float x0, float z0, float x1, float z1, Color paint, string noOutlets = "", bool decora = false)
             {
@@ -140,7 +140,7 @@ namespace PanelGame
         /// <summary>A generated house: its rooms, doors and windows straight from the plan.</summary>
         void LayOutPlan(HousePlan p)
         {
-            rooms.Clear(); openings.Clear(); outletCounts.Clear(); wallDevices.Clear();
+            rooms.Clear(); openings.Clear(); outletCounts.Clear(); wallDevices.Clear(); smokeProps.Clear();
             foreach (var pr in p.Rooms.Where(x => x.Use != RoomUse.Garage))
             {
                 var r = new Room

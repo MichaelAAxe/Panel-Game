@@ -198,11 +198,13 @@ namespace PanelGame.Core
             SurgeProtector,
             // v1.9: a 30 A power inlet for a portable generator, backfed through a 2-pole breaker under an interlock kit
             GenInlet,
+            // v1.10: replace the hallway's old hardwired smoke alarm (device work)
+            SmokeAlarm,
         }
         public static readonly Scenario[] AllScenarios = (Scenario[])Enum.GetValues(typeof(Scenario));
         public static readonly Scenario[] RepairScenarios =
             { Scenario.LooseNeutral, Scenario.LooseHot, Scenario.ServiceNeutral, Scenario.SharedNeutral, Scenario.OpenGround, Scenario.TrippedGfci, Scenario.Backstab };
-        public static readonly Scenario[] DeviceScenarios = { Scenario.ReceptacleSwap, Scenario.GfciSwap, Scenario.DimmerSwap, Scenario.WhDisconnect, Scenario.AcDisconnect, Scenario.OutdoorReceptacle, Scenario.Doorbell, Scenario.Generator, Scenario.Service, Scenario.Subpanel };
+        public static readonly Scenario[] DeviceScenarios = { Scenario.ReceptacleSwap, Scenario.GfciSwap, Scenario.DimmerSwap, Scenario.WhDisconnect, Scenario.AcDisconnect, Scenario.OutdoorReceptacle, Scenario.Doorbell, Scenario.Generator, Scenario.Service, Scenario.Subpanel, Scenario.SmokeAlarm };
         public static readonly Scenario[] RoughScenarios = { Scenario.RoughReceptacles, Scenario.RoughFan, Scenario.RoughRoom };
         public static readonly Scenario[] InstallScenarios = AllScenarios.Where(x => !RepairScenarios.Contains(x) && !DeviceScenarios.Contains(x) && !RoughScenarios.Contains(x)).ToArray();
         public static bool IsRepair(Scenario s) => RepairScenarios.Contains(s);
@@ -995,6 +997,23 @@ namespace PanelGame.Core
                         "Set the meter, close it up, and tap the drop back on with insulated multi-tap connectors (neutral first). " +
                         "(In real life the utility usually cuts and re-taps the drop, or pulls the meter for you: always call them first.)";
                     job.Fee = 900;
+                    return;
+                }
+                case Scenario.SmokeAlarm:
+                {
+                    var hall = plan.Rooms.FirstOrDefault(r => r.Use == RoomUse.Hall)?.Name ?? plan.Rooms.First(r => r.Use == RoomUse.Bedroom).Name;
+                    var c = Pick(x => x.Use == CircuitUse.General && (x.Rooms.Contains(hall) || x.LightRooms.Contains(hall)))
+                        ?? Pick(x => x.Use == CircuitUse.General && x.Rooms.Any(r => UseOf(r) == RoomUse.Bedroom))
+                        ?? Pick(x => x.Use == CircuitUse.General && x.Rooms.Count > 0);
+                    int bedrooms = plan.Rooms.Count(r => r.Use == RoomUse.Bedroom);
+                    int alarms = 1 + bedrooms + 1;   // one in each bedroom, this one outside them, one in the living area
+                    bool co = rng.NextDouble() < 0.5;
+                    BoxSetups.SmokeAlarmBox(job, rng, p.Circuits.IndexOf(c), hall, alarms, co);
+                    job.Room = hall;
+                    job.Title = co ? "Replace the hallway smoke alarm with a smoke + CO alarm" : "Replace the hallway smoke alarm";
+                    job.WorkOrder = $"The hardwired smoke alarm on the {hall.ToLowerInvariant()} ceiling outside the bedrooms is from 2009, and it chirps. Smoke alarms are good for ten years. Swap it for a new hardwired alarm: they're interconnected, {alarms} in the house, so when one sounds they all do. The new alarm's harness won't plug into the old one, so the harness gets swapped too. Kill the circuit, twist the old alarm off its plate, and splice the new harness in: black to the blacks, white to the whites, red (the interconnect) to the reds. Then twist it on and press TEST: every alarm in the house should go off."
+                        + (co ? $" {plan.Customer}' home inspector wrote up that there's no carbon monoxide alarm, and the house has an attached garage: this one has to be a combination smoke and CO alarm." : "");
+                    job.Fee = co ? 185 : 165;
                     return;
                 }
                 case Scenario.Doorbell:

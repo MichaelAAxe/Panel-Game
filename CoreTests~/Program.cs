@@ -686,6 +686,30 @@ static class Program
         return j;
     }
 
+    /// The hallway smoke alarm: twisted off, the old harness unspliced, the new alarm's black, white and red wire-nutted to
+    /// both cables' black, white and red, twisted back on.
+    static Job SolveSmoke(int seed, string id = null, bool redToHot = false, bool skipRed = false)
+    {
+        var j = Levels.Scrambled(CodeEdition.NEC2026, seed, Levels.Scenario.SmokeAlarm);
+        var b = j.Box;
+        b.PlateOn = false;
+        foreach (var t in b.Splices.ToList()) foreach (var w in t.Landed.ToList()) j.Unland(w);
+        Ok(b.WhyCantRemoveOld(), "old alarm off");
+        b.Old = null;
+        Ok(b.WhyCantPlaceNew(Devices.Get(id ?? (b.WantCo ? "smoke-co" : "smoke-pe"))), "new alarm");
+        var d = NewDevice(j, id ?? (b.WantCo ? "smoke-co" : "smoke-pe"));
+        d.InBox = true;
+        var x = b.Cables[0]; var y = b.Cables[1];
+        if (redToHot) b.Splice(j, false, x.Wire("H"), y.Wire("H"), d.Leads.Wire("H"), d.Leads.Wire("R"));
+        else b.Splice(j, false, x.Wire("H"), y.Wire("H"), d.Leads.Wire("H"));
+        b.Splice(j, false, x.Wire("N"), y.Wire("N"), d.Leads.Wire("N"));
+        if (!skipRed && !redToHot) b.Splice(j, false, x.Wire("R"), y.Wire("R"), d.Leads.Wire("R"));
+        else { b.Splice(j, false, x.Wire("R"), y.Wire("R")); if (skipRed) d.Leads.Wire("R").Capped = true; }
+        b.Splice(j, false, x.Wire("G"), y.Wire("G"));
+        b.PlateOn = true;
+        return j;
+    }
+
     /// The generator hookup: the junction box's splices off, a transfer switch hung in its place, utility on N1/N2,
     /// generator on E1/E2, load on T1/T2, the three neutrals on the bar, the grounds on the ground bar, all torqued.
     static Job SolveGen(int seed, CodeEdition e = CodeEdition.NEC2026, string ats = null, bool swapped = false, bool genNeutral = true)
@@ -1526,6 +1550,22 @@ static class Program
             Check(Has(g20, "min-rating") && Simulator.Energize(g20).BreakerTripped, "a 20 A generator breaker is too small and trips");
             var gTwo = Solve(Levels.Scenario.GenInlet, 5, CodeEdition.NEC2026, "nm10-2");
             Check(Has(gTwo, "four-wire"), "10/2 to the inlet fails: it needs a neutral");
+        }
+
+        // ---- v1.10: hardwired smoke alarms ----
+        {
+            var sm = SolveSmoke(7);
+            Check(sm.Box.Alarms >= 3 && Passes(sm) && BoxCheck.NotWorking(sm, BoxCheck.Live(sm), true).Count == 0, "smoke alarm: new harness spliced black/white/red passes and works");
+            var smo = Levels.Scrambled(CodeEdition.NEC2026, 7, Levels.Scenario.SmokeAlarm);
+            Check(smo.Box.WhyCantReach() != null && smo.Box.Splices.Count == 4, "smoke alarm: twisted on at the start, four splices in the box");
+            var smr = SolveSmoke(7, skipRed: true);
+            Check(Has(smr, "smoke-alarm") && BoxCheck.NotWorking(smr, BoxCheck.Live(smr), true).Any(m => m.Contains("only this alarm")), "smoke alarm without its red spliced isn't interconnected");
+            var smh = SolveSmoke(7, redToHot: true);
+            Check(Has(smh, "smoke-alarm") && BoxCheck.NotWorking(smh, BoxCheck.Live(smh), true).Any(m => m.Contains("interconnect")), "red interconnect on the hot fries the alarms");
+            int coSeed = Enumerable.Range(1, 60).First(sd => Levels.Scrambled(CodeEdition.NEC2026, sd, Levels.Scenario.SmokeAlarm).Box.WantCo);
+            var smc = SolveSmoke(coSeed, "smoke-pe");
+            Check(Has(smc, "smoke-alarm"), "a smoke-only alarm where the work order wants smoke + CO gets a red tag");
+            Check(Passes(SolveSmoke(coSeed)), "a combination smoke + CO alarm passes");
         }
 
         // ---- scrambled work orders ----

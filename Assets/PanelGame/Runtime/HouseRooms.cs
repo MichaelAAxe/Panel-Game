@@ -1,6 +1,7 @@
 // What's in each room of the rancher: furniture, appliances, ceiling lights on their switches, and the extra
 // receptacles code asks for (GFCI at the kitchen counter and bath vanities, the dryer's 30 A receptacle).
 // Positions are in meters, in the same world frame as the garage (the panel is at the origin, the house is at z < -4).
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace PanelGame
@@ -63,10 +64,14 @@ namespace PanelGame
             HC(r, "Light kit", new Vector3(x, HouseCeilY - 0.5f, z), 0.18f, 0.1f, GlowMat(r, new Color(1f, 0.95f, 0.85f)));
         }
 
+        /// <summary>The house's smoke alarms, so the smoke alarm job (v1.10) can swap the one outside the bedrooms.</summary>
+        readonly List<(Room room, Vector3 pos, GameObject body, GameObject led)> smokeProps = new List<(Room, Vector3, GameObject, GameObject)>();
+
         void SmokeAlarm(Room r, float x, float z)
         {
-            HC(r, "Smoke alarm", new Vector3(x, HouseCeilY - 0.02f, z), 0.13f, 0.04f, porcelain);
-            HC(r, "Alarm LED", new Vector3(x + 0.03f, HouseCeilY - 0.041f, z), 0.008f, 0.002f, HMat("green led", new Color(0.1f, 0.9f, 0.2f), 0f, 0.8f));
+            var body = HC(r, "Smoke alarm", new Vector3(x, HouseCeilY - 0.02f, z), 0.13f, 0.04f, porcelain);
+            var led = HC(r, "Alarm LED", new Vector3(x + 0.03f, HouseCeilY - 0.041f, z), 0.008f, 0.002f, HMat("green led", new Color(0.1f, 0.9f, 0.2f), 0f, 0.8f));
+            smokeProps.Add((r, new Vector3(x, HouseCeilY, z), body, led));
         }
 
         void Register(Room r, float x, float z, bool alongX = true)

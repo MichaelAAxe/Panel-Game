@@ -111,7 +111,7 @@ namespace PanelGame.Core
                 bool pack = d.Id == "rec15tr";
                 list.Add(new StockDef
                 {
-                    Id = d.Id, Name = d.Name, Group = d.Kind == DeviceKind.Disconnect ? "Disconnects" : d.Kind == DeviceKind.Transformer ? "Doorbells and low voltage" : d.Kind == DeviceKind.TransferSwitch ? "Generators and transfer switches" : d.Kind == DeviceKind.MeterSocket ? "Meter sockets and service" : d.Kind == DeviceKind.LoadCenter ? "Panels and feeders" : d.WeatherResistant ? "Outdoor" : d.IsSwitch ? "Switches and dimmers" : "Receptacles",
+                    Id = d.Id, Name = d.Name, Group = d.Kind == DeviceKind.Disconnect ? "Disconnects" : d.Kind == DeviceKind.SmokeAlarm ? "Smoke and CO alarms" : d.Kind == DeviceKind.Transformer ? "Doorbells and low voltage" : d.Kind == DeviceKind.TransferSwitch ? "Generators and transfer switches" : d.Kind == DeviceKind.MeterSocket ? "Meter sockets and service" : d.Kind == DeviceKind.LoadCenter ? "Panels and feeders" : d.WeatherResistant ? "Outdoor" : d.IsSwitch ? "Switches and dimmers" : "Receptacles",
                     Kind = StockKind.Device, PackQty = pack ? 10 : 1, PackPrice = Math.Round(d.Price * (pack ? 10 : 1), 2), PackName = pack ? "contractor 10-pack" : "each",
                     PackBulk = d.HasLugs ? 3 : pack ? 2 : 0.3,
                     UsedFor = DeviceUse(d),

@@ -479,6 +479,10 @@ namespace PanelGame.Core
                         n.R(N(d.OnGen ? "E1" : "N1"), N("T1"), 0.0008, "transfer contacts");
                         n.R(N(d.OnGen ? "E2" : "N2"), N("T2"), 0.0008, "transfer contacts");
                         break;
+                    case DeviceKind.SmokeAlarm:
+                        // about half a watt between its black and white leads; the red interconnect only signals
+                        if (d.Leads != null) n.R(BoxNode(d.Leads.Wire("H")), BoxNode(d.Leads.Wire("N")), 28800, "load:smoke alarm");
+                        break;
                     case DeviceKind.Transformer:
                         // the primary winding across its black and white leads (a burned-out one is open)
                         if (!d.WornOut) n.R(BoxNode(d.Leads.Wire("H")), BoxNode(d.Leads.Wire("N")), 2400, "xfmr primary");

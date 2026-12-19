@@ -2,6 +2,16 @@
 
 Each tested build gets a version number. It shows in the game (bottom right while walking, and at the top of "How to play"), and the commit on GitHub starts with it.
 
+## v1.10: hardwired smoke alarms (Dec 19, 2026)
+
+The third of the four new jobs the person asked for.
+- New work order (device work): replace the hallway's 2009 hardwired smoke alarm, which chirps. It's the alarm the house already shows on the hall ceiling outside the bedrooms, on a round ceiling box with 14/3 in from the alarm before it and 14/3 on to the next. Every house has 3 to 6 alarms on the interconnect.
+- The work: kill the circuit, twist the old alarm off its plate (it hangs on its harness), untwist the wire nuts and take it down, plug the new alarm's harness in, and wire-nut it black to both blacks, white to both whites, red (the interconnect) to both reds. The two bare grounds stay spliced together. Twist it on, then press TEST (left panel): every alarm in the house sounds, in the real three-beep pattern.
+- Half the work orders say the home inspector flagged a missing CO alarm (the house has an attached garage), so it must be a combination smoke and CO alarm.
+- New at the supply house, under "Smoke and CO alarms": a hardwired photoelectric smoke alarm ($34) and a combination smoke + CO alarm ($56). The made-up brand is "Sentrel".
+- What can go wrong: red not spliced with the reds (only this alarm sounds; red tag for IRC R314.4), red on a hot (120 V on the interconnect fries the alarms), no 120 V on the harness (it beeps on its battery), smoke-only where smoke + CO was ordered (IRC R315), and the alarm left hanging.
+- Guesses: prices; the inspector cites IRC R314/R315 for the alarms' power, interconnection and CO.
+
 ## v1.9: portable generator inlets and interlocks (Dec 19, 2026)
 
 The second of the four new jobs the person asked for.
