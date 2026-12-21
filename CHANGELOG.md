@@ -2,6 +2,13 @@
 
 Each tested build gets a version number. It shows in the game (bottom right while walking, and at the top of "How to play"), and the commit on GitHub starts with it.
 
+## v1.12: one-click game build (Dec 20, 2026)
+
+Asked for by the person: a way to launch the game without opening the project in Unity.
+- New Unity menu: Michaels Electrical Simulator > Build Windows game. It makes the start scene (Assets/PanelGame/Scenes/Main.unity, empty: the game builds itself from code), builds a 64-bit Windows game into Builds/Windows-v1.12/ and opens the folder. Double-click MichaelsElectricalSimulator.exe. "Build Mac game" needs Unity's Mac Build Support module.
+- Built games keep the see-through glass, leaf cutouts, glowing lights and outdoor fog: those shader variants come from materials made in code, which Unity would otherwise strip from a build. The build makes small keep-alive materials in Resources/ShaderKeep and turns linear fog on in the start scene.
+- Not yet run in Unity: the first build will show whether anything else looks different from the editor.
+
 ## v1.11.1: the old car is back (Dec 19, 2026)
 
 Asked for by the person: the car in the garage still looked wrong after the v1.8 fix, so it's back to the simple sedan from v1.5 (box body, cabin, roof, dark windshield, rear glass and side windows, round tires and rims, lights, bumpers, plates). The curved v1.6 car (Runtime/CarModel.cs) is still in the code but no longer used.

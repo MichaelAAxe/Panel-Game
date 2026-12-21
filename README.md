@@ -12,6 +12,10 @@ See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
 2. In Unity Hub, choose **Add > Add project from disk** and pick the folder. Open it with any Unity 6 editor.
 3. When Unity finishes importing, press **Play**. The game builds itself in whatever scene is open; no scene setup needed.
 
+## Make a game you can launch without Unity
+
+Open the project in Unity once, then use the menu **Michaels Electrical Simulator > Build Windows game**. It builds a regular Windows game into `Builds/Windows-v<version>/` in the project folder and opens that folder. Double-click `MichaelsElectricalSimulator.exe` to play. To share it, zip the whole folder (the .exe needs the `_Data` folder and the DLLs beside it). Builds stay out of git.
+
 ## How to play
 
 You're standing in the owner's garage in first person, facing the panel. Your tools are on your tool belt. Your materials are on your service van in the driveway, out the open garage door on the left: bring what the job needs in to the table.
