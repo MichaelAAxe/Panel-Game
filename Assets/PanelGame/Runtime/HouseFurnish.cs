@@ -204,6 +204,28 @@ namespace PanelGame
             }
         }
 
+        /// <summary>v1.14: a scanned armchair with its back to side s, on the same 0.85 m square as the box one.</summary>
+        bool FArmchair(Room r, Side s, float a, float inset, bool lounge)
+        {
+            var c = WP(r, s, a, 0, inset + 0.425f);
+            var (alongX, sign) = Toward(s);
+            return ArmchairModel(r, c.x, c.z, ModelLib.Yaw(alongX, -sign), lounge);
+        }
+
+        /// <summary>v1.14: the scanned wall clock, high on the first wall with room for it (nothing when the model is missing).</summary>
+        void FClock(Room r, bool planned = true, Side? skip = null)
+        {
+            const float y = 2.02f;
+            foreach (var s in AllSides)
+                for (float a = SA0(r, s) + 0.6f; a < SA1(r, s) - 0.6f && s != skip; a += 0.25f)
+                {
+                    if (planned ? !FWallClear(r, s, a - 0.3f, a + 0.3f, y - 0.25f, y + 0.25f)
+                                : OpsOn(r, s).Any(o => Mathf.Abs(o.Center - a) < o.Width / 2f + 0.4f && o.Top > y - 0.35f)) continue;
+                    if (ClockModel(r, s, a, y) && planned) FWallTake(s, a, 0.5f, y - 0.25f, y + 0.25f);
+                    return;
+                }
+        }
+
         void FPlant(Room r, float h = 1.1f)
         {
             foreach (var s in AllSides.OrderBy(_ => fRng.Next()))
@@ -350,8 +372,11 @@ namespace PanelGame
                 foreach (var s in AllSides.OrderBy(_ => fRng.Next()))
                     if (FSpot(r, s, 0.85f, 0.85f, 0.9f, out float a, fRng.NextDouble() < 0.5 ? 0.1f : 0.9f, 0.05f))
                     {
-                        G(r, s, "Armchair", a, WallT + 0.05f, 0.85f, 0.85f, 0f, 0.45f, fabricBlue, true);
-                        G(r, s, "Armchair back", a, WallT + 0.05f, 0.85f, 0.15f, 0.45f, 0.45f, fabricBlue);
+                        if (!FArmchair(r, s, a, WallT + 0.05f, true))
+                        {
+                            G(r, s, "Armchair", a, WallT + 0.05f, 0.85f, 0.85f, 0f, 0.45f, fabricBlue, true);
+                            G(r, s, "Armchair back", a, WallT + 0.05f, 0.85f, 0.15f, 0.45f, 0.45f, fabricBlue);
+                        }
                         break;
                     }
                 CeilingFan(r, r.CX, r.CZ);
@@ -384,8 +409,10 @@ namespace PanelGame
         void Desk(Room r, Side s, float a, float w, float d, bool monitor)
         {
             var c = WP(r, s, a, 0, WallT + 0.02f + d / 2f);
-            Table(r, c.x, c.z, ZW(s) ? w : d, ZW(s) ? d : w, 0.75f, wLight);
             var (alongX, sign) = Toward(s);
+            // an office gets the scanned steel desk, its drawer side toward the chair
+            if (monitor) Table(r, c.x, c.z, ZW(s) ? w : d, ZW(s) ? d : w, 0.75f, wLight, true, "metal_office_desk", ModelLib.Yaw(alongX, -sign));
+            else Table(r, c.x, c.z, ZW(s) ? w : d, ZW(s) ? d : w, 0.75f, wLight);
             var ch = WP(r, s, a, 0, WallT + 0.02f + d + 0.15f);
             Chair(r, ch.x, ch.z, sign, alongX, monitor ? fabricGray : wLight);
             if (!monitor) return;
@@ -456,6 +483,12 @@ namespace PanelGame
             // base cabinets and countertop in two pieces around the range
             void Base(float t1, float t2)
             {
+                // the sink base is its own cabinet (Fixtures.cs), so the run breaks around it
+                if (tS > t1 && tS < t2) { if (tS - 0.42f - t1 > 0.05f) BaseRun(t1, tS - 0.42f); if (t2 - tS - 0.42f > 0.05f) BaseRun(tS + 0.42f, t2); }
+                else BaseRun(t1, t2);
+            }
+            void BaseRun(float t1, float t2)
+            {
                 if (t2 - t1 < 0.05f) return;
                 float a = (P(t1) + P(t2)) / 2f, w = t2 - t1;
                 G(r, s, "Base cabinets", a, zIn, w, 0.6f, 0.1f, 0.77f, shaker, true);
@@ -477,11 +510,9 @@ namespace PanelGame
             }
             else Base(t0, L);
             float sa = P(tS);
-            G(r, s, "Sink basin", sa, zIn + 0.1f, 0.76f, 0.45f, 0.89f, 0.025f, HMat("sink basin", new Color(0.3f, 0.31f, 0.32f), 0.8f, 0.6f));
-            Tube(r.T, r.Layer, "Faucet", WP(r, s, sa, FloorY + 0.91f, zIn + 0.02f), WP(r, s, sa, FloorY + 1.25f, zIn + 0.06f), 0.025f, steel);
-            Tube(r.T, r.Layer, "Spout", WP(r, s, sa, FloorY + 1.25f, zIn + 0.06f), WP(r, s, sa, FloorY + 1.2f, zIn + 0.26f), 0.022f, steel);
+            KitchenSinkReal(r, s, sa, zIn, shaker, granite);
             FWallTake(s, sa, 0.8f, 0.9f, 1.4f);
-            if (dish) G(r, s, "Dishwasher", P(tS + 0.4f + 0.31f), zIn + 0.6f, 0.6f, 0.01f, 0.1f, 0.75f, steel);
+            if (dish) G(r, s, "Dishwasher", P(tS + 0.73f), zIn + 0.6f, 0.6f, 0.01f, 0.1f, 0.75f, steel);
             // uppers and backsplash wherever the wall is clear (not over the window, fridge or range)
             for (float t = t0; t < L - 0.05f; t += 0.05f)
             {
@@ -525,9 +556,13 @@ namespace PanelGame
                     {
                         float a = ia - iw / 2f + iw * (i + 0.5f) / stools;
                         var st = WP(r, s, a, 0, islandIn + 1.35f);
-                        HC(r, "Stool seat", new Vector3(st.x, FloorY + 0.66f, st.z), 0.38f, 0.05f, wDark);
-                        HC(r, "Stool post", new Vector3(st.x, FloorY + 0.33f, st.z), 0.05f, 0.62f, black);
-                        HC(r, "Stool foot", new Vector3(st.x, FloorY + 0.01f, st.z), 0.36f, 0.02f, black);
+                        var (stX, stSign) = Toward(s);   // you sit facing the island
+                        if (!StoolModel(r, st.x, st.z, ModelLib.Yaw(stX, stSign)))
+                        {
+                            HC(r, "Stool seat", new Vector3(st.x, FloorY + 0.66f, st.z), 0.38f, 0.05f, wDark);
+                            HC(r, "Stool post", new Vector3(st.x, FloorY + 0.33f, st.z), 0.05f, 0.62f, black);
+                            HC(r, "Stool foot", new Vector3(st.x, FloorY + 0.01f, st.z), 0.36f, 0.02f, black);
+                        }
                         var pd = WP(r, s, a, 0, islandIn + 0.45f);
                         Tube(r.T, r.Layer, "Pendant cord", new Vector3(pd.x, HouseCeilY, pd.z), new Vector3(pd.x, HouseCeilY - 0.7f, pd.z), 0.008f, black);
                         HC(r, "Pendant", new Vector3(pd.x, HouseCeilY - 0.8f, pd.z), 0.22f, 0.2f, black);
@@ -535,6 +570,7 @@ namespace PanelGame
                     }
                 }
             }
+            FClock(r);
             Cans(r);
             FRegister(r);
         }
@@ -586,8 +622,8 @@ namespace PanelGame
                 if (FSpot(r, s, 1.4f, 0.45f, 0.9f, out float a, 0.5f, 0.02f))
                 {
                     var b = WP(r, s, a, 0, WallT + 0.02f + 0.225f);
-                    Dresser(r, b.x, b.z, 1.4f, 0.45f, 0.85f, ZW(s));   // buffet
-                    HC(r, "Vase", new Vector3(b.x, FloorY + 0.97f, b.z), 0.12f, 0.24f, HMat("vase", new Color(0.2f, 0.45f, 0.5f), 0f, 0.8f));
+                    float buffetTop = Dresser(r, b.x, b.z, 1.4f, 0.45f, 0.85f, ZW(s));   // buffet
+                    HC(r, "Vase", new Vector3(b.x, FloorY + buffetTop + 0.12f, b.z), 0.12f, 0.24f, HMat("vase", new Color(0.2f, 0.45f, 0.5f), 0f, 0.8f));
                     break;
                 }
             foreach (var s in AllSides)
@@ -613,7 +649,8 @@ namespace PanelGame
             if (tv)
             {
                 var cc = WP(r, ts, ta, 0, WallT + 0.02f + 0.225f);
-                F(r, "TV console", cc.x, cc.z, ZW(ts) ? 1.7f : 0.45f, ZW(ts) ? 0.45f : 1.7f, 0f, 0.55f, wDark, true);
+                if (!ConsoleModel(r, cc.x, cc.z, 1.7f, 0.45f, 0.55f, ZW(ts)))
+                    F(r, "TV console", cc.x, cc.z, ZW(ts) ? 1.7f : 0.45f, ZW(ts) ? 0.45f : 1.7f, 0f, 0.55f, wDark, true);
                 Tv(r, ts, ta, 1.35f, 1.4f);
                 var sp = WP(r, ts, ta + 0.65f, 0, WallT + 0.25f);
                 HC(r, "Speaker", new Vector3(sp.x, FloorY + 0.63f, sp.z), 0.1f, 0.16f, black);
@@ -641,8 +678,11 @@ namespace PanelGame
             foreach (var s in AllSides.OrderBy(_ => fRng.Next()))
                 if (FSpot(r, s, 0.85f, 0.85f, 0.9f, out float a, fRng.NextDouble() < 0.5 ? 0.1f : 0.9f, 0.1f))
                 {
-                    G(r, s, "Armchair", a, WallT + 0.1f, 0.85f, 0.85f, 0f, 0.45f, fabricBlue, true);
-                    G(r, s, "Armchair back", a, WallT + 0.1f, 0.85f, 0.15f, 0.45f, 0.45f, fabricBlue);
+                    if (!FArmchair(r, s, a, WallT + 0.1f, false))
+                    {
+                        G(r, s, "Armchair", a, WallT + 0.1f, 0.85f, 0.85f, 0f, 0.45f, fabricBlue, true);
+                        G(r, s, "Armchair back", a, WallT + 0.1f, 0.85f, 0.15f, 0.45f, 0.45f, fabricBlue);
+                    }
                     break;
                 }
             foreach (var s in AllSides.OrderBy(_ => fRng.Next()))
@@ -674,12 +714,11 @@ namespace PanelGame
                     float len = SLen(r, s) - 2 * WallT;
                     float tw = Mathf.Min(1.6f, len - 0.05f);
                     if (tw < 1.5f || !FSpot(r, s, tw, 0.76f, 0f, out float a, 0.5f)) continue;
-                    G(r, s, "Tub", a, WallT, tw, 0.76f, 0f, 0.5f, porcelain, true);
+                    BathtubReal(r, s, a, WallT, tw);
                     float tileTop = HasWindow(r, s) ? 1.45f : 2.0f;
                     OnWall(r, s, "Tub tile", a, (0.5f + tileTop) / 2f, tw, tileTop - 0.5f, 0.012f, tile);
                     Tube(r.T, r.Layer, "Curtain rod", WP(r, s, a - tw / 2f, FloorY + 1.95f, WallT + 0.78f), WP(r, s, a + tw / 2f, FloorY + 1.95f, WallT + 0.78f), 0.02f, steel);
                     G(r, s, "Shower curtain", a - tw / 4f, WallT + 0.77f, tw / 2f, 0.02f, 0.45f, 1.48f, HMat("curtain", new Color(0.85f, 0.9f, 0.92f), 0f, 0.1f, Carpet, 3f));
-                    Tube(r.T, r.Layer, "Shower arm", WP(r, s, a - tw / 2f + 0.05f, FloorY + 1.85f, WallT + 0.38f), WP(r, s, a - tw / 2f + 0.25f, FloorY + 1.8f, WallT + 0.38f), 0.02f, steel);
                     FWallTake(s, a, tw, 0f, 2.0f);
                     wet = true;
                     break;
@@ -689,10 +728,9 @@ namespace PanelGame
                 {
                     if (!FSpot(r, s, 0.9f, 0.9f, 2.0f, out float a, 0.0f) && !FSpot(r, s, 0.9f, 0.9f, 2.0f, out a, 1.0f)) continue;
                     var glass = HMat("shower glass", new Color(0.8f, 0.9f, 0.92f, 1f), 0.1f, 0.95f);
-                    G(r, s, "Shower base", a, WallT, 0.9f, 0.9f, 0f, 0.08f, porcelain, true);
+                    ShowerPanReal(r, s, a, WallT);
                     G(r, s, "Shower glass", a, WallT + 0.89f, 0.9f, 0.012f, 0.08f, 1.9f, glass);
                     OnWall(r, s, "Shower tile", a, 1.0f, 0.9f, 2.0f, 0.006f, tile);
-                    Tube(r.T, r.Layer, "Shower arm", WP(r, s, a, FloorY + 1.95f, WallT), WP(r, s, a, FloorY + 1.9f, WallT + 0.25f), 0.02f, steel);
                     // the side glass, on whichever end faces the room
                     bool lowFree = a - 0.45f - WallT - 0.1f > SA0(r, s);
                     float ga = lowFree ? a - 0.45f : a + 0.45f;
@@ -709,14 +747,7 @@ namespace PanelGame
                 {
                     if (!FSpot(r, s, w, 0.55f, 2.1f, out float a, 0.5f, 0f, 0.6f)) continue;
                     var wood = main ? wDark : wWhite;
-                    G(r, s, "Vanity", a, WallT, w, 0.55f, 0.1f, 0.76f, wood, true);
-                    G(r, s, "Vanity top", a, WallT, w + 0.04f, 0.58f, 0.86f, 0.03f, granite);
-                    var bowls = w >= 1.4f ? new[] { a - w / 4f, a + w / 4f } : new[] { a };
-                    foreach (float x in bowls)
-                    {
-                        G(r, s, "Sink bowl", x, WallT + 0.15f, 0.42f, 0.32f, 0.885f, 0.01f, porcelain);
-                        Tube(r.T, r.Layer, "Faucet", WP(r, s, x, FloorY + 0.89f, WallT + 0.05f), WP(r, s, x, FloorY + 1.05f, WallT + 0.11f), 0.02f, steel);
-                    }
+                    VanityReal(r, s, a, WallT, w, 0.55f, 0.58f, w >= 1.4f ? 2 : 1, wood, granite);
                     OnWall(r, s, "Mirror", a, 1.5f, w - 0.1f, 0.7f, 0.01f, HMat("mirror", new Color(0.8f, 0.85f, 0.88f), 0.95f, 0.95f));
                     OnWall(r, s, "Vanity light", a, 2.0f, Mathf.Min(0.9f, w - 0.2f), 0.08f, 0.1f, GlowMat(r, new Color(1f, 0.95f, 0.85f)));
                     float oa = float.NaN;
@@ -734,9 +765,7 @@ namespace PanelGame
             foreach (var s in AllSides.OrderBy(_ => fRng.Next()))
             {
                 if (!FSpot(r, s, 0.76f, 0.72f, 0.8f, out float a, fRng.NextDouble() < 0.5 ? 0.2f : 0.8f, 0f, 0.4f)) continue;
-                G(r, s, "Toilet tank", a, WallT + 0.02f, 0.5f, 0.2f, 0.42f, 0.36f, porcelain, true);
-                G(r, s, "Toilet bowl", a, WallT + 0.22f, 0.38f, 0.48f, 0f, 0.4f, porcelain, true);
-                G(r, s, "Toilet seat", a, WallT + 0.24f, 0.38f, 0.46f, 0.4f, 0.03f, porcelain);
+                ToiletReal(r, s, a, WallT, 0.72f);
                 break;
             }
             foreach (var s in AllSides.OrderBy(_ => fRng.Next()))
@@ -798,11 +827,7 @@ namespace PanelGame
             foreach (var s in AllSides.OrderBy(_ => fRng.Next()))
                 if (FSpot(r, s, 0.55f, 0.6f, 1.1f, out float a, 0.9f, 0.02f))
                 {
-                    G(r, s, "Utility sink", a, WallT + 0.02f, 0.55f, 0.6f, 0.55f, 0.35f, porcelain, true);
-                    foreach (float dx in new[] { -0.22f, 0.22f })
-                    foreach (float dz in new[] { 0.05f, 0.5f })
-                        G(r, s, "Sink leg", a + dx, WallT + 0.02f + dz, 0.03f, 0.03f, 0f, 0.55f, porcelain);
-                    Tube(r.T, r.Layer, "Faucet", WP(r, s, a, FloorY + 0.9f, WallT + 0.05f), WP(r, s, a, FloorY + 1.05f, WallT + 0.25f), 0.025f, steel);
+                    UtilitySinkReal(r, s, a, WallT, 0.55f, 0.6f);
                     break;
                 }
             foreach (var s in AllSides.OrderBy(_ => fRng.Next()))
@@ -856,18 +881,22 @@ namespace PanelGame
             foreach (var s in AllSides.OrderBy(_ => fRng.Next()))
                 if (FSpot(r, s, 1.2f, 0.45f, 1.9f, out float a, 1f, 0.02f))
                 {
+                    // v1.14: a scanned steel shelving unit when it's in the project (the paint cans stand on its real shelves)
+                    var sc = WP(r, s, a, FloorY, WallT + 0.02f + 0.225f);
+                    var (shX, shSign) = Toward(s);
+                    var tops = ShelvingModel(r.T, r.Layer, sc, ModelLib.Yaw(shX, -shSign), 1.2f, 0.45f, 1.85f);
                     for (int k = 0; k < 4; k++)
                     {
-                        float y = 0.15f + k * 0.5f;
-                        G(r, s, "Shelf", a, WallT + 0.02f, 1.2f, 0.45f, y, 0.02f, shelfSteel);
+                        float y = tops != null ? tops[k] - 0.015f : 0.15f + k * 0.5f;
+                        if (tops == null) G(r, s, "Shelf", a, WallT + 0.02f, 1.2f, 0.45f, y, 0.02f, shelfSteel);
                         for (int i = 0; i < 3; i++)
                         {
                             var p = WP(r, s, a - 0.4f + i * 0.4f, FloorY + y + 0.11f, WallT + 0.245f);
                             HC(r, "Paint can", p, 0.17f, 0.19f, HMat("paint can " + ((k + i) % 3), new[] { new Color(0.85f, 0.85f, 0.85f), new Color(0.6f, 0.65f, 0.75f), new Color(0.8f, 0.75f, 0.6f) }[(k + i) % 3], 0.7f, 0.5f));
                         }
                     }
-                    foreach (float da in new[] { -0.58f, 0.58f }) G(r, s, "Upright", a + da, WallT + 0.02f, 0.03f, 0.45f, 0f, 1.85f, shelfSteel);
-                    G(r, s, "Shelving", a, WallT + 0.02f, 1.2f, 0.45f, 0f, 0.02f, shelfSteel, true);
+                    if (tops == null) foreach (float da in new[] { -0.58f, 0.58f }) G(r, s, "Upright", a + da, WallT + 0.02f, 0.03f, 0.45f, 0f, 1.85f, shelfSteel);
+                    G(r, s, "Shelving", a, WallT + 0.02f, 1.2f, 0.45f, 0f, 0.02f, shelfSteel, true).GetComponent<Renderer>().enabled = tops == null;
                     break;
                 }
             foreach (var s in AllSides.OrderBy(_ => fRng.Next()))

@@ -2,6 +2,20 @@
 
 Each tested build gets a version number. It shows in the game (bottom right while walking, and at the top of "How to play"), and the commit on GitHub starts with it.
 
+## v1.14: real furniture and plumbing fixtures (Dec 21, 2026)
+
+Asked for by the person: "the sink isn't an actual sink", things around the house don't look finished, as close to real life as possible.
+- Real scanned furniture. Twenty photo-scanned 3D models (Poly Haven, CC0; see CREDITS.md) replace the box furniture: the sofa, armchairs and lounge chair, coffee table, dining table and chairs, kitchen stools, the office desk, nightstands and side tables, dressers and cabinets, potted plants, the wall clock, and in the garage the steel shelving, the tool chest and cardboard boxes. Each comes with its real color, bump and roughness maps.
+- Real plumbing fixtures, modeled properly instead of flat boxes:
+  - Bathroom vanities have an undermount oval basin you can see down into, with a drain, an overflow, a faucet with a spout and two handles, cabinet doors with pulls, and a backsplash.
+  - The kitchen sink is a deep stainless bowl dropped into a cutout in the countertop, with a gooseneck pull-down faucet, a strainer and a sink-base cabinet with doors.
+  - The laundry sink is a deep utility tub on legs with a faucet.
+  - Toilets have a rounded bowl, a seat and lid, a tank with a lid and flush lever, and a supply stop at the wall.
+  - Bathtubs are hollow with a sloped back, a rounded rim, an apron, a spout, a valve trim and a shower head on an arm. Showers have a pan with a curb and a drain, a valve and a shower head.
+- Tools~/bake_models.py is the script that turned the scans into the game's own compact model files (Resources/Models, about 15 MB).
+- Still built from boxes: beds, appliances, kitchen cabinets, TVs. They are next.
+- Not yet seen in Unity: where each model faces and sits is checked in code and in test renders only. If a piece faces the wrong way or sits off the wall, say which one and where. The first time the project opens, Unity imports the new model textures (under a minute).
+
 ## v1.13: real scanned textures (Dec 20, 2026)
 
 Asked for by the person: photoreal textures from real life. The first pass.

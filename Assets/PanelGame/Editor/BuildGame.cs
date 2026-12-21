@@ -96,6 +96,21 @@ namespace PanelGame.EditorTools
                     AssetDatabase.CreateAsset(m, path);
                     made++;
                 }
+            // v1.14: the scanned models (ModelLib.cs) use a metallic-gloss map with a normal map, opaque and cut out (leaves)
+            foreach (var mode in new[] { "", "_ALPHATEST_ON" })
+                for (int bits = 0; bits < 2; bits++)
+                {
+                    string name = "Keep" + (mode == "" ? "Opaque" : mode.Trim('_')) + "_MetalMap" + ((bits & 1) != 0 ? "_Normal" : "");
+                    string path = KeepDir + "/" + name + ".mat";
+                    if (File.Exists(path)) continue;
+                    var m = new Material(standard);
+                    if (mode != "") m.EnableKeyword(mode);
+                    m.SetFloat("_Mode", mode == "_ALPHATEST_ON" ? 1 : 0);
+                    m.EnableKeyword("_METALLICGLOSSMAP");
+                    if ((bits & 1) != 0) m.EnableKeyword("_NORMALMAP");
+                    AssetDatabase.CreateAsset(m, path);
+                    made++;
+                }
             if (made > 0) AssetDatabase.SaveAssets();
         }
     }

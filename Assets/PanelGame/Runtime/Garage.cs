@@ -219,7 +219,9 @@ namespace PanelGame
             Cyl("Extension cord", new Vector3(px - 0.01f, FloorY + 1.5f, bz + 0.65f), 0.3f, 0.05f, PanelArt.Mat(new Color(0.9f, 0.5f, 0.05f), 0f, 0.4f), new Vector3(0, 0, 90));
             // on the bench: a vise and a cordless drill case
             G("Vise", new Vector3(bx - 0.2f, by + 0.07f, bz - 0.6f), new Vector3(0.15f, 0.1f, 0.2f), PanelArt.Mat(new Color(0.15f, 0.3f, 0.55f), 0.3f, 0.4f));
-            G("Drill case", new Vector3(bx, by + 0.07f, bz + 0.3f), new Vector3(0.35f, 0.1f, 0.45f), red);
+            // v1.14: a scanned mechanic's tool chest, lid open, when it's in the project (else the drill case)
+            if (ModelLib.Spawn(garage, 0, "metal_tool_chest", new Vector3(bx + 0.04f, by + 0.025f, bz + 0.3f), -90f, new Vector3(0.58f, 0f, 0f)) == null)
+                G("Drill case", new Vector3(bx, by + 0.07f, bz + 0.3f), new Vector3(0.35f, 0.1f, 0.45f), red);
             G("Shop radio", new Vector3(bx + 0.05f, by + 0.1f, bz + 0.75f), new Vector3(0.25f, 0.16f, 0.2f), PanelArt.Mat(new Color(0.85f, 0.7f, 0.1f), 0f, 0.4f));
         }
 
@@ -231,20 +233,27 @@ namespace PanelGame
             var tote = PanelArt.Mat(new Color(0.15f, 0.15f, 0.16f), 0f, 0.45f);
             Material[] lids = { PanelArt.Mat(new Color(0.72f, 0.6f, 0.16f), 0f, 0.4f, true, 2f), PanelArt.Mat(new Color(0.2f, 0.32f, 0.52f), 0f, 0.4f, true, 2f), PanelArt.Mat(new Color(0.55f, 0.16f, 0.12f), 0f, 0.4f, true, 2f) };   // faded plastic
             float cx = 1.95f, cz = -0.2f, w = 1.2f, d = 0.45f;
-            foreach (float dx in new[] { -w / 2, w / 2 })
-            foreach (float dz in new[] { -d / 2, d / 2 })
-                G("Upright", new Vector3(cx + dx, FloorY + 0.9f, cz + dz), new Vector3(0.03f, 1.8f, 0.03f), steel);
+            // v1.14: a scanned steel shelving unit (its front toward the room) and scanned cardboard boxes when they're in
+            // the project; the totes stand on its real shelves
+            var tops = ShelvingModel(garage, 0, new Vector3(cx, FloorY, cz), 180f, w, d, 1.8f);
+            if (tops == null)
+                foreach (float dx in new[] { -w / 2, w / 2 })
+                foreach (float dz in new[] { -d / 2, d / 2 })
+                    G("Upright", new Vector3(cx + dx, FloorY + 0.9f, cz + dz), new Vector3(0.03f, 1.8f, 0.03f), steel);
             int k = 0;
             for (int s = 0; s < 4; s++)
             {
-                float y = FloorY + 0.12f + s * 0.52f;
-                G("Shelf", new Vector3(cx, y, cz), new Vector3(w, 0.02f, d), steel);
+                float y = tops != null ? FloorY + tops[s] - 0.01f : FloorY + 0.12f + s * 0.52f;   // y + 0.01 is the shelf's top
+                if (tops == null) G("Shelf", new Vector3(cx, y, cz), new Vector3(w, 0.02f, d), steel);
                 if (s == 3) continue;
                 for (int i = 0; i < 2; i++)
                 {
                     float ix = cx - w / 4 + i * w / 2;
                     if ((s + i) % 3 == 2)
-                        G("Box", new Vector3(ix, y + 0.17f, cz), new Vector3(0.45f, 0.32f, 0.38f), cardboard);
+                    {
+                        if (ModelLib.Spawn(garage, 0, "cardboard_box_01", new Vector3(ix, y + 0.01f, cz), 90f + (s * 2 + i) * 7f, new Vector3(0.36f, 0.31f, 0.46f)) == null)
+                            G("Box", new Vector3(ix, y + 0.17f, cz), new Vector3(0.45f, 0.32f, 0.38f), cardboard);
+                    }
                     else
                     {
                         G("Tote", new Vector3(ix, y + 0.16f, cz), new Vector3(0.5f, 0.3f, 0.38f), tote);
