@@ -2,6 +2,15 @@
 
 Each tested build gets a version number. It shows in the game (bottom right while walking, and at the top of "How to play"), and the commit on GitHub starts with it.
 
+## v1.13: real scanned textures (Dec 20, 2026)
+
+Asked for by the person: photoreal textures from real life. The first pass.
+- Walls and ceilings, the garage slab and driveway, plywood, oak floors and the lawn now use real photo-scanned materials (Poly Haven, CC0: free for any game; see CREDITS.md), each with its real bump map and at its real size: drywall mud and roller texture, trowel marks and pores in the concrete, veneer grain, real oak boards with seams, a real lawn. Paint and stain colors still come from the game, so every house's colors stay as they were.
+- Receptacles and switches: slotted screw heads, square clamp plates under the side screws, the brass and silver break-off tabs, plaster ears on the strap, captive washers on the mounting screws, the rating stamped on the strap, and TR (and WR) on the face.
+- Breakers: the voltage and interrupting rating printed on the face.
+- Photos from Google Images can't go in the game (they belong to whoever took them), so the scans come from a free public-domain library instead.
+- Not yet seen in Unity. The first time the project opens, Unity imports the new textures (a few seconds).
+
 ## v1.12.1: renamed Up To Code (Dec 20, 2026)
 
 Asked for by the person: the game is now called "Up To Code". The window title, the built game (UpToCode.exe) and the Unity menu (Up To Code > Build Windows game) use the new name. The GitHub repository, the project folder and the code's namespace keep the old PanelGame name so nothing breaks. The van still says Michael's: that's the player's electrical company.

@@ -3,11 +3,12 @@
 A note for whoever picks this project up next (a new collaborator, or a new Claude project). Read this, then
 [README.md](README.md) for how to play and [CHANGELOG.md](CHANGELOG.md) for what each build added.
 
-Last updated with v1.12.1 (Dec 20, 2026).
+Last updated with v1.13 (Dec 20, 2026).
 
 ## Status
 
-- Latest build: **v1.12.1**: game renamed "Up To Code" (GameVersion.GameName; ProductName.cs updates PlayerSettings.productName; menu "Up To Code"; exe UpToCode.exe; zips up-to-code-vX.zip). Repo, folder and namespace stay PanelGame.
+- Latest build: **v1.13**: Runtime/ScanTex.cs loads CC0 Poly Haven scans from Resources/ScanTex (color + _n normal, 1K; tinted ones evened to neutral gray, real size in meters); Surfaces.Dress uses them for Drywall/Concrete/Plywood (Surfaces.Scan), BumpFromAlbedo picks up a scan's normal map, DetailTextures.Planks/Grass return scans (PlanksMeters/GrassMeters). Editor/ScanTexImport.cs imports _n as normal maps. Device detail (screw slots, clamp plates, tabs, ears, TR print), breaker fine print. CREDITS.md lists the scans. Only Poly Haven hosts are allowed (ambientCG downloads come from a blocked host).
+- Previous build: **v1.12.1**: game renamed "Up To Code" (GameVersion.GameName; ProductName.cs updates PlayerSettings.productName; menu "Up To Code"; exe UpToCode.exe; zips up-to-code-vX.zip). Repo, folder and namespace stay PanelGame.
 - Previous build: **v1.12**: Editor/BuildGame.cs menu builds Windows (or Mac) players to Builds/<platform>-v<version>/; creates Scenes/Main.unity (empty, linear fog on to keep fog variants) and Resources/ShaderKeep/*.mat (Standard keyword combos: opaque/cutout/fade/transparent x normal map x emission) so runtime-made materials render in a player. Commit the scene and ShaderKeep materials with their .meta files once Unity makes them.
 - Previous build: **v1.11.1**: Garage.BuildCar restored to the v1.5.1 box sedan at the person's request; CarModel.cs is unused (keep it out unless they ask).
 - Previous build: **v1.11**: DeviceKind.CeilingFan/LightFixture/FanBrace (HangsFromBox, so WallMounted), BoxPlace.CeilingFan (JBoxSite, CeilingSite; PlateOn = fixture up / canopy up), BoxSetups.FanBox (14/2 or 14/3 with red capped) and FanLeads (H black, L blue, N white, G green), DeviceBox.FanRated/TwoSwitches/BraceUsed + WhyCantBrace/InstallBrace (the brace is a DeviceDef placed through BoxPlaceDevice), BoxCheck.Fan, rules fan-box and ceiling-fan, Grid ties FarEnd R to H for the second switch. Runtime/FanWork.cs: takes the place of the room's HouseRooms ceilingFixtures entry, click What "fan", FlipFanSwitches, UpdateFanJob spins the hub (called from UpdateHouse).

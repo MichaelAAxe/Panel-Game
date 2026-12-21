@@ -23,9 +23,23 @@ namespace PanelGame
         public static Material Dress(Material m, Surface s, float metersPerTile = 0f, float bump = 1f)
         {
             if (m == null) return m;
-            m.mainTexture = Albedo(s);
-            m.mainTextureScale = Vector2.one;
-            SetBump(m, Normal(s), bump);
+            var scan = Scan(s);
+            if (scan != null)
+            {
+                // v1.13: a real scanned surface, at its real size; the material's color is raised to make up for the
+                // evened-out scan's average brightness
+                if (m.mainTexture != scan.Albedo) m.color = m.color * Mathf.Min(1.35f, 1f / scan.Mean);   // once per material
+                m.mainTexture = scan.Albedo;
+                m.mainTextureScale = Vector2.one;
+                if (scan.Normal != null) SetBump(m, scan.Normal, bump);
+                if (metersPerTile > 0f) metersPerTile = scan.Meters;
+            }
+            else
+            {
+                m.mainTexture = Albedo(s);
+                m.mainTextureScale = Vector2.one;
+                SetBump(m, Normal(s), bump);
+            }
             if (metersPerTile > 0f)
             {
                 if (WorldMeters.Count > 300)   // forget materials from old jobs
@@ -38,6 +52,8 @@ namespace PanelGame
         /// <summary>Adds a bump map made from a grayscale texture already on the material (planks, tile, carpet, siding).</summary>
         public static void BumpFromAlbedo(Material m, float strength = 1f)
         {
+            var scanned = ScanTex.NormalFor(m?.mainTexture as Texture2D);
+            if (scanned != null) { SetBump(m, scanned, strength * 1.25f); return; }   // v1.13: a scan brings its own
             if (!(m?.mainTexture is Texture2D t) || !t.isReadable) return;
             if (!normalOf.TryGetValue(t, out var nm))
             {
@@ -56,6 +72,15 @@ namespace PanelGame
             m.SetFloat("_BumpScale", strength);
             m.EnableKeyword("_NORMALMAP");
         }
+
+        /// <summary>v1.13: the real scanned version of a surface, if the project has one (ScanTex.cs).</summary>
+        public static ScanTex.Set Scan(Surface s) => s switch
+        {
+            Surface.Drywall => ScanTex.Get("plastered_wall"),
+            Surface.Concrete => ScanTex.Get("concrete_floor_worn_001"),
+            Surface.Plywood => ScanTex.Get("plywood"),
+            _ => null,
+        };
 
         public static Texture2D Albedo(Surface s) { Make(s); return albedo[s]; }
         public static Texture2D Normal(Surface s) { Make(s); return normal[s]; }

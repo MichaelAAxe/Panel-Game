@@ -227,7 +227,9 @@ namespace PanelGame
                 r.T.SetParent(house, false);
                 float w = r.X1 - r.X0, d = r.Z1 - r.Z0;
                 // floors and ceilings get their own material so the planks and tiles are the right size in every room
-                var fm = new Material(p.Generated ? FloorFor(r.Floor) : floors[r.Index]) { mainTextureScale = new Vector2(w / 1.2f, d / 1.2f) };
+                var fsrc = p.Generated ? FloorFor(r.Floor) : floors[r.Index];
+                float fmeters = fsrc.mainTexture == Planks ? DetailTextures.PlanksMeters : 1.2f;   // v1.13: the scanned oak covers 1.7 m
+                var fm = new Material(fsrc) { mainTextureScale = new Vector2(w / fmeters, d / fmeters) };
                 houseMats["floor of " + r.Name + " " + r.Index] = fm;   // v1.7.2 fix: freed with the house like the rest (was leaked every job)
                 HB(r, "Floor", new Vector3(r.CX, FloorY - 0.01f, r.CZ), new Vector3(w, 0.02f, d), fm);
                 HB(r, "Ceiling", new Vector3(r.CX, HouseCeilY + 0.006f, r.CZ), new Vector3(w, 0.012f, d), ceiling);

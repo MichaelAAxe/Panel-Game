@@ -936,9 +936,15 @@ namespace PanelGame
                 d.InBox ? d.Name : $"{char.ToUpperInvariant(d.Name[0]) + d.Name.Substring(1)} (empty hand sets it aside once its wires are off; screwdriver mounts it)");
             body.AddComponent<BoxCollider>();
             Cube("Yoke", t, new Vector3(0, 0, 0.0006f), new Vector3(0.0345f, 0.12f, 0.0012f), bm.Yoke);
+            // v1.13: the break-off plaster ears at each end of the strap, and its stamped rating
+            foreach (float y in new[] { 0.0575f, -0.0575f })
+                Cube("Plaster ear", t, new Vector3(0, y, 0.0006f), new Vector3(0.046f, 0.007f, 0.0011f), bm.Yoke);
+            Print(t, def.IsSwitch ? "15A 120-277V~" : def.Amps + "A 125V~", new Vector3(0, 0.0455f, -0.0001f), 0.0022f, new Color(0.25f, 0.25f, 0.26f), TextAnchor.MiddleCenter, 0.026f);
             foreach (float y in new[] { 0.052f, -0.052f })
             {
                 Rod("Mounting screw", t, new Vector3(0, y, -0.001f), Vector3.back, 0.0055f, 0.0016f, bm.Yoke);
+                Cube("Screw slot", t, new Vector3(0, y, -0.0019f), new Vector3(0.0045f, 0.0007f, 0.0004f), bm.Slot);   // v1.13
+                Cube("Captive washer", t, new Vector3(0, y, 0.0009f), new Vector3(0.0075f, 0.0075f, 0.0009f), bm.NewBack);
                 Hit(t, new Vector3(0, y, -0.001f), new Vector3(0.012f, 0.011f, 0.006f), new BoxPart { What = "mount", Device = d },
                     d.InBox ? $"Mounting screw: a screwdriver backs it out so you can pull the {d.Def.Short} out" : "Mounting screw: a screwdriver screws the device into the box");
             }
@@ -964,6 +970,9 @@ namespace PanelGame
                 case DeviceKind.Receptacle:
                     if (def.Decora) { F(new Vector3(0, 0, -0.003f), new Vector3(0.033f, 0.066f, 0.006f)); Outlet(0.016f); Outlet(-0.016f); }
                     else foreach (float y in new[] { 0.019f, -0.019f }) { F(new Vector3(0, y, -0.003f), new Vector3(0.034f, 0.029f, 0.006f)); Outlet(y); }
+                    // v1.13: the molded markings real ones carry on the face (tamper-resistant, weather-resistant)
+                    if (!d.Old && (def.TamperResistant || def.WeatherResistant))
+                        Print(t, def.WeatherResistant ? "TR  WR" : "TR", new Vector3(0, def.Decora ? 0f : 0.0005f, -0.0062f), 0.0028f, Color.Lerp(DevInk(def.Color), Color.gray, 0.4f), TextAnchor.MiddleCenter, 0.012f, FontStyle.Bold);
                     break;
                 case DeviceKind.Gfci:
                 case DeviceKind.AfciReceptacle:
@@ -1002,6 +1011,14 @@ namespace PanelGame
                     break;
                 }
             }
+            // v1.13: the brass break-off tab that ties the two hot screws together (and the silver one on the other side)
+            if (def.Kind == DeviceKind.Receptacle)
+            {
+                var (b1, f1) = TermLocal(d, "B1"); var (b2, _) = TermLocal(d, "B2");
+                var (s1, g1) = TermLocal(d, "S1"); var (s2, _) = TermLocal(d, "S2");
+                Cube("Hot tab", t, (b1 + b2) / 2f - f1 * 0.0004f, new Vector3(0.0007f, Mathf.Abs(b1.y - b2.y) - 0.006f, 0.003f), bm.Brass);
+                Cube("Neutral tab", t, (s1 + s2) / 2f - g1 * 0.0004f, new Vector3(0.0007f, Mathf.Abs(s1.y - s2.y) - 0.006f, 0.003f), bm.Nickel);
+            }
             // the terminal screws on its sides (and the green one on the yoke), with the back-stab holes behind
             foreach (var term in d.Terminals)
             {
@@ -1009,6 +1026,13 @@ namespace PanelGame
                 var mat = term.Kind == TerminalKind.DeviceHot ? bm.Brass : term.Kind == TerminalKind.DeviceNeutral ? bm.Nickel : bm.GreenScrew;
                 bool side = from != Vector3.down;
                 Rod("Screw", t, pos + (side ? from * 0.0008f : new Vector3(0, 0, -0.0006f)), side ? from : Vector3.back, 0.0072f, 0.0018f, mat);
+                // v1.13: the combination slot in the screw head, and the square clamp plate under a side screw
+                if (side)
+                {
+                    Cube("Screw slot", t, pos + from * 0.0018f, new Vector3(Mathf.Abs(from.x) > 0.5f ? 0.0005f : 0.0058f, 0.0009f, Mathf.Abs(from.x) > 0.5f ? 0.0058f : 0.0005f), bm.Slot);
+                    Cube("Clamp plate", t, pos - from * 0.0004f, new Vector3(Mathf.Abs(from.x) > 0.5f ? 0.0007f : 0.0085f, 0.0085f, Mathf.Abs(from.x) > 0.5f ? 0.0085f : 0.0007f), mat);
+                }
+                else Cube("Screw slot", t, pos + new Vector3(0, 0, -0.0016f), new Vector3(0.0058f, 0.0009f, 0.0005f), bm.Slot);
                 boxTerm[term] = at + pos;
                 boxTermFrom[term] = from;
                 Hit(t, pos, new Vector3(side ? 0.008f : 0.009f, 0.009f, side ? 0.011f : 0.006f), term, TermTip(term));
@@ -2282,6 +2306,9 @@ namespace PanelGame
 
         /// <summary>What's in your bucket, for the left panel.</summary>
         readonly Dictionary<string, Material> devColors = new Dictionary<string, Material>();
+
+        /// <summary>v1.13: the color molded-in markings read in on a device's face: dark on light plastic, light on black.</summary>
+        static Color DevInk(string code) => code == "bk" ? new Color(0.75f, 0.75f, 0.75f) : code == "gy" ? new Color(0.3f, 0.3f, 0.31f) : new Color(0.55f, 0.55f, 0.53f);
 
         /// <summary>Device and plate plastic in the customer's colors.</summary>
         Material DevColor(string code)

@@ -570,6 +570,8 @@ namespace PanelGame
             var amps = Print(g.transform, "", new Vector3(faceX + (left ? 0.0165f : -0.0165f), y + 0.004f, -0.0386f), 0.008f, new Color(0.05f, 0.05f, 0.05f), TextAnchor.MiddleCenter, 0.012f, FontStyle.Bold);
             var kind = Print(g.transform, "", new Vector3(faceX + (left ? 0.0165f : -0.0165f), y - 0.0055f, -0.0386f), 0.0042f, new Color(0.05f, 0.05f, 0.05f), TextAnchor.MiddleCenter, 0.013f);
             breakerPrint[slot] = (amps, kind);
+            // v1.13: the fine print molded on a real breaker's face: its voltage and its interrupting rating
+            NoCollider(Print(g.transform, "120/240V~  10kA", new Vector3(faceX + (left ? -0.0165f : 0.0165f), y, -0.0386f), 0.0026f, new Color(0.42f, 0.42f, 0.43f), TextAnchor.MiddleCenter, 0.013f).gameObject);
             var btn = Box("Test button", new Vector3(sx + (left ? -0.024f : 0.024f), y, -0.033f), new Vector3(0.008f, h * 0.45f, 0.006f), M.AfciButton, g.transform);
             NoCollider(btn);
             breakerButtons[slot] = btn;

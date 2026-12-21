@@ -96,8 +96,14 @@ namespace PanelGame
 
         /// <summary>Oak strip flooring: 8 boards across 1.2 m, random board lengths, growth rings, a few knots,
         /// eased edges.</summary>
+        /// <summary>How many meters one copy of the floor and lawn textures covers (v1.13: real scans are bigger).</summary>
+        public static float PlanksMeters => ScanTex.Get("wood_floor") != null ? ScanTex.Get("wood_floor").Meters : 1.2f;
+        public static float GrassMeters => ScanTex.Get("leafy_grass") != null ? ScanTex.Get("leafy_grass").Meters : 0.7f;
+
         public static Texture2D Planks()
         {
+            var scan = ScanTex.Get("wood_floor");   // v1.13: real oak boards (Poly Haven, CC0)
+            if (scan != null) return scan.Albedo;
             const int n = 512, rows = 8, rowPx = n / rows;
             var rnd = new System.Random(11);
             var px = new Color32[n * n];
@@ -189,6 +195,8 @@ namespace PanelGame
         public static Texture2D Grass()
         {
             if (grass != null) return grass;
+            var scan = ScanTex.Get("leafy_grass");   // v1.13: a real lawn (Poly Haven, CC0)
+            if (scan != null) return grass = scan.Albedo;
             const int n = 512;
             var rnd = new System.Random(41);
             var c = new Color[n * n];

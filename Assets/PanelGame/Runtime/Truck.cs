@@ -914,7 +914,7 @@ namespace PanelGame
             float lawnY = FloorY - 0.06f;   // lawn top 4 cm below the floors, the driveway 2 cm
             void Lawn(float x0, float z0, float x1, float z1) =>
                 Yd("Lawn", new Vector3((x0 + x1) / 2f, lawnY, (z0 + z1) / 2f), new Vector3(x1 - x0, 0.04f, z1 - z0),
-                   TiledMat(new Color(0.95f, 0.95f, 0.95f), DetailTextures.Grass(), (x1 - x0) / 0.7f, (z1 - z0) / 0.7f, 0.08f));
+                   TiledMat(new Color(0.95f, 0.95f, 0.95f), DetailTextures.Grass(), (x1 - x0) / DetailTextures.GrassMeters, (z1 - z0) / DetailTextures.GrassMeters, 0.08f));
             Lawn(-40f, -40f, HX0, 40f);
             Lawn(HX1, -40f, 40f, 40f);
             Lawn(HX0, -40f, HX1, HZ0);
