@@ -1,6 +1,6 @@
-# Michaels Electrical Simulator
+# Up To Code
 
-(Formerly "Panel Game". The repository and the code namespace keep the old name, PanelGame, so nothing breaks.)
+(Formerly "Michaels Electrical Simulator", and before that "Panel Game". The repository and the code namespace keep the old name, PanelGame, so nothing breaks.)
 
 An electrician game built on the US NEC and real US materials. Add new circuits to a lived-in house's 200 A panel and pass the inspector, swap receptacles, GFCIs and switches out in the house, rough in a new addition's open walls (bore studs, nail up boxes, pull and staple Romex), or take service calls where something in the house is really wrong and track it down with your meter. Electricity is simulated for real: current goes out on the hot and comes back on the neutral (or, when something's wrong, the ground), so every meter reading is the real one.
 
@@ -14,7 +14,7 @@ See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
 
 ## Make a game you can launch without Unity
 
-Open the project in Unity once, then use the menu **Michaels Electrical Simulator > Build Windows game**. It builds a regular Windows game into `Builds/Windows-v<version>/` in the project folder and opens that folder. Double-click `MichaelsElectricalSimulator.exe` to play. To share it, zip the whole folder (the .exe needs the `_Data` folder and the DLLs beside it). Builds stay out of git.
+Open the project in Unity once, then use the menu **Up To Code > Build Windows game**. It builds a regular Windows game into `Builds/Windows-v<version>/` in the project folder and opens that folder. Double-click `UpToCode.exe` to play. To share it, zip the whole folder (the .exe needs the `_Data` folder and the DLLs beside it). Builds stay out of git.
 
 ## How to play
 

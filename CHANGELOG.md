@@ -2,6 +2,10 @@
 
 Each tested build gets a version number. It shows in the game (bottom right while walking, and at the top of "How to play"), and the commit on GitHub starts with it.
 
+## v1.12.1: renamed Up To Code (Dec 20, 2026)
+
+Asked for by the person: the game is now called "Up To Code". The window title, the built game (UpToCode.exe) and the Unity menu (Up To Code > Build Windows game) use the new name. The GitHub repository, the project folder and the code's namespace keep the old PanelGame name so nothing breaks. The van still says Michael's: that's the player's electrical company.
+
 ## v1.12: one-click game build (Dec 20, 2026)
 
 Asked for by the person: a way to launch the game without opening the project in Unity.

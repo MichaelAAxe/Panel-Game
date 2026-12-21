@@ -1,4 +1,4 @@
-// v1.12: one click makes a game you launch without Unity. Menu: Michaels Electrical Simulator > Build Windows game.
+// v1.12: one click makes a game you launch without Unity. Menu: Up To Code > Build Windows game.
 // The game builds itself from code at startup (Bootstrap in GameController.cs), so the build only needs one empty scene.
 // Materials are made by script at runtime, so Unity can't see which Standard shader variants the game uses and would
 // strip them from a build (see-through glass, leaf cutouts, glowing lights, bumpy surfaces would render wrong). This
@@ -18,18 +18,18 @@ namespace PanelGame.EditorTools
         const string ScenePath = "Assets/PanelGame/Scenes/Main.unity";
         const string KeepDir = "Assets/PanelGame/Resources/ShaderKeep";
 
-        [MenuItem("Michaels Electrical Simulator/Build Windows game", priority = 1)]
-        static void BuildWindows() => Build(BuildTarget.StandaloneWindows64, "MichaelsElectricalSimulator.exe");
+        [MenuItem("Up To Code/Build Windows game", priority = 1)]
+        static void BuildWindows() => Build(BuildTarget.StandaloneWindows64, "UpToCode.exe");
 
-        [MenuItem("Michaels Electrical Simulator/Build Mac game", priority = 2)]
-        static void BuildMac() => Build(BuildTarget.StandaloneOSX, "MichaelsElectricalSimulator.app");
+        [MenuItem("Up To Code/Build Mac game", priority = 2)]
+        static void BuildMac() => Build(BuildTarget.StandaloneOSX, "UpToCode.app");
 
-        [MenuItem("Michaels Electrical Simulator/Open last build folder", priority = 20)]
+        [MenuItem("Up To Code/Open last build folder", priority = 20)]
         static void OpenFolder()
         {
             string dir = Path.GetFullPath("Builds");
             if (Directory.Exists(dir)) EditorUtility.RevealInFinder(dir);
-            else EditorUtility.DisplayDialog("No build yet", "Build the game first (Michaels Electrical Simulator > Build Windows game).", "OK");
+            else EditorUtility.DisplayDialog("No build yet", "Build the game first (Up To Code > Build Windows game).", "OK");
         }
 
         static void Build(BuildTarget target, string exe)

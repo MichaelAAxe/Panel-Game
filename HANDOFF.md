@@ -3,11 +3,12 @@
 A note for whoever picks this project up next (a new collaborator, or a new Claude project). Read this, then
 [README.md](README.md) for how to play and [CHANGELOG.md](CHANGELOG.md) for what each build added.
 
-Last updated with v1.12 (Dec 20, 2026).
+Last updated with v1.12.1 (Dec 20, 2026).
 
 ## Status
 
-- Latest build: **v1.12**: Editor/BuildGame.cs menu builds Windows (or Mac) players to Builds/<platform>-v<version>/; creates Scenes/Main.unity (empty, linear fog on to keep fog variants) and Resources/ShaderKeep/*.mat (Standard keyword combos: opaque/cutout/fade/transparent x normal map x emission) so runtime-made materials render in a player. Commit the scene and ShaderKeep materials with their .meta files once Unity makes them.
+- Latest build: **v1.12.1**: game renamed "Up To Code" (GameVersion.GameName; ProductName.cs updates PlayerSettings.productName; menu "Up To Code"; exe UpToCode.exe; zips up-to-code-vX.zip). Repo, folder and namespace stay PanelGame.
+- Previous build: **v1.12**: Editor/BuildGame.cs menu builds Windows (or Mac) players to Builds/<platform>-v<version>/; creates Scenes/Main.unity (empty, linear fog on to keep fog variants) and Resources/ShaderKeep/*.mat (Standard keyword combos: opaque/cutout/fade/transparent x normal map x emission) so runtime-made materials render in a player. Commit the scene and ShaderKeep materials with their .meta files once Unity makes them.
 - Previous build: **v1.11.1**: Garage.BuildCar restored to the v1.5.1 box sedan at the person's request; CarModel.cs is unused (keep it out unless they ask).
 - Previous build: **v1.11**: DeviceKind.CeilingFan/LightFixture/FanBrace (HangsFromBox, so WallMounted), BoxPlace.CeilingFan (JBoxSite, CeilingSite; PlateOn = fixture up / canopy up), BoxSetups.FanBox (14/2 or 14/3 with red capped) and FanLeads (H black, L blue, N white, G green), DeviceBox.FanRated/TwoSwitches/BraceUsed + WhyCantBrace/InstallBrace (the brace is a DeviceDef placed through BoxPlaceDevice), BoxCheck.Fan, rules fan-box and ceiling-fan, Grid ties FarEnd R to H for the second switch. Runtime/FanWork.cs: takes the place of the room's HouseRooms ceilingFixtures entry, click What "fan", FlipFanSwitches, UpdateFanJob spins the hub (called from UpdateHouse).
 - Previous build: **v1.10**: DeviceKind.SmokeAlarm (WallMounted, harness Leads H/N/R via BoxSetups.AlarmLeads), BoxPlace.SmokeAlarm (JBoxSite; PlateOn = alarm twisted onto its plate), BoxSetups.SmokeAlarmBox (14/3 cables with R), DeviceBox.Alarms/WantCo, BoxCheck.Smoke/AlarmVolts, rule smoke-alarm, Grid load across the harness. Runtime/SmokeWork.cs: ceiling box rig (boxRot = LookRotation(up, forward)), takes the place of the house prop (HouseRooms smokeProps), click What "alarm", PressSmokeTest + procedural temporal-3 beep; EnterBoxView looks up for it.

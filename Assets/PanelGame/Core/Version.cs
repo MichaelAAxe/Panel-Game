@@ -4,9 +4,9 @@ namespace PanelGame.Core
     /// and CHANGELOG.md gets an entry for it.</summary>
     public static class GameVersion
     {
-        /// <summary>The game's name (renamed from "Panel Game" at v1.4; the code's namespace is still PanelGame).</summary>
-        public const string GameName = "Michaels Electrical Simulator";
-        public const string Number = "1.12";
-        public const string Title = "v" + Number + ": one-click game build";
+        /// <summary>The game's name (renamed from "Panel Game" at v1.4, then from "Michaels Electrical Simulator" at v1.12.1; the code's namespace is still PanelGame).</summary>
+        public const string GameName = "Up To Code";
+        public const string Number = "1.12.1";
+        public const string Title = "v" + Number + ": renamed Up To Code";
     }
 }
