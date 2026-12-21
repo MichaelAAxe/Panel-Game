@@ -340,9 +340,7 @@ namespace PanelGame
                     float along = o.Center + o.Hinge * (o.Width / 2f + 0.03f);
                     var mid = WP(r, s, along, FloorY + 1.015f, WallT + 0.43f);
                     var size = WS(s, 0.035f, 2.03f, 0.86f);
-                    HB(r, "Door", mid, size, HMat("door", new Color(0.96f, 0.96f, 0.94f), 0f, 0.45f));
-                    var knob = WP(r, s, along - o.Hinge * 0.035f, FloorY + 0.95f, WallT + 0.8f);
-                    HC(r, "Knob", knob, 0.055f, 0.05f, HMat("brushed nickel", new Color(0.72f, 0.72f, 0.7f), 0.85f, 0.6f), s == Side.N || s == Side.S ? new Vector3(0, 0, 90) : new Vector3(90, 0, 0));
+                    DoorLeafReal(r, s, along);
                     var a = mid - new Vector3(size.x, 0, size.z) / 2f; var b = mid + new Vector3(size.x, 0, size.z) / 2f;
                     solids[Level.Main].Add(Rect.MinMaxRect(a.x, a.z, b.x, b.z));
                     break;

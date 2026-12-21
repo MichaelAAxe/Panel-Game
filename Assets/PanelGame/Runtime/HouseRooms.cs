@@ -90,22 +90,7 @@ namespace PanelGame
         /// <summary>A bed with its headboard toward -x (headSign -1) or +x, or along z when alongZ.</summary>
         void Bed(Room r, float x, float z, float width, float length, bool alongZ, int headSign, Material cover)
         {
-            float w = alongZ ? width : length, d = alongZ ? length : width;
-            F(r, "Bed frame", x, z, w, d, 0.1f, 0.2f, wDark, true);
-            F(r, "Mattress", x, z, w - 0.04f, d - 0.04f, 0.3f, 0.25f, bedding);
-            // the comforter covers the foot two thirds of the bed
-            float cl = length * 0.7f;
-            Vector3 foot = alongZ ? new Vector3(0, 0, -headSign * (length - cl) / 2f) : new Vector3(-headSign * (length - cl) / 2f, 0, 0);
-            F(r, "Comforter", x + foot.x, z + foot.z, alongZ ? width + 0.04f : cl, alongZ ? cl : width + 0.04f, 0.33f, 0.24f, cover);
-            Vector3 head = alongZ ? new Vector3(0, 0, headSign * (length / 2f + 0.03f)) : new Vector3(headSign * (length / 2f + 0.03f), 0, 0);
-            F(r, "Headboard", x + head.x, z + head.z, alongZ ? width + 0.08f : 0.06f, alongZ ? 0.06f : width + 0.08f, 0f, 1.15f, wDark);
-            int pillows = width > 1.2f ? 2 : 1;
-            for (int i = 0; i < pillows; i++)
-            {
-                float off = pillows == 1 ? 0f : (i - 0.5f) * width * 0.5f;
-                Vector3 p = alongZ ? new Vector3(off, 0, headSign * (length / 2f - 0.25f)) : new Vector3(headSign * (length / 2f - 0.25f), 0, off);
-                F(r, "Pillow", x + p.x, z + p.z, alongZ ? width * 0.42f : 0.32f, alongZ ? 0.32f : width * 0.42f, 0.55f, 0.12f, bedding);
-            }
+            BedReal(r, x, z, width, length, alongZ, headSign, cover);
         }
 
         // ---- v1.14: scanned 3D furniture (ModelLib.cs). Each piece keeps the spot, the footprint and the walk-collision
@@ -162,6 +147,37 @@ namespace PanelGame
             return ModelLib.Spawn(r.T, r.Layer, "wall_clock", WP(r, s, along, FloorY + y, WallT + 0.003f), ModelLib.Yaw(alongX, -sign)) != null;
         }
 
+        /// <summary>v1.15: a scanned framed picture on side s, fitted to w by h (two paintings for the wide ones, an oval
+        /// frame for half of the upright ones). False when there's no model for it: the caller hangs the plain one.</summary>
+        bool PictureModel(Room r, Side s, float along, float y, float w, float h)
+        {
+            int pick = Mathf.Abs(Mathf.RoundToInt(along * 13f + y * 7f + w * 31f) + r.Layer);
+            string id = w > h * 1.15f ? (pick % 2 == 0 ? "hanging_picture_frame_02" : "fancy_picture_frame_01")
+                                      : (pick % 2 == 0 ? "hanging_picture_frame_03" : null);
+            if (id == null) return false;
+            var (alongX, sign) = Toward(s);
+            return ModelLib.Spawn(r.T, r.Layer, id, WP(r, s, along, FloorY + y, WallT + 0.002f), ModelLib.Yaw(alongX, -sign), new Vector3(w, h, 0f), 1.25f) != null;
+        }
+
+        /// <summary>v1.15: small scanned things on top of a dresser or console that is w long and faces yaw, its top at
+        /// height top: a framed photo or a row of books toward one end, a vase toward the other. They keep to the ends,
+        /// clear of a TV or a centerpiece. Nothing when the models are missing.</summary>
+        void TopDecor(Room r, float x, float z, float top, float yaw, float w)
+        {
+            int pick = Mathf.Abs(Mathf.RoundToInt(x * 17f + z * 29f));
+            var right = Quaternion.Euler(0f, yaw, 0f) * Vector3.right;
+            Vector3 At(float a) => new Vector3(x, FloorY + top, z) + right * a;
+            float end = w / 2f - 0.2f;
+            if (end < 0.2f) return;
+            if (pick % 3 == 0) ModelLib.Spawn(r.T, r.Layer, "book_encyclopedia_set_01", At(-end + 0.1f), yaw, new Vector3(0.4f, 0f, 0f));
+            else ModelLib.Spawn(r.T, r.Layer, "standing_picture_frame_01", At(-end), yaw + (pick % 2 == 0 ? 12f : -10f));
+            if (pick % 2 == 0) ModelLib.Spawn(r.T, r.Layer, "ceramic_vase_03", At(end), pick * 40f, new Vector3(0f, 0.3f, 0f));
+        }
+
+        /// <summary>v1.15: a scanned ceramic vase standing at x, z on a surface at height top, h tall. False when it's missing.</summary>
+        bool VaseModel(Room r, float x, float z, float top, float h = 0.36f) =>
+            ModelLib.Spawn(r.T, r.Layer, "ceramic_vase_01", new Vector3(x, FloorY + top, z), 0f, new Vector3(0f, h, 0f)) != null;
+
         /// <summary>Steel shelving, w long, d deep and h tall, front facing yaw. Returns the height of each shelf's top above
         /// the floor (null when the model is missing: build the box shelving).</summary>
         float[] ShelvingModel(Transform parent, int layer, Vector3 floorCenter, float yaw, float w, float d, float h)
@@ -196,7 +212,9 @@ namespace PanelGame
             if (go != null)
             {
                 Solid(x, z, alongX ? w : d, alongX ? d : w);
-                return ModelLib.Size(go.name).y * go.transform.localScale.y;
+                float topY = ModelLib.Size(go.name).y * go.transform.localScale.y;
+                TopDecor(r, x, z, topY, yaw, w);
+                return topY;
             }
             F(r, "Dresser", x, z, alongX ? w : d, alongX ? d : w, 0.05f, h - 0.05f, wDark, true);
             int rows = Mathf.Max(2, Mathf.RoundToInt(h / 0.25f));
@@ -227,9 +245,17 @@ namespace PanelGame
             float len = Mathf.Max(w, d), wid = Mathf.Min(w, d);
             model ??= h < 0.55f ? "modern_coffee_table_01" : len >= 1.5f ? "dining_table" : "wooden_table_02";
             if (float.IsNaN(yaw)) yaw = longX ? 0f : 90f;
-            if (FModel(r, model, x, z, yaw, len, h, wid, 1.5f) != null)
+            var tableGo = FModel(r, model, x, z, yaw, len, h, wid, 1.5f);
+            if (tableGo != null)
             {
                 if (solid) Solid(x, z, w, d);
+                if (model == "metal_office_desk")
+                {
+                    // v1.15: a scanned clamp-on desk lamp at the back of the desk, toward its left end, its arm along the back edge
+                    var sc = tableGo.transform.localScale; var sz = Vector3.Scale(ModelLib.Size(model), sc);
+                    var at = tableGo.transform.localPosition + tableGo.transform.localRotation * new Vector3(-sz.x / 2f + 0.38f, sz.y - 0.09f, -sz.z / 2f + 0.03f);
+                    ModelLib.Spawn(r.T, r.Layer, "desk_lamp_arm_01", at, yaw + 90f);
+                }
                 return;
             }
             F(r, "Table top", x, z, w, d, h - 0.04f, 0.04f, top, solid);
@@ -311,14 +337,14 @@ namespace PanelGame
 
         void Picture(Room r, Side s, float along, float y, float w, float h, Color art)
         {
+            if (PictureModel(r, s, along, y, w, h)) return;
             OnWall(r, s, "Frame", along, y, w, h, 0.025f, black);
             HB(r, "Art", WP(r, s, along, FloorY + y, WallT + 0.026f), WS(s, w - 0.06f, h - 0.06f, 0.002f), HMat("art " + art, art, 0f, 0.4f, PanelArt.Noise, 1f));
         }
 
         void Tv(Room r, Side s, float along, float y, float w)
         {
-            OnWall(r, s, "TV", along, y, w, w * 0.5625f, 0.05f, black);
-            HB(r, "TV screen", WP(r, s, along, FloorY + y, WallT + 0.051f), WS(s, w - 0.02f, w * 0.5625f - 0.02f, 0.002f), glassDark);
+            TvReal(r, s, along, y, w);
         }
 
         // ================= rooms =================
@@ -388,22 +414,15 @@ namespace PanelGame
 
         void LaundryRoom(Room r)
         {
-            var white = HMat("appliance white", new Color(0.95f, 0.95f, 0.94f), 0.1f, 0.7f);
-            var door = HMat("washer door", new Color(0.25f, 0.28f, 0.32f), 0.4f, 0.9f);
             // front-load washer and dryer on the west wall, facing the room
-            foreach (var (z, name) in new[] { (-5.35f, "Washer"), (-6.1f, "Dryer") })
-            {
-                F(r, name, 0.93f, z, 0.7f, 0.69f, 0f, 0.98f, white, true);
-                var porthole = HC(r, name + " door", new Vector3(1.29f, FloorY + 0.48f, z), 0.44f, 0.03f, door, new Vector3(0, 0, 90));
-                porthole.transform.localScale = new Vector3(0.44f, 0.015f, 0.44f);
-                F(r, name + " controls", 1.27f, z, 0.03f, 0.6f, 0.82f, 0.12f, HMat("control panel", new Color(0.8f, 0.8f, 0.8f), 0.4f, 0.6f));
-            }
+            WasherRealAt(r, 0.58f, -5.35f, Side.W, false);
+            WasherRealAt(r, 0.58f, -6.1f, Side.W, true);
             OnWall(r, Side.W, "Washer box", -5.35f, 1.15f, 0.3f, 0.22f, 0.03f, porcelain);
             HC(r, "Hot valve", new Vector3(0.6f, FloorY + 1.15f, -5.43f), 0.03f, 0.03f, HMat("red valve", new Color(0.75f, 0.1f, 0.08f), 0f, 0.5f), new Vector3(0, 0, 90));
             HC(r, "Cold valve", new Vector3(0.6f, FloorY + 1.15f, -5.27f), 0.03f, 0.03f, HMat("blue valve", new Color(0.12f, 0.3f, 0.7f), 0f, 0.5f), new Vector3(0, 0, 90));
             Outlet(r, Side.W, -4.95f, 1.15f, OutletStyle.Gfci);   // laundry receptacles need GFCI, 210.8(A)(10)
             Outlet(r, Side.W, -6.1f, 1.15f, OutletStyle.Dryer); // 30 A, 4-wire dryer receptacle
-            OnWall(r, Side.W, "Upper cabinets", -5.7f, 1.95f, 1.5f, 0.7f, 0.33f, wWhite);
+            UpperCabinetsReal(r, Side.W, -5.7f, 1.95f, 1.5f, 0.7f, 0.33f, wWhite);
             // utility sink, coat hooks and a bench by the garage door
             UtilitySinkRealAt(r, 3.45f, -5.0f, Side.E, 0.6f, 0.5f);
             F(r, "Bench", 2.95f, -4.3f, 0.9f, 0.4f, 0.3f, 0.05f, wLight, true);
@@ -424,37 +443,24 @@ namespace PanelGame
             var shaker = HMat("shaker blue", new Color(0.24f, 0.32f, 0.42f), 0f, 0.45f);
             float zBack = -4f - WallT;
             // base cabinets with a quartz top along the north wall, a range, sink and dishwasher in the run
-            foreach (float cx in new[] { 5.14f, 7.26f })
-            {
-                F(r, "Base cabinets", cx, zBack - 0.3f, 1.28f, 0.6f, 0.1f, 0.77f, shaker, true);
-                F(r, "Toe kick", cx, zBack - 0.27f, 1.28f, 0.54f, 0f, 0.1f, black);
-                F(r, "Countertop", cx + (cx < 6.2f ? -0.005f : 0.005f), zBack - 0.315f, 1.29f, 0.65f, 0.87f, 0.04f, granite);
-            }
-            for (float x = 4.8f; x < 7.9f; x += 0.5f) if (Mathf.Abs(x - 6.2f) > 0.45f) F(r, "Cabinet seam", x, zBack - 0.6f, 0.006f, 0.01f, 0.12f, 0.7f, black);
+            BaseCabinetsRealAt(r, 5.54f, zBack, Side.N, 0.48f, shaker, granite, 0.65f, 0.6f);   // range to sink
+            BaseCabinetsRealAt(r, 7.56f, zBack, Side.N, 0.68f, shaker, granite, 0.65f, 0.6f);   // right of the dishwasher
+            CountertopRealAt(r, 4.5f, zBack, Side.N, 0.08f, granite);                            // filler between fridge and range
             KitchenSinkRealAt(r, 6.2f, zBack, Side.N, shaker, granite, 0.84f, 0.64f, 0.6f);
-            F(r, "Range", 4.92f, zBack - 0.33f, 0.76f, 0.66f, 0f, 0.92f, steel);
-            F(r, "Cooktop", 4.92f, zBack - 0.33f, 0.74f, 0.6f, 0.92f, 0.01f, glassDark);
-            F(r, "Oven window", 4.92f, zBack - 0.665f, 0.5f, 0.005f, 0.3f, 0.3f, glassDark);
-            F(r, "Dishwasher", 6.93f, zBack - 0.605f, 0.6f, 0.01f, 0.1f, 0.75f, steel);
+            RangeRealAt(r, 4.92f, zBack, Side.N);
+            DishwasherRealAt(r, 6.92f, zBack, Side.N, granite);
             // fridge in the corner, upper cabinets, microwave hood over the range
-            F(r, "Fridge", 4.02f, zBack - 0.38f, 0.88f, 0.76f, 0f, 1.78f, steel, true);
-            F(r, "Fridge seam", 4.02f, zBack - 0.765f, 0.006f, 0.01f, 0.75f, 1.0f, black);
-            F(r, "Freezer seam", 4.02f, zBack - 0.765f, 0.88f, 0.01f, 0.72f, 0.01f, black);
-            foreach (float dx in new[] { -0.04f, 0.04f })
-                F(r, "Fridge handle", 4.02f + dx, zBack - 0.79f, 0.02f, 0.03f, 0.85f, 0.7f, steel);
-            OnWall(r, Side.N, "Microwave", 4.92f, 1.62f, 0.76f, 0.42f, 0.38f, steel);
-            OnWall(r, Side.N, "Microwave door", 4.84f, 1.62f, 0.5f, 0.3f, 0.385f, glassDark);
-            OnWall(r, Side.N, "Upper cabinet", 5.45f, 1.85f, 0.3f, 0.75f, 0.33f, wWhite);
-            OnWall(r, Side.N, "Upper cabinet", 7.35f, 1.85f, 1.1f, 0.75f, 0.33f, wWhite);
-            OnWall(r, Side.N, "Cabinet over fridge", 4.02f, 2.08f, 0.88f, 0.36f, 0.6f, wWhite);
+            RefrigeratorRealAt(r, 4.02f, zBack, Side.N);
+            MicrowaveReal(r, Side.N, 4.92f);
+            UpperCabinetsReal(r, Side.N, 5.45f, 1.85f, 0.3f, 0.75f, 0.33f, wWhite);
+            UpperCabinetsReal(r, Side.N, 7.35f, 1.85f, 1.1f, 0.75f, 0.33f, wWhite);
+            UpperCabinetsReal(r, Side.N, 4.02f, 2.08f, 0.88f, 0.36f, 0.6f, wWhite);
             var subway = HMat("subway tile", new Color(0.96f, 0.96f, 0.95f), 0f, 0.85f, Tile, 6f);
             OnWall(r, Side.N, "Backsplash", 5.05f, 1.17f, 1.1f, 0.6f, 0.008f, subway);
             OnWall(r, Side.N, "Backsplash", 7.35f, 1.17f, 1.1f, 0.6f, 0.008f, subway);
             OnWall(r, Side.N, "Backsplash", 6.2f, 0.98f, 1.2f, 0.18f, 0.008f, subway);
             // island with three stools and pendants over it
-            F(r, "Island", 5.9f, -6.35f, 2.0f, 0.9f, 0.1f, 0.78f, shaker, true);
-            F(r, "Island toe kick", 5.9f, -6.35f, 1.94f, 0.84f, 0f, 0.1f, black);
-            F(r, "Island top", 5.9f, -6.45f, 2.1f, 1.1f, 0.88f, 0.04f, granite);
+            IslandRealAt(r, 5.9f, -5.9f, Side.N, 2.0f, shaker, granite);
             for (int i = 0; i < 3; i++)
             {
                 float x = 5.25f + i * 0.65f;
@@ -491,7 +497,8 @@ namespace PanelGame
             Chair(r, 8.85f, -6.25f, 1, true, wDark);
             Chair(r, 11.15f, -6.25f, -1, true, wDark);
             float buffetTop = Dresser(r, 11.72f, -7.25f, 1.4f, 0.45f, 0.85f, false);   // buffet
-            HC(r, "Vase", new Vector3(11.72f, FloorY + buffetTop + 0.12f, -7.25f), 0.12f, 0.24f, HMat("vase", new Color(0.2f, 0.45f, 0.5f), 0f, 0.8f));
+            if (!VaseModel(r, 11.72f, -7.25f, buffetTop))
+                HC(r, "Vase", new Vector3(11.72f, FloorY + buffetTop + 0.12f, -7.25f), 0.12f, 0.24f, HMat("vase", new Color(0.2f, 0.45f, 0.5f), 0f, 0.8f));
             // chandelier: a ring of five arms with glowing candles
             Tube(r.T, r.Layer, "Chandelier chain", new Vector3(10f, HouseCeilY, -6.25f), new Vector3(10f, HouseCeilY - 0.6f, -6.25f), 0.01f, brass);
             HC(r, "Chandelier body", new Vector3(10f, HouseCeilY - 0.68f, -6.25f), 0.12f, 0.16f, brass);

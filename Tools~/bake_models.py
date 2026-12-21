@@ -7,6 +7,8 @@
 
 Download a model first: https://api.polyhaven.com/files/<id> lists the files; take gltf / 1k / gltf and every file in
 its "include" list, keeping the relative paths, into <folder>/<id>/. Needs numpy and Pillow.
+For plants, also download the 1k jpg of the "Alpha" (or "leaves_alpha") map into <folder>/<id>/textures/: the glTF's
+color map has no cut-out in it.
 
 What comes out, per model:
   <id>.bytes   the mesh, little-endian, already in Unity's space (left-handed: glTF x negated, triangle winding
@@ -48,19 +50,37 @@ MODELS = {
     'painted_wooden_cabinet': {},
     'modern_wooden_cabinet': {},
     'drawer_cabinet': {},
-    'potted_plant_02': {},
+    'potted_plant_02': {'alphamaps': True},   # v1.15: its leaves now carry their cut-out
     'potted_plant_04': {'tex': 512},
     'wall_clock': {'tex': 512, 'drop': ('wall_clock_glass',), 'wall': True, 'patch': ((0.235, 0.595, 0.31, 0.65),)},
     'steel_frame_shelves_01': {'scale': 0.1},
     'metal_tool_chest': {},
     'cardboard_box_01': {'tex': 512},
+    # v1.15: yard plants. alphamaps = the cut-out comes from the separate alpha map; cards = (share of leaves kept, how much
+    # the kept ones grow), each leaf turned into one flat card; cluster = grid size in meters per material for thinning twigs
+    'island_tree_02': {'alphamaps': True, 'cards': (0.3, 1.7), 'cluster': {'island_tree_02_branches': 0.035, 'island_tree_02': 0.02}},
+    'planter_box_01': {'tex': 512},
+    'outdoor_table_chair_set_01': {},
+    # v1.15: decor
+    'hanging_picture_frame_02': {'drop': ('hanging_picture_frame_02_glass',), 'wall': True, 'tex': 512},
+    'hanging_picture_frame_03': {'drop': ('hanging_picture_frame_03_glass',), 'wall': True, 'tex': 512},
+    'fancy_picture_frame_01': {'wall': True, 'tex': 512},
+    'standing_picture_frame_01': {'drop': ('standing_picture_frame_01_glass',), 'tex': 512, 'yaw': 90},
+    'book_encyclopedia_set_01': {'tex': 512, 'cluster': {'book_encyclopedia_set_01_cover': 0.006, 'book_encyclopedia_set_01_paper': 0.006}},
+    'ceramic_vase_01': {'tex': 512},
+    'ceramic_vase_03': {'tex': 512},
+    'desk_lamp_arm_01': {'tex': 512},
+    # v1.15: garage
+    'metal_trash_can': {'nodes': ('metal_trash_can', 'metal_trash_can_handle_left', 'metal_trash_can_handle_right', 'metal_trash_can_lid')},
+    'metal_toolbox': {'tex': 512},
+    'bench_vice_01': {'tex': 512},
 }
 
 CT = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
 NC = {'SCALAR': 1, 'VEC2': 2, 'VEC3': 3, 'VEC4': 4, 'MAT4': 16}
 
 
-def load_gltf(folder, id):
+def load_gltf(folder, id, nodes=None):
     d = os.path.join(folder, id) + '/'
     g = json.load(open(d + id + '.gltf'))
     bufs = [open(d + b['uri'], 'rb').read() for b in g['buffers']]
@@ -91,6 +111,11 @@ def load_gltf(folder, id):
 
     parts = []   # (material index, positions, normals, uvs, triangles)
 
+    def uvset(mi):   # which TEXCOORD a material's color map reads, and its KHR_texture_transform (scale, offset)
+        t = (g.get('materials') or [{}])[mi].get('pbrMetallicRoughness', {}).get('baseColorTexture') or {}
+        x = t.get('extensions', {}).get('KHR_texture_transform', {})
+        return t.get('texCoord', 0), np.array(x.get('scale', [1, 1]), np.float64), np.array(x.get('offset', [0, 0]), np.float64)
+
     def walk(ni, M):
         n = g['nodes'][ni]; M2 = M @ mat(n)
         if 'mesh' in n:
@@ -100,19 +125,26 @@ def load_gltf(folder, id):
                 nrm = acc(at['NORMAL']).astype(np.float64) if 'NORMAL' in at else np.zeros_like(pos)
                 nrm = (np.linalg.inv(M2[:3, :3]).T @ nrm.T).T
                 nrm /= np.maximum(1e-9, np.linalg.norm(nrm, axis=1, keepdims=True))
-                uv = acc(at['TEXCOORD_0']).astype(np.float64) if 'TEXCOORD_0' in at else np.zeros((len(pos), 2))
+                tc, usc, uof = uvset(p.get('material', 0))
+                uv = acc(at['TEXCOORD_%d' % tc]).astype(np.float64) if 'TEXCOORD_%d' % tc in at else np.zeros((len(pos), 2))
+                uv = uv * usc + uof
                 idx = acc(p['indices']).astype(np.int64).reshape(-1, 3) if 'indices' in p else np.arange(len(pos)).reshape(-1, 3)
                 if np.linalg.det(M2[:3, :3]) < 0: idx = idx[:, ::-1]
                 parts.append((p.get('material', 0), pos, nrm, uv, idx))
         for c in n.get('children', []): walk(c, M2)
 
-    for r in g['scenes'][g.get('scene', 0)]['nodes']: walk(r, np.eye(4))
+    for r in g['scenes'][g.get('scene', 0)]['nodes']:
+        # a file can hold several variants side by side, one per root node: nodes = the names to take
+        if nodes is None or g['nodes'][r].get('name') in nodes: walk(r, np.eye(4))
     mats = []
     for m in g.get('materials', []):
         pbr = m.get('pbrMetallicRoughness', {})
         tex = lambda t: None if t is None else d + g['images'][g['textures'][t['index']]['source']]['uri']
         mats.append({'name': m.get('name'), 'diff': tex(pbr.get('baseColorTexture')), 'nor': tex(m.get('normalTexture')),
                      'arm': tex(pbr.get('metallicRoughnessTexture')), 'alpha': m.get('alphaMode', 'OPAQUE')})
+        # Poly Haven keeps the leaf cut-out in its own map (download "Alpha" or "leaves_alpha", 1k jpg, into textures/)
+        am = mats[-1]['diff'].replace('_diff_', '_alpha_') if mats[-1]['diff'] else None
+        mats[-1]['amap'] = am if am and am != mats[-1]['diff'] and os.path.exists(am) and mats[-1]['alpha'] != 'OPAQUE' else None
     return parts, mats
 
 
@@ -121,10 +153,68 @@ def fit(im, size):
     return im if s >= 1 else im.resize((max(1, round(w * s)), max(1, round(h * s))), Image.LANCZOS)
 
 
+def components(P, I):
+    """Labels each triangle with the connected piece it belongs to (vertices welded by position). One leaf = one piece."""
+    _, w = np.unique(np.round(P / 1e-5).astype(np.int64), axis=0, return_inverse=True)
+    T = w.reshape(-1)[I]; lab = np.arange(T.max() + 1)
+    while True:
+        m = lab[T].min(1)
+        new = lab.copy()
+        for k in range(3): np.minimum.at(new, T[:, k], m)
+        new = new[new]
+        if np.array_equal(new, lab): break
+        lab = new
+    return np.unique(lab[T[:, 0]], return_inverse=True)[1].reshape(-1)
+
+
+def leaf_cards(P, N, U, I, keep, grow, seed=7):
+    """Thins foliage the way a game's distant tree is thinned: each leaf (a connected piece of the cut-out mesh) becomes
+    one flat four-cornered card that carries the same piece of the leaf map, only the share `keep` of the leaves stays,
+    and the ones that stay grow by `grow` so the crown keeps its cover."""
+    comp = components(P, I); n = comp.max() + 1
+    rng = np.random.default_rng(seed); chosen = rng.random(n) < keep
+    vc = np.zeros(len(P), np.int64); vc[I.reshape(-1)] = np.repeat(comp, 3)
+    order = np.argsort(vc, kind='stable'); bounds = np.searchsorted(vc[order], np.arange(n + 1))
+    used = np.zeros(len(P), bool); used[I.reshape(-1)] = True
+    oP, oN, oU, oI = [], [], [], []
+    for c in np.nonzero(chosen)[0]:
+        v = order[bounds[c]:bounds[c + 1]]; v = v[used[v]]
+        if len(v) < 3: continue
+        p, u = P[v], U[v]; u0, u1 = u.min(0), u.max(0)
+        if (u1 - u0).min() < 1e-5: continue
+        A = np.concatenate([u, np.ones((len(u), 1))], 1)
+        M, *_ = np.linalg.lstsq(A, p, rcond=None)                    # position as a flat function of the map position
+        cu = np.array([[u0[0], u0[1]], [u1[0], u0[1]], [u1[0], u1[1]], [u0[0], u1[1]]])
+        q = np.concatenate([cu, np.ones((4, 1))], 1) @ M
+        ctr = p.mean(0); q = ctr + (q - q.mean(0)) * grow
+        nn = N[v].mean(0); nn /= max(1e-9, np.linalg.norm(nn))
+        geo = np.cross(q[1] - q[0], q[2] - q[0])
+        tri = [[0, 1, 2], [0, 2, 3]] if geo @ nn >= 0 else [[0, 2, 1], [0, 3, 2]]   # same facing as the leaf it stands for
+        b = 4 * len(oP); oP.append(q); oN.append(np.tile(nn, (4, 1))); oU.append(cu); oI.append(np.array(tri) + b)
+    return np.concatenate(oP), np.concatenate(oN), np.concatenate(oU), np.concatenate(oI)
+
+
+def cluster(P, N, U, I, cell):
+    """Vertex clustering: every vertex in one cell of a grid becomes one vertex. Coarse, and fine for twigs seen from a yard away."""
+    key = np.floor(P / cell).astype(np.int64)
+    _, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True); inv = inv.reshape(-1)
+    cnt = np.bincount(inv).astype(np.float64)[:, None]
+    P2 = np.stack([np.bincount(inv, P[:, k]) for k in range(3)], 1) / cnt
+    I2 = inv[I]; ok = (I2[:, 0] != I2[:, 1]) & (I2[:, 1] != I2[:, 2]) & (I2[:, 0] != I2[:, 2]); I2 = I2[ok]
+    I2 = I2[np.unique(np.sort(I2, 1), axis=0, return_index=True)[1]]
+    used = np.unique(I2); remap = np.zeros(len(P2), np.int64); remap[used] = np.arange(len(used))
+    P3, I3 = P2[used], remap[I2]
+    fn = np.cross(P3[I3[:, 1]] - P3[I3[:, 0]], P3[I3[:, 2]] - P3[I3[:, 0]])   # glTF winding here: counter-clockwise faces out
+    N3 = np.zeros_like(P3)
+    for k in range(3): np.add.at(N3, I3[:, k], fn)
+    N3 /= np.maximum(1e-12, np.linalg.norm(N3, axis=1, keepdims=True))
+    return P3, N3, U[first][used], I3
+
+
 def bake(folder, id):
     cfg = MODELS[id]
     scale, yaw, tex = cfg.get('scale', 1.0), cfg.get('yaw', 0), cfg.get('tex', 1024)
-    parts, mats = load_gltf(folder, id)
+    parts, mats = load_gltf(folder, cfg.get('src', id), cfg.get('nodes'))
     keep = [i for i, m in enumerate(mats) if m['name'] not in cfg.get('drop', ())]
     slot = {mi: k for k, mi in enumerate(keep)}
     a = np.radians(yaw); c, s = np.cos(a), np.sin(a)
@@ -139,7 +229,9 @@ def bake(folder, id):
             I.append(idx[:, ::-1] + base); base += len(pos)
         if not P: continue
         P, N, U, I = np.concatenate(P), np.concatenate(N), np.concatenate(U), np.concatenate(I)
-        cut = mats[mi]['alpha'] != 'OPAQUE'
+        cut = mats[mi]['alpha'] != 'OPAQUE' and not (cfg.get('alphamaps') and not mats[mi]['amap'])
+        if cut and cfg.get('cards'): P, N, U, I = leaf_cards(P, N, U, I, *cfg['cards'])
+        if mats[mi]['name'] in cfg.get('cluster', {}): P, N, U, I = cluster(P, N, U, I, cfg['cluster'][mats[mi]['name']])
         if cut:   # both sides, by geometry
             n0 = len(P); P = np.concatenate([P, P]); N = np.concatenate([N, -N]); U = np.concatenate([U, U])
             I = np.concatenate([I, I[:, ::-1] + n0])
@@ -165,6 +257,7 @@ def bake(folder, id):
             f.write(struct.pack('<2i', I.size, isz)); f.write(I.astype('<u2' if isz == 2 else '<u4').tobytes())
     for mi in keep:
         m = mats[mi]; name = id + ('' if slot[mi] == 0 else '_%d' % slot[mi])
+        if not any(s_[0] == slot[mi] for s_ in subs): continue
         for e in ('_d.jpg', '_d.png', '_n.jpg', '_m.png'):
             if os.path.exists(os.path.join(OUT, name + e)): os.remove(os.path.join(OUT, name + e))
         if m['diff']:
@@ -174,7 +267,15 @@ def bake(folder, id):
                 ring = np.asarray(im.crop((box[0] - 4, box[1] - 4, box[2] + 4, box[3] + 4))).astype(np.float32)
                 edge = np.concatenate([ring[:4].reshape(-1, 3), ring[-4:].reshape(-1, 3), ring[:, :4].reshape(-1, 3), ring[:, -4:].reshape(-1, 3)])
                 im.paste(tuple(int(v) for v in np.median(edge, 0)), box)
-            if m['alpha'] != 'OPAQUE': fit(im.convert('RGBA'), tex).save(os.path.join(OUT, name + '_d.png'), optimize=True)
+            if m['amap']:   # color where the leaf is, spread a little past its edge so no dark fringe shows, and the cut-out in alpha
+                a = np.asarray(Image.open(m['amap']).convert('L').resize(im.size, Image.LANCZOS)); rgb = np.asarray(im.convert('RGB')).astype(np.float32)
+                w = (a > 128).astype(np.float32)[..., None]; acc_c = rgb * w; acc_w = w.copy()
+                for _ in range(24):
+                    sc = sum(np.roll(acc_c, d, ax) for ax in (0, 1) for d in (-1, 1)); sw = sum(np.roll(acc_w, d, ax) for ax in (0, 1) for d in (-1, 1))
+                    grow = (acc_w == 0) & (sw > 0); acc_c = np.where(grow, sc / np.maximum(sw, 1), acc_c); acc_w = np.where(grow, 1, acc_w)
+                rgb = np.where(acc_w > 0, acc_c, rgb.reshape(-1, 3)[a.reshape(-1) > 128].mean(0))
+                fit(Image.fromarray(np.dstack([rgb.clip(0, 255).astype(np.uint8), a]), 'RGBA'), tex).save(os.path.join(OUT, name + '_d.png'), optimize=True)
+            elif m['alpha'] != 'OPAQUE' and not cfg.get('alphamaps'): fit(im.convert('RGBA'), tex).save(os.path.join(OUT, name + '_d.png'), optimize=True)
             else: fit(im.convert('RGB'), tex).save(os.path.join(OUT, name + '_d.jpg'), quality=cfg.get('q', 84))
         if m['nor']: fit(Image.open(m['nor']).convert('RGB'), tex).save(os.path.join(OUT, name + '_n.jpg'), quality=cfg.get('q', 84))
         if m['arm']:

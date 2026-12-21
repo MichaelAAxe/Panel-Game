@@ -959,9 +959,24 @@ namespace PanelGame
                 Foliage.Plant(yard, "Shrub", new Vector3(x, FloorY + 0.34f, -3.68f), new Vector3(0.8f, 0.72f, 0.64f), LeafKind.Boxwood, (int)(x * 100) + (housePlan?.Seed ?? 0));
                 g.Add(Rect.MinMaxRect(x - 0.33f, HZ1, x + 0.33f, -3.4f));
             }
-            YdShape(PrimitiveType.Cylinder, "Tree trunk", new Vector3(-11.4f, FloorY + 1.3f, 1.4f), new Vector3(0.3f, 1.3f, 0.3f), bark);
-            foreach (var (o, sz) in new[] { (new Vector3(0f, 3.3f, 0f), 2.6f), (new Vector3(0.6f, 2.8f, -0.4f), 1.8f), (new Vector3(-0.5f, 3.0f, 0.5f), 1.9f), (new Vector3(0.1f, 4.1f, 0.1f), 1.7f) })
-                Foliage.Plant(yard, "Tree crown", new Vector3(-11.4f, FloorY, 1.4f) + o, new Vector3(sz, sz * 0.85f, sz), LeafKind.Broadleaf, (int)(sz * 1000) + (housePlan?.Seed ?? 0));
+            // v1.15: a real scanned tree (ModelLib.cs; its thousands of leaves baked down to cards), 4 m tall so it stays
+            // under the service drop. The scan's trunk stands off-center under its crown, so the model is placed for the
+            // trunk to come up at -11.4, 1.4 with the crown leaning out over the far fence; the cylinder trunk and leaf-card crowns only when the model is missing
+            int yardLayer = yard.gameObject.layer;
+            if (ModelLib.Spawn(yard, yardLayer, "island_tree_02", new Vector3(-12.46f, FloorY - 0.06f, 1.27f), -90f, new Vector3(0f, 4.0f, 0f)) == null)
+            {
+                YdShape(PrimitiveType.Cylinder, "Tree trunk", new Vector3(-11.4f, FloorY + 1.3f, 1.4f), new Vector3(0.3f, 1.3f, 0.3f), bark);
+                foreach (var (o, sz) in new[] { (new Vector3(0f, 3.3f, 0f), 2.6f), (new Vector3(0.6f, 2.8f, -0.4f), 1.8f), (new Vector3(-0.5f, 3.0f, 0.5f), 1.9f), (new Vector3(0.1f, 4.1f, 0.1f), 1.7f) })
+                    Foliage.Plant(yard, "Tree crown", new Vector3(-11.4f, FloorY, 1.4f) + o, new Vector3(sz, sz * 0.85f, sz), LeafKind.Broadleaf, (int)(sz * 1000) + (housePlan?.Seed ?? 0));
+            }
+            // v1.15: a scanned folding patio table and two chairs on the grass by the back fence, and a planter box of boxwood
+            if (ModelLib.Spawn(yard, yardLayer, "outdoor_table_chair_set_01", new Vector3(-6.5f, FloorY - 0.04f, 1.95f), 90f) != null)
+                g.Add(Rect.MinMaxRect(-7.36f, 1.58f, -5.64f, 2.32f));
+            if (ModelLib.Spawn(yard, yardLayer, "planter_box_01", new Vector3(-8.9f, FloorY - 0.04f, 2.42f), 0f) != null)
+            {
+                Foliage.Plant(yard, "Planter shrub", new Vector3(-8.9f, FloorY + 0.52f, 2.42f), new Vector3(0.86f, 0.42f, 0.38f), LeafKind.Boxwood, 77 + (housePlan?.Seed ?? 0), round: false);
+                g.Add(Rect.MinMaxRect(-9.36f, 2.2f, -8.44f, 2.64f));
+            }
             g.Add(Rect.MinMaxRect(-11.6f, 1.2f, -11.2f, 1.6f));
             g.Add(VanRect);   // the van never moves, so its footprint is part of the yard
 

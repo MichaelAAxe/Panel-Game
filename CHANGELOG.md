@@ -2,6 +2,17 @@
 
 Each tested build gets a version number. It shows in the game (bottom right while walking, and at the top of "How to play"), and the commit on GitHub starts with it.
 
+## v1.15: real appliances, beds, cabinets and decor (Dec 21, 2026)
+
+The second half of the "everything reworked, real life looking" pass.
+- Appliances are modeled, not boxes: a French-door refrigerator with a freezer drawer and bar handles; a range with burner rings, knobs, an oven door with a window and handle, and a drawer; an over-the-range microwave with a keypad and vent grille; a dishwasher with a control strip and handle; a front-load washer and dryer with round glass doors, a control panel and a detergent drawer.
+- Kitchen cabinets have real shaker doors, drawer fronts and pulls, a toe kick, and a countertop with an eased edge; upper cabinets and the island match.
+- Beds have a frame and headboard, a rounded mattress, a draped quilt and pillow-shaped pillows. TVs are thin flat panels. Interior doors are six-panel doors with lever handles.
+- More scanned models (Poly Haven, CC0; see CREDITS.md): a real tree in the yard, a patio table and chairs and a planter on the lawn, framed pictures on the walls, books, vases and photo frames on dressers, a desk lamp, and in the garage a real trash can, bench vise and toolbox.
+- Fixed from v1.14: the big house plant's leaves were missing their cut-out (they showed as solid cards).
+- Not replaced: the yard shrubs (the free library only has wild scrub, which looked worse than the clipped boxwood) and the garage water heater (jobs hang parts off it).
+- Not yet seen in Unity: where each piece faces and sits is checked in code and in test renders only. If something faces the wrong way, floats, or blocks a doorway, say which one and where.
+
 ## v1.14: real furniture and plumbing fixtures (Dec 21, 2026)
 
 Asked for by the person: "the sink isn't an actual sink", things around the house don't look finished, as close to real life as possible.

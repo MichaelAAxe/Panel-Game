@@ -94,7 +94,9 @@ namespace PanelGame
             G("Switch plate", new Vector3(1.25f, FloorY + 1.2f, FrontZ + 0.01f), new Vector3(0.07f, 0.115f, 0.006f), doorMat);
 
             // a trash can and a broom in the corner by the shelves
-            Cyl("Trash can", new Vector3(2.75f, FloorY + 0.45f, -0.3f), 0.5f, 0.9f, PanelArt.Mat(new Color(0.12f, 0.25f, 0.15f), 0f, 0.35f));
+            // v1.15: a scanned galvanized can, its lid leaning against it on the room side, when it's in the project
+            if (ModelLib.Spawn(garage, 0, "metal_trash_can", new Vector3(2.75f, FloorY, -0.36f), 90f, new Vector3(0f, 0.8f, 0f)) == null)
+                Cyl("Trash can", new Vector3(2.75f, FloorY + 0.45f, -0.3f), 0.5f, 0.9f, PanelArt.Mat(new Color(0.12f, 0.25f, 0.15f), 0f, 0.35f));
             var broom = G("Broom handle", new Vector3(-2.88f, FloorY + 0.7f, -0.25f), new Vector3(0.025f, 1.4f, 0.025f), PanelArt.Mat(new Color(0.55f, 0.4f, 0.25f), 0f, 0.4f));
             broom.transform.localRotation = Quaternion.Euler(0, 0, -8f);
             G("Broom head", new Vector3(-2.79f, FloorY + 0.06f, -0.25f), new Vector3(0.08f, 0.12f, 0.35f), PanelArt.Mat(new Color(0.52f, 0.2f, 0.12f), 0f, 0.2f, true, 4f));
@@ -218,7 +220,11 @@ namespace PanelGame
             G("Saw handle", new Vector3(px, FloorY + 1.45f, bz + 0.31f), new Vector3(0.02f, 0.12f, 0.1f), red);
             Cyl("Extension cord", new Vector3(px - 0.01f, FloorY + 1.5f, bz + 0.65f), 0.3f, 0.05f, PanelArt.Mat(new Color(0.9f, 0.5f, 0.05f), 0f, 0.4f), new Vector3(0, 0, 90));
             // on the bench: a vise and a cordless drill case
-            G("Vise", new Vector3(bx - 0.2f, by + 0.07f, bz - 0.6f), new Vector3(0.15f, 0.1f, 0.2f), PanelArt.Mat(new Color(0.15f, 0.3f, 0.55f), 0.3f, 0.4f));
+            // v1.15: a scanned bench vise bolted at the front edge, its handle hanging clear of the top (else the blue block);
+            // and a scanned steel toolbox, lid open, on the shelf underneath
+            if (ModelLib.Spawn(garage, 0, "bench_vice_01", new Vector3(bx - 0.3f + 0.16f, by + 0.025f - 0.0856f, bz - 0.6f), -90f) == null)
+                G("Vise", new Vector3(bx - 0.2f, by + 0.07f, bz - 0.6f), new Vector3(0.15f, 0.1f, 0.2f), PanelArt.Mat(new Color(0.15f, 0.3f, 0.55f), 0.3f, 0.4f));
+            ModelLib.Spawn(garage, 0, "metal_toolbox", new Vector3(bx, FloorY + 0.215f, bz - 0.45f), -90f);
             // v1.14: a scanned mechanic's tool chest, lid open, when it's in the project (else the drill case)
             if (ModelLib.Spawn(garage, 0, "metal_tool_chest", new Vector3(bx + 0.04f, by + 0.025f, bz + 0.3f), -90f, new Vector3(0.58f, 0f, 0f)) == null)
                 G("Drill case", new Vector3(bx, by + 0.07f, bz + 0.3f), new Vector3(0.35f, 0.1f, 0.45f), red);

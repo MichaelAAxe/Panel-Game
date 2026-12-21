@@ -463,11 +463,8 @@ namespace PanelGame
             float zIn = WallT;
             // fridge
             float fr = P(0.45f);
-            G(r, s, "Fridge", fr, zIn, 0.88f, 0.76f, 0f, 1.78f, steel, true);
-            G(r, s, "Fridge seam", fr, zIn + 0.76f, 0.006f, 0.01f, 0.75f, 1.0f, black);
-            G(r, s, "Freezer seam", fr, zIn + 0.76f, 0.88f, 0.01f, 0.72f, 0.01f, black);
-            foreach (float dx in new[] { -0.04f, 0.04f }) G(r, s, "Fridge handle", fr + dx, zIn + 0.77f, 0.02f, 0.03f, 0.85f, 0.7f, steel);
-            OnWall(r, s, "Cabinet over fridge", fr, 2.08f, 0.88f, 0.36f, 0.6f, wWhite);
+            RefrigeratorReal(r, s, fr, zIn);
+            UpperCabinetsReal(r, s, fr, 2.08f, 0.88f, 0.36f, 0.6f, wWhite);
             FWallTake(s, fr, 0.9f, 0f, 2.3f);
             // range, sink and dishwasher along the rest
             float t0 = 0.92f;
@@ -483,36 +480,32 @@ namespace PanelGame
             // base cabinets and countertop in two pieces around the range
             void Base(float t1, float t2)
             {
-                // the sink base is its own cabinet (Fixtures.cs), so the run breaks around it
-                if (tS > t1 && tS < t2) { if (tS - 0.42f - t1 > 0.05f) BaseRun(t1, tS - 0.42f); if (t2 - tS - 0.42f > 0.05f) BaseRun(tS + 0.42f, t2); }
-                else BaseRun(t1, t2);
+                // the sink base and the dishwasher are their own modules (Fixtures.cs, Appliances.cs), so the run breaks around them
+                float h0 = tS - 0.42f, h1 = dish ? tS + 1.02f : tS + 0.42f;
+                if (h1 <= t1 || h0 >= t2) { BaseRun(t1, t2); return; }
+                if (h0 - t1 > 0.05f) BaseRun(t1, h0);
+                if (t2 - h1 > 0.05f) BaseRun(h1, t2);
             }
             void BaseRun(float t1, float t2)
             {
                 if (t2 - t1 < 0.05f) return;
                 float a = (P(t1) + P(t2)) / 2f, w = t2 - t1;
-                G(r, s, "Base cabinets", a, zIn, w, 0.6f, 0.1f, 0.77f, shaker, true);
-                G(r, s, "Toe kick", a, zIn, w, 0.54f, 0f, 0.1f, black);
-                G(r, s, "Countertop", a, zIn, w, 0.65f, 0.87f, 0.04f, granite);
-                for (float t = t1 + 0.5f; t < t2 - 0.1f; t += 0.5f) G(r, s, "Cabinet seam", P(t), zIn + 0.6f, 0.006f, 0.01f, 0.12f, 0.7f, black);
+                BaseCabinetsReal(r, s, a, zIn, w, shaker, granite);
             }
             if (range)
             {
                 Base(t0, tR - 0.38f);
                 Base(tR + 0.38f, L);
                 float a = P(tR);
-                G(r, s, "Range", a, zIn, 0.76f, 0.66f, 0f, 0.92f, steel, true);
-                G(r, s, "Cooktop", a, zIn + 0.03f, 0.74f, 0.6f, 0.92f, 0.01f, glassDark);
-                G(r, s, "Oven window", a, zIn + 0.66f, 0.5f, 0.005f, 0.3f, 0.3f, glassDark);
-                OnWall(r, s, "Microwave", a, 1.62f, 0.76f, 0.42f, 0.38f, steel);
-                OnWall(r, s, "Microwave door", a, 1.62f, 0.5f, 0.3f, 0.385f, glassDark);
+                RangeReal(r, s, a, zIn);
+                MicrowaveReal(r, s, a);
                 FWallTake(s, a, 0.8f, 0f, 2.3f);
             }
             else Base(t0, L);
             float sa = P(tS);
             KitchenSinkReal(r, s, sa, zIn, shaker, granite);
             FWallTake(s, sa, 0.8f, 0.9f, 1.4f);
-            if (dish) G(r, s, "Dishwasher", P(tS + 0.73f), zIn + 0.6f, 0.6f, 0.01f, 0.1f, 0.75f, steel);
+            if (dish) DishwasherReal(r, s, P(tS + 0.72f), zIn, granite);
             // uppers and backsplash wherever the wall is clear (not over the window, fridge or range)
             for (float t = t0; t < L - 0.05f; t += 0.05f)
             {
@@ -520,7 +513,7 @@ namespace PanelGame
                 while (t < L - 0.05f && FWallClear(r, s, Mathf.Min(P(t), P(t + 0.05f)), Mathf.Max(P(t), P(t + 0.05f)), 1.45f, 2.25f)) t += 0.05f;
                 if (t - t1 >= 0.3f)
                 {
-                    OnWall(r, s, "Upper cabinets", (P(t1) + P(t)) / 2f, 1.85f, t - t1, 0.75f, 0.33f, wWhite);
+                    UpperCabinetsReal(r, s, (P(t1) + P(t)) / 2f, 1.85f, t - t1, 0.75f, 0.33f, wWhite);
                     OnWall(r, s, "Backsplash", (P(t1) + P(t)) / 2f, 1.17f, t - t1, 0.55f, 0.008f, subway);
                 }
             }
@@ -548,9 +541,7 @@ namespace PanelGame
                 float iw = Mathf.Min(2.0f, L - 1.4f), ia = (P(t0) + P(L)) / 2f;
                 if (FClear(r, SRect(r, s, ia, iw + 0.2f, islandIn - 0.05f, 1.9f)))
                 {
-                    G(r, s, "Island", ia, islandIn, iw, 0.9f, 0.1f, 0.78f, shaker, true);
-                    G(r, s, "Island toe kick", ia, islandIn + 0.03f, iw - 0.06f, 0.84f, 0f, 0.1f, black);
-                    G(r, s, "Island top", ia, islandIn, iw + 0.1f, 1.1f, 0.88f, 0.04f, granite);
+                    IslandReal(r, s, ia, islandIn, iw, shaker, granite);
                     int stools = Mathf.Max(2, Mathf.FloorToInt(iw / 0.65f));
                     for (int i = 0; i < stools; i++)
                     {
@@ -623,7 +614,8 @@ namespace PanelGame
                 {
                     var b = WP(r, s, a, 0, WallT + 0.02f + 0.225f);
                     float buffetTop = Dresser(r, b.x, b.z, 1.4f, 0.45f, 0.85f, ZW(s));   // buffet
-                    HC(r, "Vase", new Vector3(b.x, FloorY + buffetTop + 0.12f, b.z), 0.12f, 0.24f, HMat("vase", new Color(0.2f, 0.45f, 0.5f), 0f, 0.8f));
+                    if (!VaseModel(r, b.x, b.z, buffetTop))
+                        HC(r, "Vase", new Vector3(b.x, FloorY + buffetTop + 0.12f, b.z), 0.12f, 0.24f, HMat("vase", new Color(0.2f, 0.45f, 0.5f), 0f, 0.8f));
                     break;
                 }
             foreach (var s in AllSides)
@@ -799,11 +791,7 @@ namespace PanelGame
                 var names = new[] { (a - 0.375f, "Washer"), (a + 0.375f, "Dryer") };
                 foreach (var (x, name) in names)
                 {
-                    G(r, s, name, x, WallT + 0.02f, 0.7f, 0.69f, 0f, 0.98f, white, true);
-                    var ph = WP(r, s, x, FloorY + 0.48f, WallT + 0.72f);
-                    var porthole = HC(r, name + " door", ph, 0.44f, 0.03f, door, ZW(s) ? new Vector3(90, 0, 0) : new Vector3(0, 0, 90));
-                    porthole.transform.localScale = new Vector3(0.44f, 0.015f, 0.44f);
-                    G(r, s, name + " controls", x, WallT + 0.68f, 0.6f, 0.03f, 0.82f, 0.12f, HMat("control panel", new Color(0.8f, 0.8f, 0.8f), 0.4f, 0.6f));
+                    WasherReal(r, s, x, WallT + 0.02f, name == "Dryer");
                 }
                 float wa = a - 0.375f;
                 OnWall(r, s, "Washer box", wa, 1.15f, 0.3f, 0.22f, 0.03f, porcelain);
@@ -814,7 +802,7 @@ namespace PanelGame
                 float ga = FWallClear(r, s, a - 0.9f, a - 0.8f, 1.05f, 1.25f) ? a - 0.85f : a + 0.1f;
                 Outlet(r, s, ga, 1.15f, OutletStyle.Gfci);   // laundry receptacles need GFCI, 210.8(A)(10)
                 Outlet(r, s, a + 0.375f, 1.15f, OutletStyle.Dryer);   // 30 A, 4-wire dryer receptacle
-                OnWall(r, s, "Upper cabinets", a, 1.95f, 1.5f, 0.6f, 0.33f, wWhite);
+                UpperCabinetsReal(r, s, a, 1.95f, 1.5f, 0.6f, 0.33f, wWhite);
                 pair = true;
                 break;
             }
